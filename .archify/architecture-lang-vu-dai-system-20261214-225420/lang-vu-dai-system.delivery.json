@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "21808d06-1b67-4930-b782-e8f64443927f",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\long\\Desktop\\GAME\\.archify\\architecture-lang-vu-dai-system-20261214-225420\\candidate.json",
+  "output": "C:\\Users\\long\\Desktop\\GAME\\.archify\\architecture-lang-vu-dai-system-20261214-225420\\lang-vu-dai-system.html",
+  "specification": {
+    "sha256": "68df1802d6716a2d05a2b097b51234adc1bb7edadc30f6ea9bed740fe7921829",
+    "bytes": 7670
+  },
+  "artifact": {
+    "sha256": "209ceb127f19b65be3a9a1711a27abbcd9ffc505e4134818f61699adccbd01ae",
+    "bytes": 962443
+  }
+}

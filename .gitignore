@@ -1,0 +1,27 @@
+# .NET / ASP.NET Core build outputs
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+*.log
+
+# Heavy Blender source scenes & backups (scripts in Tools/Blender/Scripts/ are kept)
+*.blend
+*.blend1
+Tools/Blender/Backups/
+Tools/Blender/Scenes/
+
+# Unreferenced legacy raw GLBs exceeding GitHub's 100MB per-file limit
+Assets/Models/babanrong.glb
+Assets/Models/trecon(nam).glb
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Node / temporary scratch
+node_modules/
+*.tmp

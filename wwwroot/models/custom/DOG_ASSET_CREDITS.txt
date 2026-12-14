@@ -1,0 +1,9 @@
+Canine 3D Base Mesh & Photographic Fur Texture Attribution:
+- Base Shiba Inu Rig & Photographic Fur Map adapted from "Shiba Inu (Texture Updated)"
+  (https://sketchfab.com/3d-models/shiba-inu-texture-updated-3bb9bc10c8b643c78a94aee15e172f42)
+  by Nyilonelycompany (https://sketchfab.com/Nyilonelycompany), licensed under CC-BY-NC-4.0
+  (http://creativecommons.org/licenses/by-nc/4.0/).
+- Customized & sculpted for Làng Vũ Đại (Non-Commercial Educational Project):
+  1. Cậu Vàng Cheems Sitting & Sipping 330ml Sting Strawberry (`cau_vang_cheems_sting.glb`)
+  2. Northern Vietnamese Chó Cỏ Bắc Bộ (`cho_co_lang_vu_dai_rigged.glb`) with re-graded agouti saddleback coat, tall pointed ears, sickle tail & patrol/guard animations.
+

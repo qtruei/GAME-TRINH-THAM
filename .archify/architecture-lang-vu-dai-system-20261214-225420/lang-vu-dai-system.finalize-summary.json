@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\long\\Desktop\\GAME\\.archify\\architecture-lang-vu-dai-system-20261214-225420\\candidate.json",
+    "sha256": "68df1802d6716a2d05a2b097b51234adc1bb7edadc30f6ea9bed740fe7921829",
+    "bytes": 7670
+  },
+  "artifact": {
+    "path": "C:\\Users\\long\\Desktop\\GAME\\.archify\\architecture-lang-vu-dai-system-20261214-225420\\lang-vu-dai-system.html",
+    "sha256": "209ceb127f19b65be3a9a1711a27abbcd9ffc505e4134818f61699adccbd01ae",
+    "bytes": 962443
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\long\\Desktop\\GAME\\.archify\\architecture-lang-vu-dai-system-20261214-225420\\lang-vu-dai-system.finalize.json",
+    "summaryReceipt": "C:\\Users\\long\\Desktop\\GAME\\.archify\\architecture-lang-vu-dai-system-20261214-225420\\lang-vu-dai-system.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\long\\Desktop\\GAME\\.archify\\architecture-lang-vu-dai-system-20261214-225420\\lang-vu-dai-system.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-14T15:58:47.706Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4191,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

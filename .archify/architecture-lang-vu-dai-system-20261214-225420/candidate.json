@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kiến Trúc Hệ Thống — Vũ Đại Kỳ Án: Đêm Canh Tư",
+    "locale": "en",
+    "output": ".archify/architecture-lang-vu-dai-system-20261214-225420/lang-vu-dai-system.html",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "player",
+      "type": "external",
+      "label": "Người Chơi",
+      "sublabel": "PC / Mobile WebGL",
+      "explanation": "Truy cập qua trình duyệt trên máy tính hoặc điện thoại (chế độ xoay ngang) kết nối vào cổng LAN 5173."
+    },
+    {
+      "id": "mvc-host",
+      "type": "cloud",
+      "label": "Kestrel & Static Host",
+      "sublabel": "Program.cs · :5173",
+      "tag": "Brotli / Gzip",
+      "explanation": "Máy chủ ASP.NET Core (.NET 10) bật nén Brotli/Gzip, ánh xạ MIME .glb/.ktx2/.wasm và gắn Cache-Control immutable cho tài nguyên 3D."
+    },
+    {
+      "id": "village-mvc",
+      "type": "backend",
+      "label": "VillageController",
+      "sublabel": "Razor Index.cshtml",
+      "explanation": "Render khung HTML game, HUD 4 vùng, Bức Tường Lò Gạch, Hộp Khám Nghiệm và Sân Đối Chất kèm dữ liệu khởi tạo ban đầu."
+    },
+    {
+      "id": "world-api",
+      "type": "backend",
+      "label": "WorldApiController",
+      "sublabel": "REST /api/world/*",
+      "explanation": "Cung cấp GET manifest, GET layout, GET investigation, POST clues/discover, POST npcs/{id}/talk và POST investigation/reset."
+    },
+    {
+      "id": "world-services",
+      "type": "backend",
+      "label": "Domain Services",
+      "sublabel": "World · Case · Layout",
+      "tag": "Singleton DI",
+      "explanation": "VillageWorldService quản lý 11 khu vực, 19 manh mối và 13 NPC; CaseInvestigationService lưu tiến độ bằng ConcurrentDictionary; VillageLayoutService đọc tệp bố cục."
+    },
+    {
+      "id": "layout-json",
+      "type": "database",
+      "label": "village-layout.json",
+      "sublabel": "Data/ Bố cục làng",
+      "explanation": "Lưu tọa độ thực thể, đường làng và ao hồ được VillageLayoutService đọc an toàn (lock) khi client yêu cầu."
+    },
+    {
+      "id": "binary-assets",
+      "type": "database",
+      "label": "Assets/ (GLB & KTX2)",
+      "sublabel": "58 GLB · 4 KTX2",
+      "explanation": "Kho mô hình 3D (Assets/Models -> /asset) và texture địa hình 2K nén KTX2 (Assets/TerrainKtx2 -> /bg-grass) phục vụ chỉ đọc qua PhysicalFileProvider."
+    },
+    {
+      "id": "main-orchestrator",
+      "type": "frontend",
+      "label": "main.js Orchestrator",
+      "sublabel": "Three.js + HUD 60FPS",
+      "explanation": "Điều phối vòng lặp render WebGL, EffectComposer (Bloom + Filmic Patina), nhập liệu PC/Mobile và giao diện Tường Lò Gạch / Đối Chất."
+    },
+    {
+      "id": "asset-loader",
+      "type": "frontend",
+      "label": "VillageAssetManager",
+      "sublabel": "GLTF + KTX2 + WASM",
+      "explanation": "Tải bất đồng bộ mô hình GLB, giải mã texture KTX2 bằng Basis WASM và quản lý bộ đệm tái sử dụng cho 60FPS."
+    },
+    {
+      "id": "world-engine",
+      "type": "frontend",
+      "label": "3D World & Ecosystem",
+      "sublabel": "Địa hình · Kiến trúc · NPC",
+      "explanation": "Tổng hợp terrainAndWater, vietnameseArchitecture (19 vật chứng 3D), ecosystemBuilder (13 NPC + đàn chó), villageLayoutLoader và atmosphereEffects."
+    },
+    {
+      "id": "gameplay-engine",
+      "type": "frontend",
+      "label": "Gameplay & Deduction",
+      "sublabel": "Stealth · 9 Nghi phạm",
+      "tag": "72h · 4 Mắt xích",
+      "explanation": "mysteryDeductionSystem (4 Mắt xích, Dây Gai Đỏ/Đay Xám, Cáo Trạng 4 Ô, Bóc mẽ NPC, 6 kết cục), stealthPursuitSystem, hybridPhysics và introCutsceneDirector."
+    },
+    {
+      "id": "ui-audio",
+      "type": "frontend",
+      "label": "Ký Họa 1938 & Audio",
+      "sublabel": "Canvas 2D + WebAudio",
+      "explanation": "forensicSketchPlates vẽ thủ tục 19 tiêu bản pháp y & 9 chân dung than chì; villageAudio tổng hợp tiếng mưa, mõ tre, trống canh và foley."
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "ASP.NET Core MVC Server (.NET 10 · LAN :5173)",
+      "wraps": ["mvc-host", "village-mvc", "world-api", "world-services"]
+    },
+    {
+      "kind": "region",
+      "label": "Client 3D Runtime (Browser · Three.js ES Modules)",
+      "wraps": ["main-orchestrator", "asset-loader", "world-engine", "gameplay-engine", "ui-audio"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "player-to-host",
+      "from": "player",
+      "to": "mvc-host",
+      "label": "HTTP :5173",
+      "variant": "emphasis"
+    },
+    {
+      "id": "player-to-client",
+      "from": "player",
+      "to": "main-orchestrator",
+      "label": "WASD / Touch / UI",
+      "variant": "emphasis"
+    },
+    {
+      "id": "host-to-mvc",
+      "from": "mvc-host",
+      "to": "village-mvc",
+      "label": "GET /"
+    },
+    {
+      "id": "host-to-api",
+      "from": "mvc-host",
+      "to": "world-api",
+      "label": "/api/world/*"
+    },
+    {
+      "id": "host-to-assets",
+      "from": "mvc-host",
+      "to": "binary-assets",
+      "label": "/asset & /bg-grass",
+      "variant": "dashed"
+    },
+    {
+      "id": "mvc-to-services",
+      "from": "village-mvc",
+      "to": "world-services",
+      "label": "ViewModel"
+    },
+    {
+      "id": "api-to-services",
+      "from": "world-api",
+      "to": "world-services",
+      "label": "DI Calls"
+    },
+    {
+      "id": "services-to-layout",
+      "from": "world-services",
+      "to": "layout-json",
+      "label": "Read JSON"
+    },
+    {
+      "id": "client-to-api",
+      "from": "main-orchestrator",
+      "to": "world-api",
+      "label": "Fetch JSON"
+    },
+    {
+      "id": "loader-to-host",
+      "from": "asset-loader",
+      "to": "mvc-host",
+      "label": "Stream GLB/KTX2",
+      "variant": "dashed"
+    },
+    {
+      "id": "client-to-loader",
+      "from": "main-orchestrator",
+      "to": "asset-loader",
+      "label": "Load 3D"
+    },
+    {
+      "id": "client-to-world",
+      "from": "main-orchestrator",
+      "to": "world-engine",
+      "label": "Build & Update"
+    },
+    {
+      "id": "client-to-gameplay",
+      "from": "main-orchestrator",
+      "to": "gameplay-engine",
+      "label": "Step & Deduce"
+    },
+    {
+      "id": "client-to-uiaudio",
+      "from": "main-orchestrator",
+      "to": "ui-audio",
+      "label": "Plates & SFX"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Backend ASP.NET Core (.NET 10)",
+      "items": [
+        "Program.cs gắn nén Brotli/Gzip và Cache-Control immutable cho .glb, .ktx2, .wasm",
+        "WorldApiController đồng bộ 19 manh mối, 13 NPC và bố cục village-layout.json"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Client 3D & Suy Luận Trinh Thám",
+      "items": [
+        "Three.js ES Modules dựng 11 khu vực Làng Vũ Đại, sương mù thể tích và 35mm cutscenes",
+        "Hệ thống 9 nghi phạm, bóc mẽ lời khai, dây gai đỏ/đay xám và 6 kết cục bi kịch"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Lưu Trữ & Tài Nguyên",
+      "items": [
+        "58 mô hình 3D GLB tại Assets/Models và 4 texture 2K KTX2 tại Assets/TerrainKtx2",
+        "Tiến độ điều tra trên server lưu in-memory qua ConcurrentDictionary (reset mỗi phiên)"
+      ]
+    }
+  ]
+}
+

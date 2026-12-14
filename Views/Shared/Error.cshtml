@@ -1,0 +1,19 @@
+@model ErrorViewModel
+@{
+    ViewData["Title"] = "Lỗi hệ thống — Làng Vũ Đại MVC";
+}
+
+<main class="overlay-backdrop">
+    <section class="parchment-dialog">
+        <p class="eyebrow">THÔNG BÁO HỆ THỐNG ASP.NET CORE MVC</p>
+        <h1 class="hero-title">Đã xảy ra lỗi xử lý</h1>
+        <p class="hero-subtitle">Không thể hoàn tất yêu cầu hiện tại. Vui lòng tải lại trang để quay về Làng Vũ Đại.</p>
+        @if (Model.ShowRequestId)
+        {
+            <p class="modal-hint">Mã yêu cầu (Request ID): <code>@Model.RequestId</code></p>
+        }
+        <div class="dialog-actions">
+            <a asp-controller="Village" asp-action="Index" class="primary-btn" style="text-decoration:none;">Quay lại Làng Vũ Đại</a>
+        </div>
+    </section>
+</main>

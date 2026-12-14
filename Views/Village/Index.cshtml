@@ -1,0 +1,306 @@
+@model HomeIndexViewModel
+@{
+    ViewData["Title"] = Model.PageTitle;
+    var startZone = Model.Zones[0];
+    var defaultWeather = Model.WeatherPresets[0];
+}
+
+<canvas id="village-canvas" aria-label="Không gian 3D Làng Vũ Đại C# MVC"></canvas>
+
+<!-- HUD Góc Nhìn Thứ Nhất -->
+<div id="hud" class="hud hidden" aria-live="polite">
+    <header class="hud-top">
+        <div class="zone-card">
+            <span id="zone-code" class="zone-code">@startZone.Code</span>
+            <h2 id="zone-name" class="zone-name">@startZone.Name</h2>
+            <p id="zone-desc" class="zone-desc">@startZone.Desc</p>
+        </div>
+
+        <div class="hud-center-stack">
+            <div class="compass-card">
+                <div id="compass-heading" class="compass-heading">BẮC · 000°</div>
+                <div id="clue-radar" class="clue-radar">Đang đồng bộ hồ sơ C# MVC...</div>
+            </div>
+
+            <div id="stealth-hud-bar" class="stealth-hud-bar" aria-live="polite">
+                <div class="stealth-hud-row survival-top-row">
+                    <div id="survival-watch-pill" class="survival-watch-pill">⏳ Còn 72.0h · Đêm 1 · Canh Tư</div>
+                    <div id="stealth-alert-pill" class="stealth-alert-pill" data-alert="calm">Ẩn mình trong sương</div>
+                    <div id="banana-stealth-badge" class="banana-stealth-badge hidden">🌿 Nấp bóng tàu chuối</div>
+                </div>
+
+                <div id="survival-meters-card" class="survival-meters-card">
+                    <div class="survival-meter-item" id="meter-sobriety">
+                        <div class="survival-meter-head">
+                            <span class="survival-meter-name">Rượu</span>
+                            <span id="sobriety-label" class="survival-meter-val">74 · Say</span>
+                        </div>
+                        <div id="sobriety-track" class="survival-track is-sobriety" title="Vùng Vàng Sáng Trí: 26–65">
+                            <div class="sobriety-golden-zone" aria-hidden="true"></div>
+                            <div id="sobriety-fill" class="survival-fill is-sobriety"></div>
+                        </div>
+                    </div>
+                    <div class="survival-meter-item" id="meter-suspicion">
+                        <div class="survival-meter-head">
+                            <span class="survival-meter-name">Nghi ngờ</span>
+                            <span id="suspicion-label" class="survival-meter-val">18%</span>
+                        </div>
+                        <div id="suspicion-track" class="survival-track is-suspicion">
+                            <div id="suspicion-fill" class="survival-fill is-suspicion"></div>
+                        </div>
+                    </div>
+                    <div class="survival-meter-item" id="meter-stamina">
+                        <div class="survival-meter-head">
+                            <span class="survival-meter-name">Thể lực</span>
+                            <span id="stamina-label" class="survival-meter-val">100%</span>
+                        </div>
+                        <div id="stamina-track" class="stamina-track survival-track is-stamina" role="progressbar" aria-label="Thể lực chạy trốn">
+                            <div id="stamina-fill" class="stamina-fill survival-fill is-stamina"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="survival-belt" class="survival-belt-row">
+                    <button id="btn-belt-wine" type="button" class="survival-belt-btn" title="Nhấp ngụm rượu đầm tay (+24 Độ Rượu)">
+                        🍶 Rượu <strong id="belt-wine-count">2</strong> <kbd>1</kbd>
+                    </button>
+                    <button id="shard-hint-pill" type="button" class="survival-belt-btn shard-hint-pill" title="Ném Cơm nguội / Xương dụ chó dữ ăn 24s">
+                        🍙 Cơm dụ chó <strong id="belt-bait-count">2</strong> <kbd>R</kbd>
+                    </button>
+                    <button id="btn-belt-feign" type="button" class="survival-belt-btn" title="Giả say lăn vệ đường đánh lừa tuần đinh ngoài làng">
+                        🤥 Giả say <kbd>X</kbd>
+                    </button>
+                    <div id="pill-silver-coins" class="survival-coin-pill" title="Hào bạc trắng đút lót nhân chứng">
+                        🪙 <strong id="belt-coin-count">0</strong> hào
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="status-stack">
+            <button id="btn-notebook" type="button" class="status-pill interactive-pill">
+                Manh mối: <strong id="clue-counter">@Model.Investigation.DiscoveredCount / @Model.Investigation.TotalClues</strong> <kbd>Tab</kbd>
+            </button>
+            <button id="btn-map" type="button" class="status-pill interactive-pill">
+                Địa đồ @Model.Zones.Count khu <kbd>M</kbd>
+            </button>
+            <button id="btn-pause-menu" type="button" class="status-pill interactive-pill">
+                Menu <kbd>P</kbd>
+            </button>
+        </div>
+    </header>
+
+    <div class="reticle-wrap">
+        <div id="reticle" class="reticle"></div>
+        <div id="interact-prompt" class="interact-prompt hidden" role="button" tabindex="0">
+            <kbd>E</kbd> <span id="interact-label">Khám xét</span>
+        </div>
+    </div>
+
+    <section id="inspector-panel" class="inspector-panel hidden" aria-live="assertive">
+        <div class="inspector-head">
+            <div class="inspector-tag" id="inspector-tag">GHI CHÉP HIỆN TRƯỜNG</div>
+            <button type="button" id="btn-close-inspector" class="inspector-close-btn" aria-label="Đóng">✕ Đóng</button>
+        </div>
+        <h3 class="inspector-title" id="inspector-title">Tiêu đề</h3>
+        <div id="inspector-tabs" class="inspector-tabs hidden" role="tablist" aria-label="Góc độ khám nghiệm pháp y"></div>
+        <p class="inspector-body" id="inspector-body">Nội dung chi tiết...</p>
+        <div id="inspector-lock-notice" class="inspector-lock-notice hidden" role="status"></div>
+        <div id="inspector-actions" class="inspector-actions hidden"></div>
+        <div id="inspector-checkpoint-toast" class="inspector-checkpoint-toast hidden" role="status"></div>
+        <div class="inspector-footer">
+            Nhấn <kbd>Q</kbd> đóng · <kbd>1</kbd> nhấp rượu · <kbd>F</kbd> đổi 3 nấc đèn dầu · <kbd>Tab</kbd> Vạt Áo &amp; Trí Nhớ (về Lò Gạch ghim Tường Phá Án)
+        </div>
+    </section>
+</div>
+
+<!-- Màn hình Khởi đầu Render từ Razor ViewModel (Chế độ Tối giản Khi Mới Vào Web) -->
+<main id="start-overlay" class="overlay-backdrop is-boot-mode">
+    <section class="parchment-dialog">
+        <p class="eyebrow">@Model.EraEyebrow</p>
+        <h1 class="hero-title">@Model.HeroTitle</h1>
+        <p class="hero-subtitle">@Model.HeroSubtitle</p>
+
+        <div id="loading-block" class="loading-block">
+            <div class="loading-row">
+                <span id="loading-label">Đang tải bản đồ Làng Vũ Đại...</span>
+                <span id="loading-percent">0%</span>
+            </div>
+            <div class="loading-track">
+                <div id="loading-bar" class="loading-bar"></div>
+            </div>
+        </div>
+
+        <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+        <div class="controls-grid">
+            <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Đi bộ / Bơi sông / Chèo đò</div>
+            <div><kbd>Space</kbd> Nhảy · <kbd>Shift</kbd> Chạy · <kbd>C</kbd> Ngồi nấp bụi chuối</div>
+            <div><kbd>1</kbd> Nhấp rượu đầm tay (giữ Vùng Vàng 26–65)</div>
+            <div><kbd>E</kbd> Khám xét · Hỏi chuyện · Ghim Tường Lò Gạch</div>
+            <div><kbd>F</kbd> Đèn dầu 3 nấc (Khêu sáng / Che vạt áo / Tắt)</div>
+            <div><kbd>R</kbd> Ném Cơm nguội dụ chó dữ ăn 24s · <kbd>X</kbd> Giả say</div>
+            <div><kbd>Tab</kbd> Vạt Áo &amp; Trí Nhớ · <kbd>M</kbd> Địa đồ @Model.Zones.Count khu</div>
+            <div><kbd>N</kbd> Bật / tắt âm thanh · <kbd>G</kbd> Đổi chất lượng đồ họa</div>
+        </div>
+
+        <div class="dialog-actions">
+            <button id="btn-enter" type="button" class="primary-btn boot-enter-btn hidden">Vào Game</button>
+            <button id="btn-replay-intro" type="button" class="secondary-btn intro-replay-hero-btn">
+                Xem lại Mở đầu 🎬
+            </button>
+            <button id="pill-lantern" type="button" class="secondary-btn">Đèn dầu: Khêu sáng <kbd>F</kbd></button>
+            <button id="pill-audio" type="button" class="secondary-btn">Âm thanh: Bật <kbd>N</kbd></button>
+            <button id="pill-quality" type="button" class="secondary-btn">Đồ họa: Điện ảnh Kinh dị <kbd>G</kbd></button>
+        </div>
+    </section>
+</main>
+
+<!-- Vạt Áo & Trí Nhớ Tạm Thời [Tab] -->
+<div id="notebook-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="notebook-heading">
+    <div class="modal-sheet notebook-sheet">
+        <div class="modal-header">
+            <div>
+                <p class="eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ (SINH TỒN 72 GIỜ · C# MVC)</p>
+                <h2 id="notebook-heading">Vạt Áo Tang Vật &amp; Trí Nhớ Tạm Thời (@Model.Clues.Count Manh Mối)</h2>
+            </div>
+            <button id="btn-close-notebook" type="button" class="close-btn">Đóng [Tab]</button>
+        </div>
+        <div id="notebook-status-bar" class="notebook-status-bar"></div>
+        <div class="notebook-tabs" role="tablist" aria-label="Chế độ Vạt Áo & Trí Nhớ">
+            <button id="tab-btn-evidence" type="button" class="notebook-tab-btn is-active" data-notebook-tab="evidence" role="tab" aria-selected="true">
+                Vạt Áo &amp; Ký Ức (0 / @Model.Clues.Count)
+            </button>
+            <button id="tab-btn-deduction" type="button" class="notebook-tab-btn" data-notebook-tab="deduction" role="tab" aria-selected="false">
+                4 Mắt Xích Phá Án (0 / 4)
+            </button>
+        </div>
+        <div id="notebook-list" class="notebook-list"></div>
+        <div id="notebook-deduction-board" class="notebook-deduction-board hidden"></div>
+    </div>
+</div>
+
+<!-- Bức Tường Phá Án 3D Trong Lòng Lò Gạch Cũ — Dán Giấy Ký Họa Than Củi 1938 & Căng Dây Gai Đỏ [E] -->
+<div id="brick-wall-modal" class="modal-backdrop brick-wall-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="brick-wall-heading">
+    <div class="modal-sheet brick-wall-sheet">
+        <div class="brick-wall-header">
+            <div>
+                <p class="eyebrow brick-wall-eyebrow">CĂN CỨ LÒ GẠCH CŨ · VÁCH GẠCH NUNG HẮT ĐÈN DẦU HOA KỲ</p>
+                <h2 id="brick-wall-heading" class="brick-wall-title">Bức Tường Phá Án — Ký Họa Than Củi &amp; Dây Gai Đỏ 4 Mắt Xích</h2>
+            </div>
+            <div class="brick-wall-head-actions">
+                <button id="btn-wall-eat-chao" type="button" class="forensic-exp-btn">🥣 Ăn Cháo Hành (Về Vùng Vàng 45)</button>
+                <button id="btn-wall-drink-wine" type="button" class="forensic-exp-btn">🍶 Nhấp Rượu (+24)</button>
+                <button id="btn-close-brick-wall" type="button" class="close-btn">Rời Tường Gạch [Esc]</button>
+            </div>
+        </div>
+        <div id="brick-wall-sobriety-banner" class="brick-wall-sobriety-banner" role="status"></div>
+        <section id="brick-wall-suspects-strip" class="brick-suspects-strip" aria-label="Bảng 9 Chân Dung Nghi Phạm Làng Vũ Đại"></section>
+        <div class="brick-wall-layout">
+            <section class="brick-wall-board-col" aria-label="19 Tờ Giấy Dó Ký Họa Than Củi Ghim Tường Gạch">
+                <div class="brick-wall-section-head">
+                    <span id="brick-wall-pinned-summary">Đã ghim an toàn lên vách lò: 0 / @Model.Clues.Count tờ giấy than củi</span>
+                    <span class="brick-wall-safe-note">✓ Tang vật đã ghim lên tường gạch không bao giờ bị Tuần Đinh tịch thu</span>
+                </div>
+                <div class="brick-wall-canvas-wrap">
+                    <svg id="brick-wall-twine-svg" class="brick-wall-twine-svg" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true"></svg>
+                    <div id="brick-wall-cards-grid" class="brick-wall-cards-grid"></div>
+                </div>
+            </section>
+            <aside class="brick-wall-gates-col" aria-label="Căng Dây Gai 2 Màu & Bản Cáo Trạng Điền Khuyết 4 Ô">
+                <div id="brick-wall-indictment-box" class="indictment-scroll-box"></div>
+                <div class="brick-wall-section-head">
+                    <span id="brick-wall-gates-summary">Căng dây gai đỏ: 0 / 4 Mắt xích</span>
+                </div>
+                <div id="brick-wall-gates-grid" class="brick-wall-gates-grid"></div>
+            </aside>
+        </div>
+    </div>
+</div>
+
+<!-- Bản Đồ Chiến Thuật 10 Phân Khu Render Server-Side từ Razor [M] -->
+<div id="map-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="map-heading">
+    <div class="modal-sheet">
+        <div class="modal-header">
+            <div>
+                <p class="eyebrow">ĐỊA ĐỒ ĐẠI HOÀNG TỶ LỆ 1:1</p>
+                <h2 id="map-heading">@Model.Zones.Count Phân Khu Kiến Trúc &amp; Cảnh Quan Làng Vũ Đại</h2>
+            </div>
+            <button id="btn-close-map" type="button" class="close-btn">Đóng [M]</button>
+        </div>
+        <p id="map-tactical-hint" class="modal-hint">Bản đồ giấy định hướng 11 phân khu Làng Vũ Đại — chọn một phân khu để xem địa thế &amp; manh mối (tự đi bộ hoặc lẩn trốn tới hiện trường):</p>
+        <div id="zone-grid" class="zone-grid">
+            @foreach (var z in Model.Zones)
+            {
+                <button type="button" class="zone-tile" data-zone-id="@z.Id">
+                    <div class="zone-tile-code">@z.Code</div>
+                    <div class="zone-tile-title">@z.Name</div>
+                    <div class="zone-tile-desc">@z.Desc</div>
+                </button>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Đối Chất Sân Dinh Cơ Bá Kiến — 4 Hiệp Phá Ngoại Phạm & Khích Tướng -->
+<div id="trial-modal" class="modal-backdrop trial-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trial-heading">
+    <div class="modal-sheet trial-sheet">
+        <div class="trial-header">
+            <div>
+                <p id="trial-eyebrow" class="eyebrow trial-eyebrow">ĐỐI CHẤT ĐÊM CANH TƯ · SÂN GẠCH DINH CƠ BÁ KIẾN 1941</p>
+                <h2 id="trial-heading" class="trial-title">Hiệp 1 / 4 — Lật Mặt Hung Thủ Dưới Ánh Đuốc</h2>
+            </div>
+            <div id="trial-credibility" class="trial-credibility" aria-label="Uy tín đối chất"></div>
+        </div>
+        <article id="trial-speaker-card" class="trial-speaker-card">
+            <div class="trial-speaker-meta">
+                <span id="trial-speaker-seal" class="trial-speaker-seal">BÁ</span>
+                <div>
+                    <div id="trial-speaker-name" class="trial-speaker-name">Cụ Bá Kiến</div>
+                    <div id="trial-speaker-role" class="trial-speaker-role">Tiên chỉ Làng Vũ Đại</div>
+                </div>
+            </div>
+            <blockquote id="trial-testimony-quote" class="trial-testimony-quote"></blockquote>
+            <p id="trial-prompt-hint" class="trial-prompt-hint"></p>
+        </article>
+        <div id="trial-feedback-banner" class="trial-feedback-banner hidden" role="status"></div>
+        <div id="trial-provocation-box" class="trial-provocation-box hidden"></div>
+        <div id="trial-evidence-box" class="trial-evidence-box">
+            <div class="trial-section-label">Chọn bằng chứng đã ghim trên Tường Lò Gạch để đập tan lời ngụy biện:</div>
+            <div id="trial-evidence-grid" class="trial-evidence-grid"></div>
+            <div class="trial-actions">
+                <button id="btn-trial-present" type="button" class="primary-btn trial-present-btn">
+                    Đập Bằng Chứng Phản Bác!
+                </button>
+            </div>
+        </div>
+        <div id="trial-finale-box" class="trial-finale-box hidden"></div>
+    </div>
+</div>
+
+<!-- Màn Hình Kết Cục Đa Nhánh (3 Kết Cục Văn Học Nam Cao) -->
+<div id="victory-modal" class="modal-backdrop victory-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="victory-heading">
+    <div class="modal-sheet victory-sheet">
+        <div class="victory-badge-row">
+            <span id="victory-ending-badge" class="victory-ending-badge">KẾT CỤC 1 / 3 · CHÂN TRUYỀN</span>
+            <p id="victory-eyebrow" class="eyebrow victory-eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ (SINH TỒN 72 GIỜ)</p>
+        </div>
+        <h2 id="victory-heading" class="victory-title">BI KỊCH LƯƠNG THIỆN NAM CAO — NGỌN LỬA ĐỐT SỔ NỢ MÁU</h2>
+        <div id="victory-body" class="victory-body">
+            Bốn mắt xích pháp y đanh thép từ vách gạch Lò Gạch Cũ đã phơi bày trọn vẹn chân tướng đêm Canh Tư ngay giữa sân gạch Dinh Cơ Bá Kiến.
+        </div>
+        <div id="victory-stats-grid" class="victory-stats-grid"></div>
+        <div class="dialog-actions victory-actions">
+            <button id="btn-victory-continue" type="button" class="primary-btn victory-gold-btn">
+                Tiếp tục tự do khám phá Làng Vũ Đại
+            </button>
+            <button id="btn-victory-replay" type="button" class="secondary-btn">
+                Chơi lại từ đầu
+            </button>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/main.js" asp-append-version="true"></script>
+}

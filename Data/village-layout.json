@@ -1,0 +1,739 @@
+{
+  "version": 1,
+  "updatedAtUtc": "2026-12-08T05:46:37.5222452Z",
+  "overrides": {
+    "arch:rao-tre-vuon-bep-nho-hoc": {
+      "x": 6.751,
+      "y": 1.107,
+      "z": 32.831,
+      "rotY": 0,
+      "scale": 1,
+      "deleted": false,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "eco:npc-truong-tuan": {
+      "x": -6.352,
+      "y": 1.103,
+      "z": -6.346,
+      "rotY": 0.9684,
+      "scale": 1,
+      "deleted": false,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:bamboo-single-tall:9": {
+      "x": 78.419,
+      "y": 0.636,
+      "z": -17.736,
+      "rotY": 0.6,
+      "scale": 1,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:bamboo-single-slim:5": {
+      "x": -49.986,
+      "y": 1.021,
+      "z": 25.333,
+      "rotY": 12.6,
+      "scale": 0.9,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:bamboo-young:5": {
+      "x": -46.373,
+      "y": 0.998,
+      "z": 30.658,
+      "rotY": 35.7,
+      "scale": 1.06,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:bamboo-young:8": {
+      "x": -48.447,
+      "y": 1.026,
+      "z": 23.546,
+      "rotY": 56.7,
+      "scale": 0.9,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:bamboo-mature:8": {
+      "x": -21.336,
+      "y": 1.012,
+      "z": -45.906,
+      "rotY": 0.9,
+      "scale": 0.978,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-san-vuon-don:3": {
+      "x": -24.72,
+      "y": 1.063,
+      "z": 17.59,
+      "rotY": 2.4,
+      "scale": 1.05,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-san-vuon-don:4": {
+      "x": -3.756,
+      "y": 1.071,
+      "z": 12.282,
+      "rotY": 1.2,
+      "scale": 1.04,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-san-vuon-don:6": {
+      "x": 38.674,
+      "y": 1.104,
+      "z": 42.114,
+      "rotY": 0.5,
+      "scale": 1.04,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cypress:0": {
+      "x": 6.89,
+      "y": 0.938,
+      "z": -44.266,
+      "rotY": 0.9006,
+      "scale": 0.826,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:broadleaf:1": {
+      "x": -14.252,
+      "y": 1.069,
+      "z": 17.753,
+      "rotY": 2.2009,
+      "scale": 0.954,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:broadleaf:4": {
+      "x": -27.814,
+      "y": 0.986,
+      "z": 37.602,
+      "rotY": 0.8,
+      "scale": 1.02,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-bang-don:0": {
+      "x": -1.204,
+      "y": 1.049,
+      "z": 5.059,
+      "rotY": 0.7994,
+      "scale": 1,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-bang-don:1": {
+      "x": 32.5,
+      "y": 1.079,
+      "z": 36.5,
+      "rotY": 0.6004,
+      "scale": 1,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-xoan-don:8": {
+      "x": 17.5,
+      "y": 1.072,
+      "z": 38.5,
+      "rotY": 0.5,
+      "scale": 1,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-nhan-don:2": {
+      "x": -30.857,
+      "y": 0.965,
+      "z": 40.856,
+      "rotY": 0,
+      "scale": 0.898,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-nhan-don:10": {
+      "x": 30.189,
+      "y": 1.074,
+      "z": 20.733,
+      "rotY": 2.3,
+      "scale": 1.02,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-buoi-don:2": {
+      "x": -33.352,
+      "y": 1.05,
+      "z": 12.614,
+      "rotY": 1.4,
+      "scale": 0.98,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-buoi-don:5": {
+      "x": 38.811,
+      "y": 1.086,
+      "z": 25.427,
+      "rotY": 0.5,
+      "scale": 1.02,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-buoi-don:11": {
+      "x": 64.781,
+      "y": 1.009,
+      "z": 34.609,
+      "rotY": 0.8,
+      "scale": 1,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-mit-don:4": {
+      "x": -12.743,
+      "y": 1.061,
+      "z": 27.815,
+      "rotY": 1.2,
+      "scale": 1.02,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:cay-mit-don:5": {
+      "x": 61.009,
+      "y": 0.986,
+      "z": -35.553,
+      "rotY": 2.4,
+      "scale": 1.06,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:banana-single:22": {
+      "x": 63.118,
+      "y": 0.317,
+      "z": 47.024,
+      "rotY": 0.4,
+      "scale": 1,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:banana-single:25": {
+      "x": -19.321,
+      "y": 1.043,
+      "z": -49.94,
+      "rotY": 2.4,
+      "scale": 0.98,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:veg-bed:0": {
+      "x": 29.8,
+      "y": 1.139,
+      "z": 46.2,
+      "rotY": -0.5585,
+      "scale": 0.88,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:veg-bed:1": {
+      "x": 36.8,
+      "y": 1.145,
+      "z": 50.8,
+      "rotY": -0.5585,
+      "scale": 0.88,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:veg-bed:2": {
+      "x": 47.399,
+      "y": 1.139,
+      "z": 51.818,
+      "rotY": -0.5585,
+      "scale": 0.88,
+      "deleted": false,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:veg-bed:3": {
+      "x": 74.2,
+      "y": 1.039,
+      "z": -5.8,
+      "rotY": -0.4887,
+      "scale": 0.88,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:corn-row:2": {
+      "x": 76.8,
+      "y": 1.07,
+      "z": -8.2,
+      "rotY": -0.4887,
+      "scale": 0.96,
+      "deleted": true,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "eco:xe-keo-go": {
+      "x": 18.765,
+      "y": 1.105,
+      "z": 6.268,
+      "rotY": 1.12,
+      "scale": 1,
+      "deleted": false,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:river-erratic-boulders:1": {
+      "x": -32.866,
+      "y": 0.935,
+      "z": 39.919,
+      "rotY": 1.9,
+      "scale": 0.92,
+      "deleted": false,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "eco:xe-keo-cho-2": {
+      "x": 38.228,
+      "y": 1.146,
+      "z": 23.301,
+      "rotY": -0.48,
+      "scale": 1,
+      "deleted": false,
+      "autoGround": true,
+      "yOffset": 0
+    },
+    "inst:web-binh-tuoi-vuon:1": {
+      "x": 47.746,
+      "y": 1.132,
+      "z": 55.846,
+      "rotY": 1.8,
+      "scale": 1.05,
+      "deleted": false,
+      "autoGround": true,
+      "yOffset": 0
+    }
+  },
+  "spawned": [],
+  "roads": {
+    "westMainBrickRoad": [
+      [
+        -18,
+        -12
+      ],
+      [
+        -16.4,
+        -5.8
+      ],
+      [
+        -14.81,
+        1.81
+      ],
+      [
+        -12.86,
+        9.78
+      ],
+      [
+        -9.83,
+        17.59
+      ],
+      [
+        -5.62,
+        25.19
+      ],
+      [
+        -0.83,
+        32.64
+      ],
+      [
+        4,
+        40
+      ],
+      [
+        8.47,
+        47.4
+      ],
+      [
+        12.98,
+        54.74
+      ],
+      [
+        14.76,
+        57.2
+      ],
+      [
+        15.7,
+        61.4
+      ],
+      [
+        16,
+        64.1
+      ]
+    ],
+    "baKienTamQuanSpur": [
+      [
+        -18,
+        -12
+      ],
+      [
+        -21.2,
+        -14.8
+      ]
+    ],
+    "marketDinhBrickRoad": [
+      [
+        -18,
+        -12
+      ],
+      [
+        -13.53,
+        -9.51
+      ],
+      [
+        -7.1,
+        -5.93
+      ],
+      [
+        -0.17,
+        -2.15
+      ],
+      [
+        6.24,
+        1.2
+      ],
+      [
+        12.75,
+        4.5
+      ],
+      [
+        19.44,
+        7.8
+      ],
+      [
+        26.31,
+        11.26
+      ],
+      [
+        33.36,
+        16.13
+      ],
+      [
+        40.59,
+        20.35
+      ],
+      [
+        48,
+        21
+      ],
+      [
+        55.09,
+        16.74
+      ],
+      [
+        63,
+        9.8
+      ],
+      [
+        70.66,
+        -0.57
+      ],
+      [
+        74.2,
+        -13.5
+      ],
+      [
+        72.2,
+        -26.5
+      ],
+      [
+        69.4,
+        -36.2
+      ]
+    ],
+    "loGachDongLuaSpur": [
+      [
+        72.2,
+        -26.5
+      ],
+      [
+        75,
+        -26.6
+      ]
+    ],
+    "northDinhFieldBrickRoad": [
+      [
+        -18,
+        -12
+      ],
+      [
+        -13.2,
+        -16.8
+      ],
+      [
+        -8.2,
+        -22.5
+      ],
+      [
+        -6.2,
+        -31.8
+      ],
+      [
+        4.2,
+        -35.8
+      ],
+      [
+        18.8,
+        -46.2
+      ],
+      [
+        25.2,
+        -50.2
+      ]
+    ],
+    "southIslandBrickLink": [
+      [
+        24,
+        10
+      ],
+      [
+        21.41,
+        14.22
+      ],
+      [
+        17.7,
+        20.22
+      ],
+      [
+        14,
+        26
+      ],
+      [
+        10.3,
+        31.33
+      ],
+      [
+        6.59,
+        36.44
+      ],
+      [
+        4,
+        40
+      ]
+    ],
+    "eastResidentialBrickLink": [
+      [
+        48,
+        21
+      ],
+      [
+        43.7,
+        27.07
+      ],
+      [
+        37.63,
+        35.7
+      ],
+      [
+        32,
+        44
+      ],
+      [
+        27.26,
+        51.63
+      ],
+      [
+        21.4,
+        58.2
+      ],
+      [
+        15.7,
+        61.4
+      ]
+    ],
+    "xomNgheoDirtPath": [
+      [
+        -12.86,
+        9.78
+      ],
+      [
+        -21,
+        18.4
+      ],
+      [
+        -30.2,
+        26.2
+      ],
+      [
+        -38.6,
+        32.2
+      ],
+      [
+        -40.5,
+        38.4
+      ]
+    ],
+    "loGachDirtPath": [
+      [
+        -14.81,
+        1.81
+      ],
+      [
+        -24.5,
+        4.4
+      ],
+      [
+        -35.5,
+        4.2
+      ],
+      [
+        -47.5,
+        0.6
+      ],
+      [
+        -55.4,
+        -3.6
+      ]
+    ],
+    "benSongFootpath": [
+      [
+        -0.83,
+        32.64
+      ],
+      [
+        -3.2,
+        42.5
+      ],
+      [
+        -4.3,
+        55.4
+      ]
+    ],
+    "benDaLonSpur": [
+      [
+        -3.2,
+        42.5
+      ],
+      [
+        -12.8,
+        45.6
+      ],
+      [
+        -21.6,
+        47.8
+      ]
+    ],
+    "xomBacGateSpur": [
+      [
+        -6.2,
+        -31.8
+      ],
+      [
+        -10.62,
+        -36
+      ]
+    ],
+    "dongDinhPondAlley": [
+      [
+        70.66,
+        -0.57
+      ],
+      [
+        64.8,
+        -10.4
+      ],
+      [
+        57.71,
+        -16.59
+      ]
+    ],
+    "namGiaTrangAlley": [
+      [
+        37.63,
+        35.7
+      ],
+      [
+        38.71,
+        34.64
+      ]
+    ],
+    "dongAoCaAlley": [
+      [
+        55.09,
+        16.74
+      ],
+      [
+        57.56,
+        19.34
+      ]
+    ],
+    "nhoHocGateSpur": [
+      [
+        14,
+        26
+      ],
+      [
+        12,
+        24.59
+      ]
+    ]
+  },
+  "ponds": [
+    {
+      "cx": 51,
+      "cz": -3,
+      "rx": 15.18,
+      "rz": 12.97,
+      "id": "pond:0"
+    },
+    {
+      "cx": 48,
+      "cz": -38,
+      "rx": 11.23,
+      "rz": 9.25,
+      "id": "pond:1"
+    },
+    {
+      "cx": 45,
+      "cz": 67,
+      "rx": 8.6,
+      "rz": 7.11,
+      "id": "pond:2"
+    },
+    {
+      "cx": 79.5,
+      "cz": 12,
+      "rx": 6.14,
+      "rz": 5.12,
+      "id": "pond:3"
+    }
+  ]
+}

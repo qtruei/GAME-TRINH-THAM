@@ -1,0 +1,19 @@
+{
+  "name": "Làng Vũ Đại (1941) — Không Gian 3D Bắc Bộ",
+  "short_name": "Làng Vũ Đại",
+  "description": "Khám phá không gian 3D Làng Vũ Đại đồng bằng Bắc Bộ tỷ lệ thực 1:1.",
+  "lang": "vi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#120f0b",
+  "theme_color": "#120f0b",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "16x16 32x32 48x48",
+      "type": "image/x-icon"
+    }
+  ]
+}
