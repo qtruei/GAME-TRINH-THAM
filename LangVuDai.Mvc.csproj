@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>LangVuDai.Mvc</RootNamespace>
     <AssemblyName>LangVuDai.Mvc</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Assets\**;Tools\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Assets\**;Tools\**;App_Data\Investigations\**</DefaultItemExcludes>
   </PropertyGroup>
 
 </Project>

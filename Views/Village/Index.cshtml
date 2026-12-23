@@ -5,7 +5,7 @@
     var defaultWeather = Model.WeatherPresets[0];
 }
 
-<canvas id="village-canvas" aria-label="Không gian 3D Làng Vũ Đại C# MVC"></canvas>
+<canvas id="village-canvas" aria-label="Không gian 3D Làng Vũ Đại"></canvas>
 
 <!-- HUD Góc Nhìn Thứ Nhất -->
 <div id="hud" class="hud hidden" aria-live="polite">
@@ -19,14 +19,14 @@
         <div class="hud-center-stack">
             <div class="compass-card">
                 <div id="compass-heading" class="compass-heading">BẮC · 000°</div>
-                <div id="clue-radar" class="clue-radar">Đang đồng bộ hồ sơ C# MVC...</div>
+                <div id="clue-radar" class="clue-radar"></div>
             </div>
 
             <div id="stealth-hud-bar" class="stealth-hud-bar" aria-live="polite">
                 <div class="stealth-hud-row survival-top-row">
-                    <div id="survival-watch-pill" class="survival-watch-pill">⏳ Còn 72.0h · Đêm 1 · Canh Tư</div>
+                    <div id="survival-watch-pill" class="survival-watch-pill">Còn 72 giờ · Đêm 1 · Canh Tư</div>
                     <div id="stealth-alert-pill" class="stealth-alert-pill" data-alert="calm">Ẩn mình trong sương</div>
-                    <div id="banana-stealth-badge" class="banana-stealth-badge hidden">🌿 Nấp bóng tàu chuối</div>
+                    <div id="banana-stealth-badge" class="banana-stealth-badge hidden">Nấp bóng tàu chuối</div>
                 </div>
 
                 <div id="survival-meters-card" class="survival-meters-card">
@@ -35,7 +35,7 @@
                             <span class="survival-meter-name">Rượu</span>
                             <span id="sobriety-label" class="survival-meter-val">74 · Say</span>
                         </div>
-                        <div id="sobriety-track" class="survival-track is-sobriety" title="Vùng Vàng Sáng Trí: 26–65">
+                        <div id="sobriety-track" class="survival-track is-sobriety" title="Độ rượu">
                             <div class="sobriety-golden-zone" aria-hidden="true"></div>
                             <div id="sobriety-fill" class="survival-fill is-sobriety"></div>
                         </div>
@@ -62,16 +62,16 @@
 
                 <div id="survival-belt" class="survival-belt-row">
                     <button id="btn-belt-wine" type="button" class="survival-belt-btn" title="Nhấp ngụm rượu đầm tay (+24 Độ Rượu)">
-                        🍶 Rượu <strong id="belt-wine-count">2</strong> <kbd>1</kbd>
+                        Rượu <strong id="belt-wine-count">2</strong> <kbd>1</kbd>
                     </button>
                     <button id="shard-hint-pill" type="button" class="survival-belt-btn shard-hint-pill" title="Ném Cơm nguội / Xương dụ chó dữ ăn 24s">
-                        🍙 Cơm dụ chó <strong id="belt-bait-count">2</strong> <kbd>R</kbd>
+                        Cơm dụ chó <strong id="belt-bait-count">2</strong> <kbd>R</kbd>
                     </button>
                     <button id="btn-belt-feign" type="button" class="survival-belt-btn" title="Giả say lăn vệ đường đánh lừa tuần đinh ngoài làng">
-                        🤥 Giả say <kbd>X</kbd>
+                        Giả say <kbd>X</kbd>
                     </button>
                     <div id="pill-silver-coins" class="survival-coin-pill" title="Hào bạc trắng đút lót nhân chứng">
-                        🪙 <strong id="belt-coin-count">0</strong> hào
+                        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="6.5"/><path d="M6 6h4v4H6z"/></svg> <strong id="belt-coin-count">0</strong> hào
                     </div>
                 </div>
             </div>
@@ -79,10 +79,10 @@
 
         <div class="status-stack">
             <button id="btn-notebook" type="button" class="status-pill interactive-pill">
-                Manh mối: <strong id="clue-counter">@Model.Investigation.DiscoveredCount / @Model.Investigation.TotalClues</strong> <kbd>Tab</kbd>
+                <span class="desktop-detail">Manh mối:</span><span class="phone-detail">Sổ</span> <strong id="clue-counter">@Model.Investigation.DiscoveredCount</strong> <kbd>Tab</kbd>
             </button>
             <button id="btn-map" type="button" class="status-pill interactive-pill">
-                Địa đồ @Model.Zones.Count khu <kbd>M</kbd>
+                Địa đồ<span class="desktop-detail"> @Model.Zones.Count khu</span> <kbd>M</kbd>
             </button>
             <button id="btn-pause-menu" type="button" class="status-pill interactive-pill">
                 Menu <kbd>P</kbd>
@@ -136,10 +136,10 @@
         <div class="controls-grid">
             <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Đi bộ / Bơi sông / Chèo đò</div>
             <div><kbd>Space</kbd> Nhảy · <kbd>Shift</kbd> Chạy · <kbd>C</kbd> Ngồi nấp bụi chuối</div>
-            <div><kbd>1</kbd> Nhấp rượu đầm tay (giữ Vùng Vàng 26–65)</div>
+            <div><kbd>1</kbd> Nhấp rượu</div>
             <div><kbd>E</kbd> Khám xét · Hỏi chuyện · Ghim Tường Lò Gạch</div>
             <div><kbd>F</kbd> Đèn dầu 3 nấc (Khêu sáng / Che vạt áo / Tắt)</div>
-            <div><kbd>R</kbd> Ném Cơm nguội dụ chó dữ ăn 24s · <kbd>X</kbd> Giả say</div>
+            <div><kbd>R</kbd> Ném cơm nguội · <kbd>X</kbd> Giả say</div>
             <div><kbd>Tab</kbd> Vạt Áo &amp; Trí Nhớ · <kbd>M</kbd> Địa đồ @Model.Zones.Count khu</div>
             <div><kbd>N</kbd> Bật / tắt âm thanh · <kbd>G</kbd> Đổi chất lượng đồ họa</div>
         </div>
@@ -147,7 +147,7 @@
         <div class="dialog-actions">
             <button id="btn-enter" type="button" class="primary-btn boot-enter-btn hidden">Vào Game</button>
             <button id="btn-replay-intro" type="button" class="secondary-btn intro-replay-hero-btn">
-                Xem lại Mở đầu 🎬
+                Xem lại mở đầu
             </button>
             <button id="pill-lantern" type="button" class="secondary-btn">Đèn dầu: Khêu sáng <kbd>F</kbd></button>
             <button id="pill-audio" type="button" class="secondary-btn">Âm thanh: Bật <kbd>N</kbd></button>
@@ -161,10 +161,10 @@
     <div class="modal-sheet notebook-sheet">
         <div class="modal-header">
             <div>
-                <p class="eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ (SINH TỒN 72 GIỜ · C# MVC)</p>
-                <h2 id="notebook-heading">Vạt Áo Tang Vật &amp; Trí Nhớ Tạm Thời (@Model.Clues.Count Manh Mối)</h2>
+                <p class="eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ</p>
+                <h2 id="notebook-heading">Sổ tay của Chí</h2>
             </div>
-            <button id="btn-close-notebook" type="button" class="close-btn">Đóng [Tab]</button>
+            <button id="btn-close-notebook" type="button" class="close-btn">Đóng<span class="desktop-detail"> [Tab]</span></button>
         </div>
         <div id="notebook-status-bar" class="notebook-status-bar"></div>
         <div class="notebook-tabs" role="tablist" aria-label="Chế độ Vạt Áo & Trí Nhớ">
@@ -189,15 +189,15 @@
                 <h2 id="brick-wall-heading" class="brick-wall-title">Bức Tường Phá Án — Ký Họa Than Củi &amp; Dây Gai Đỏ 4 Mắt Xích</h2>
             </div>
             <div class="brick-wall-head-actions">
-                <button id="btn-wall-eat-chao" type="button" class="forensic-exp-btn">🥣 Ăn Cháo Hành (Về Vùng Vàng 45)</button>
-                <button id="btn-wall-drink-wine" type="button" class="forensic-exp-btn">🍶 Nhấp Rượu (+24)</button>
-                <button id="btn-close-brick-wall" type="button" class="close-btn">Rời Tường Gạch [Esc]</button>
+                <button id="btn-wall-eat-chao" type="button" class="forensic-exp-btn">Ăn Cháo Hành</button>
+                <button id="btn-wall-drink-wine" type="button" class="forensic-exp-btn">Nhấp Rượu (+24)</button>
+                <button id="btn-close-brick-wall" type="button" class="close-btn">Đóng<span class="desktop-detail"> [Esc]</span></button>
             </div>
         </div>
         <div id="brick-wall-sobriety-banner" class="brick-wall-sobriety-banner" role="status"></div>
         <section id="brick-wall-suspects-strip" class="brick-suspects-strip" aria-label="Bảng 9 Chân Dung Nghi Phạm Làng Vũ Đại"></section>
         <div class="brick-wall-layout">
-            <section class="brick-wall-board-col" aria-label="19 Tờ Giấy Dó Ký Họa Than Củi Ghim Tường Gạch">
+            <section class="brick-wall-board-col" aria-label="Ký họa trên tường">
                 <div class="brick-wall-section-head">
                     <span id="brick-wall-pinned-summary">Đã ghim an toàn lên vách lò: 0 / @Model.Clues.Count tờ giấy than củi</span>
                     <span class="brick-wall-safe-note">✓ Tang vật đã ghim lên tường gạch không bao giờ bị Tuần Đinh tịch thu</span>
@@ -226,9 +226,9 @@
                 <p class="eyebrow">ĐỊA ĐỒ ĐẠI HOÀNG TỶ LỆ 1:1</p>
                 <h2 id="map-heading">@Model.Zones.Count Phân Khu Kiến Trúc &amp; Cảnh Quan Làng Vũ Đại</h2>
             </div>
-            <button id="btn-close-map" type="button" class="close-btn">Đóng [M]</button>
+            <button id="btn-close-map" type="button" class="close-btn">Đóng<span class="desktop-detail"> [M]</span></button>
         </div>
-        <p id="map-tactical-hint" class="modal-hint">Bản đồ giấy định hướng 11 phân khu Làng Vũ Đại — chọn một phân khu để xem địa thế &amp; manh mối (tự đi bộ hoặc lẩn trốn tới hiện trường):</p>
+        <p id="map-tactical-hint" class="modal-hint">Chọn một khu để xem địa thế.</p>
         <div id="zone-grid" class="zone-grid">
             @foreach (var z in Model.Zones)
             {
@@ -282,7 +282,7 @@
 <div id="victory-modal" class="modal-backdrop victory-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="victory-heading">
     <div class="modal-sheet victory-sheet">
         <div class="victory-badge-row">
-            <span id="victory-ending-badge" class="victory-ending-badge">KẾT CỤC 1 / 3 · CHÂN TRUYỀN</span>
+            <span id="victory-ending-badge" class="victory-ending-badge">KẾT CỤC</span>
             <p id="victory-eyebrow" class="eyebrow victory-eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ (SINH TỒN 72 GIỜ)</p>
         </div>
         <h2 id="victory-heading" class="victory-title">BI KỊCH LƯƠNG THIỆN NAM CAO — NGỌN LỬA ĐỐT SỔ NỢ MÁU</h2>

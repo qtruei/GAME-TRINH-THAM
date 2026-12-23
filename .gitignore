@@ -25,3 +25,5 @@ desktop.ini
 # Node / temporary scratch
 node_modules/
 *.tmp
+
+App_Data/Investigations/

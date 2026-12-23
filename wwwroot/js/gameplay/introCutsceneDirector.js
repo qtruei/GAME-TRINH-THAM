@@ -106,21 +106,21 @@ const SUBTITLE_CUE_LIST = [
     end: 23.55,
     location: 'LỐI MÒN VƯỜN CHUỐI · NHÀ NGANG BÁ KIẾN',
     speaker: 'LỜI NHẮN MA & CHÉN RƯỢU ĐỘC',
-    text: 'Nghe lời nhắn giả của lão Tự Lãng rằng Lý Cường gọi xuống Nhà Ngang thưởng bạc, Chí mò qua vườn chuối, ngửa cổ nốc cạn chén rượu đắng ngắt pha Cà độc dược...',
+    text: 'Tự Lãng bảo cậu Cường có thưởng. Chí đến Nhà Ngang. Trên phản đã có một chén rượu. Sao rượu hôm nay đắng thế?',
   },
   {
     start: 23.95,
     end: 29.15,
     location: 'NỀN GẠCH NHÀ NGANG · GIỮA CANH TƯ',
     speaker: 'HIỆN TRƯỜNG GIẢ TRONG BÓNG TỐI',
-    text: 'Độc dược quật Chí gục xuống nền gạch lạnh! Qua mí mắt co giật nhòe máu, một bóng áo tơi vừa quệt máu đen lên vạt áo hắn rồi lướt vụt ra vườn chuối...',
+    text: 'Nền gạch lạnh ngắt. Có tiếng lá chuối sột soạt. Chí cố mở mắt mà không sao nhấc nổi đầu.',
   },
   {
     start: 29.45,
     end: 32.05,
     location: 'NHÀ NGANG CUỐI VƯỜN CHUỐI · GIỜ 0 / 72 GIỜ',
     speaker: 'CANH TƯ · TIẾNG MÕ PHÁT HIỆN ÁN MẠNG',
-    text: '...Chí choàng tỉnh ngay bên xác Lý Cường cắm ngập con dao bầu trước ngực — ngoài ngõ tiếng mõ tre tuần đinh đã gõ dồn dập!',
+    text: 'Chí tỉnh dậy bên xác Lý Cường. Tiếng cụ Bá ngoài hiên. “Ba ngày. Mày tìm ra đứa giết con tao và cuốn sổ, hay để tao giải lên phủ?”',
   },
 ];
 
@@ -128,7 +128,7 @@ const TOTAL_CUTSCENE_DURATION = 32.2;
 const TOTAL_CAPTURE_DURATION = 6.6;
 const TOTAL_SOFT_FAIL_DURATION = 2.65;
 const TOTAL_EXTORT_DURATION = 6.45;
-const PROLOGUE_EYEBROW = 'VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ (72 GIỜ SINH TỒN RỬA OAN)';
+const PROLOGUE_EYEBROW = 'VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ';
 const CAPTURE_EYEBROW = 'SA LƯỚI TUẦN ĐINH · ÁP GIẢI PHỦ ĐƯỜNG';
 const SOFT_FAIL_EYEBROW = 'SA LƯỚI TUẦN ĐINH · TRỪ 6 GIỜ SINH TỒN';
 const EXTORT_EYEBROW = 'NGHỆ THUẬT CHÍ PHÈO · CHỬI ĐỔNG & RẠCH MẶT ĂN VẠ';
@@ -411,7 +411,7 @@ export function createIntroCutsceneDirector({
               <div class="intro-location-stamp"></div>
             </div>
             <button type="button" id="btn-skip-intro" class="intro-skip-btn" aria-label="Bỏ qua Mở đầu">
-              Bỏ qua Mở đầu ⏭
+              Bỏ qua mở đầu
             </button>
           </div>
           <div class="intro-title-card" aria-hidden="true">
@@ -468,7 +468,7 @@ export function createIntroCutsceneDirector({
         alarmBannerEl.setAttribute('role', 'status');
         alarmBannerEl.innerHTML = `
           <div class="intro-alarm-eyebrow">TIẾNG MÕ TRE BÁO ĐỘNG · PHÁT HIỆN ÁN MẠNG NHÀ NGANG!</div>
-          <div class="intro-alarm-body">Cốc! Cốc-cốc! Tuần đinh đang đổ về vườn sau Bá Kiến — khêu đèn <kbd>F</kbd> soi nhanh xác Lý Cường rồi giữ tư thế <strong>CÚI NẤP BỤI CHUỐI</strong> (<kbd>C</kbd>) trốn qua vườn chuối về căn cứ <strong>Lò Gạch Cũ</strong>!</div>
+          <div class="intro-alarm-body">Cốc! Cốc-cốc! Tiếng chân tuần đinh đã tới đầu ngõ.</div>
         `;
         document.body.appendChild(alarmBannerEl);
       }
@@ -798,6 +798,7 @@ export function createIntroCutsceneDirector({
     camera.position.copy(_camPos);
     camera.up.set(0, 1, 0);
     camera.lookAt(_lookTarget);
+    camera.userData.focusDistance = _camPos.distanceTo(_lookTarget);
     camera.rotation.order = 'YXZ';
     if (Math.abs(rollRad) > 0.0001) {
       camera.rotation.z = rollRad;
@@ -1280,7 +1281,7 @@ export function createIntroCutsceneDirector({
     hideSubtitle();
     if (chapterEyebrowEl) chapterEyebrowEl.textContent = EXTORT_EYEBROW;
     if (locationStampEl) locationStampEl.textContent = extortCues[0]?.location || '';
-    if (skipBtnEl) skipBtnEl.textContent = 'Bỏ qua ⏭';
+    if (skipBtnEl) skipBtnEl.textContent = 'Bỏ qua';
     if (topBarEl) topBarEl.style.display = '';
     if (overlayEl) {
       overlayEl.classList.remove('is-awakening', 'is-blackout', 'is-capture', 'is-capture-ended');
@@ -1319,7 +1320,7 @@ export function createIntroCutsceneDirector({
     setEyelidClosure(0.0, 0.0);
     clearCinemaFilmLayer();
     hideSubtitle();
-    if (skipBtnEl) skipBtnEl.textContent = 'Bỏ qua Mở đầu ⏭';
+    if (skipBtnEl) skipBtnEl.textContent = 'Bỏ qua mở đầu';
     if (chapterEyebrowEl) chapterEyebrowEl.textContent = PROLOGUE_EYEBROW;
     if (topBarEl) topBarEl.style.display = '';
     if (overlayEl) {

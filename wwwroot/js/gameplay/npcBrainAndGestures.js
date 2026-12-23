@@ -1,3 +1,4 @@
+import { witnessLines, witnessReaction } from './discovery.js';
 import * as THREE from 'three';
 import { getTerrainElevation } from '../config/villageConfig.js';
 import { getWaterSurfaceAt } from './hybridPhysics.js';
@@ -61,7 +62,21 @@ const _scratchQuat = new THREE.Quaternion();
 const _audioPos = new THREE.Vector3();
 const _stepResult = { movedMeters: 0, blocked: false };
 
-const _dialogueCycleMap = new Map();
+const conversationGestures = {
+  'eco:npc-thi-no': ['BECKON_WAVE', 'WEARY_HEART'],
+  'eco:npc-tu-lang': ['DEFENSIVE_WAVE', 'PRAYER_CLASP'],
+  'eco:npc-ba-ba': ['SHUSH_LIPS', 'FOLD_ARMS_SHIVER'],
+  'eco:npc-ba-kien': ['POINT_AUTHORITY', 'CLASP_BACK'],
+  'eco:npc-doi-tao': ['DEFENSIVE_WAVE', 'POINT_AUTHORITY'],
+  'eco:npc-lao-hac': ['WEARY_HEART', 'PRAYER_CLASP'],
+  'eco:npc-ong-giao': ['SCHOLAR_THINK', 'BECKON_WAVE'],
+  'eco:npc-ong-tu-dinh': ['CLASP_BACK', 'PRAYER_CLASP'],
+  'eco:npc-ba-hang-nuoc': ['BECKON_WAVE', 'SHUSH_LIPS'],
+  'eco:npc-ong-an-xin': ['PRAYER_CLASP', 'WEARY_HEART'],
+  'eco:npc-thang-co': ['BECKON_WAVE', 'POINT_AUTHORITY'],
+  'eco:npc-lang-ky': ['SCHOLAR_THINK', 'DEFENSIVE_WAVE'],
+  'eco:npc-lao-lai-do': ['SHUSH_LIPS', 'BECKON_WAVE'],
+};
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -1803,6 +1818,28 @@ export function updateNpcBrainAndGestures(
     }
   }
 
+  // First meet the player's gaze, then let the character react to the evidence.
+  const beats = isTalking && conversationGestures[brain.id];
+  if (beats && brainCtx?.stealthAlertLevel !== 'chase') {
+    const elapsedTalk = 4.2 - rn.talkTimer;
+    const late = elapsedTalk > 1.9;
+    const run = brainCtx?.mysteryState?.raw;
+    targetGesture = beats[late ? 1 : 0];
+    if (brain.id === 'eco:npc-ba-ba' && run?.story?.ledger === 'surrendered')
+      targetGesture = late ? 'PRAYER_CLASP' : 'DEFENSIVE_WAVE';
+    if (brain.id === 'eco:npc-thi-no' && run?.story?.priority === 'keep')
+      targetGesture = 'FOLD_ARMS_SHIVER';
+    targetBlend = Math.min(0.92, 0.35 + elapsedTalk * 1.4, rn.talkTimer * 1.8);
+    targetSpinePitch = 0.04 + 0.085 * Math.sin(Math.min(1, elapsedTalk / 2.2) * Math.PI);
+    targetChestYaw = late ? -0.09 : 0.06;
+    lookWorldTargetX = eyeX;
+    lookWorldTargetZ = eyeZ;
+    lookWorldTargetY = eyeY - (late && targetGesture === 'WEARY_HEART' ? 0.42 : 0);
+    candWorldX = nx;
+    candWorldZ = nz;
+    desiredBodyYaw = Math.atan2(dx, dz);
+  }
+
   // Execute world-space ground/wall/door/water displacement for all non-watchman NPCs
   let movedMeters = 0;
   if (!rn.isWatchman) {
@@ -2560,196 +2597,17 @@ export function resolveDynamicNpcDialogue(
 ) {
   const id = String(npcId || npcEntry?.id || '').replace(/^eco:/, '');
   const clues = discoveredClues instanceof Set ? discoveredClues : new Set(discoveredClues || []);
-  const foundCount = clues.size;
-  const alertLevel = stealthUiState?.alertLevel || 'calm';
-  const solvedGates = new Set(mysteryState?.solvedGates || []);
-  const experiments = new Set(mysteryState?.completedExperiments || []);
-  const bribedNpcs = new Set(mysteryState?.bribedNpcs || []);
-  const solvedCount = solvedGates.size;
-  const suspicionPct = Number(mysteryState?.suspicion ?? 18);
-  const hoursRem = Number(mysteryState?.hoursRemaining ?? 72);
-  const sobrietyZone = mysteryState?.sobrietyZone || 'golden';
-
-  const hasVetDao = clues.has('clue-vet-dao-nguc');
-  const hasMauAo = clues.has('clue-vet-mau-ao-chi');
-  const hasSacMat = clues.has('clue-sac-mat-tu-thi');
-  const hasDeGiay = clues.has('clue-de-giay-kho');
-  const hasVetHoen = clues.has('clue-vet-hoen-tu-thi');
-  const hasCoCung = clues.has('clue-tu-the-co-cung');
-  const hasDanCho = clues.has('clue-dan-cho-ba-kien');
-  const hasBaLaNgon = clues.has('clue-ba-la-ngon-bep');
-  const hasChiTo = clues.has('clue-chi-to-hoa-hien');
-  const hasThuocPhien = clues.has('clue-khay-thuoc-phien');
-  const hasGuocBaBa = clues.has('clue-guoc-moc-ba-ba');
-  const hasAoLua = clues.has('clue-ao-lua-so-no-buong');
-  const hasDonThuoc = clues.has('clue-don-thuoc-lang-ky');
-  const hasDongBac = clues.has('clue-dong-bac-tu-lang');
-  const hasDauChanDoiTao = clues.has('clue-dau-chan-doi-tao');
-  const hasOriginalLedger = Boolean(mysteryState?.hasOriginalLedger || hasAoLua);
-  const washedSilk = experiments.has('wash_silk_thread');
-
-  const turn = (_dialogueCycleMap.get(id) || 0) + 1;
-  _dialogueCycleMap.set(id, turn);
-
-  if (alertLevel === 'chase') {
-    if (id === 'npc-ba-kien') {
-      return 'Tuần đinh đâu! Thằng Chí Phèo mò vào tận sân dinh ông đây này — đem gậy tre quật ngã, đóng gông gỗ lim giải lên quan huyện ngay!';
-    }
-    if (id === 'npc-ba-ba') {
-      return 'Ối Cụ lớn ơi... tuần đinh đang vác gậy tre rượt theo bóng anh Chí vào tận sân trong kìa, anh không lủi ra bụi chuối là chết cả lũ bây giờ!';
-    }
-    if (id === 'npc-cau-vang') {
-      return 'Ẳng! Gâu-gâu!! (Cậu Vàng dựng ngược tai sủa dồn ra ngõ — tuần đinh đang rượt sát nút, mau che đèn [F], cúi thấp [C] chui vào bụi chuối hoặc Lò Gạch Cũ!)';
-    }
-    if (
-      id === 'npc-thi-no' ||
-      id === 'npc-ong-giao' ||
-      id === 'npc-lao-hac' ||
-      id === 'npc-lao-lai-do'
-    ) {
-      return 'Trời đất ơi tuần đinh đang rượt sát sau lưng anh Chí kìa! Mau bấm [F] che đèn dưới vạt áo, cúi người [C] nấp vào khóm chuối rồi chạy về Lò Gạch Cũ cất tang vật lên tường gạch đi!';
-    }
-    return 'Ối giời ơi tiếng mõ tre tuần đinh rượt sát sau lưng anh kìa — đứng đây nữa là bị tịch thu sạch tang vật trong người bây giờ!';
+  const lines = witnessLines[id];
+  if (!lines) return null;
+  if (stealthUiState?.alertLevel === 'chase' && id !== 'npc-cau-vang')
+    return id === 'npc-ba-kien' ? 'Tuần đinh đâu! Giữ lấy nó!' : 'Khẽ thôi… có tiếng chân ngoài ngõ!';
+  const turn = mysteryState?.talkTurn ?? 0;
+  const reaction = witnessReaction(id, clues, mysteryState?.survival?.suspicion);
+  if (reaction) {
+    const index = turn % (lines.length + 1);
+    return index === 0 ? reaction : lines[index - 1];
   }
-
-  if (solvedCount >= 4 && hasOriginalLedger) {
-    if (id === 'npc-ba-ba') {
-      return 'Anh... anh Chí... anh đã nối đủ 4 tầng dây gai trên tường Lò Gạch lại nắm cả Cuốn Sổ Nợ Gốc và chiếc áo lụa hoa hiên của tôi ư?! Tôi lạy anh... nếu tôi không hạ độc Lá Ngón đêm ấy thì tờ mờ sáng Lý Cường đã bán đứt tôi lên dinh quan Thông phán rồi!';
-    }
-    if (id === 'npc-ba-kien') {
-      return 'Cái gì?! Mày nắm trong tay Cuốn Sổ Nợ Gốc khống chế cả làng lại thấu hết chuyện trong buồng Tả Vu nhà ông ư?! Khoan... khoan la lớn giữa sân đình đã Chí Phèo, bước qua Cổng Tam Quan vào đây cha con ông nói chuyện phải quấy với mày!';
-    }
-    if (id === 'npc-ong-giao') {
-      return 'Bốn Cổng Suy Luận trên bức tường gạch Lò Gạch Cũ đã khép kín không một kẽ hở và anh cũng giữ chặt Cuốn Sổ Nợ Gốc rồi anh Chí ơi! Hãy bước thẳng tới Cổng Tam Quan Dinh Bá Kiến mở Phiên Đối Chất 4 Hiệp định đoạt số phận trước khi hết 72 giờ!';
-    }
-    if (id === 'npc-thi-no') {
-      return 'Anh Chí nối đỏ rực cả bức tường gạch trong Lò Gạch rồi! Mau tới Cổng Tam Quan nhà Bá Kiến đòi lại công đạo để mình còn sống yên ổn bên nhau anh nhé!';
-    }
-    if (id === 'npc-cau-vang') {
-      return 'Gâu! Gâu-gâu! (Cậu Vàng vẫy đuôi tít mù bên chai Sting dâu đỏ, hếch mõm về phía Cổng Tam Quan Dinh Bá Kiến giục anh Chí bước vào phiên đối chất 4 hiệp cuối cùng!)';
-    }
-  }
-
-  switch (id) {
-    case 'npc-lang-ky': {
-      if (suspicionPct >= 60 && !bribedNpcs.has('npc-lang-ky')) {
-        return `Ấy chết... tuần đinh đang lùng sục gắt gao khắp chợ (Nghi Ngờ ${Math.round(suspicionPct)}% >= 60%), tôi không dám mở miệng nói chuyện thuốc thang nhà Cụ Bá lúc này đâu! Anh Chí về Lò Gạch ngủ bớt tai tiếng hoặc dúi cho tôi đồng bạc uống trà may ra tôi mới dám liều...`;
-      }
-      if (!hasDonThuoc) {
-        return 'Anh Chí ghé sát vào quầy thuốc đây... Xem cuốn sổ bốc thuốc trên sạp tôi đi: chiều hôm trước con sen Tả Vu buồng Bà Ba ra lấy một lạng cao thuốc phiện an thần cực mạnh, còn hỏi kỹ tôi liều lượng rễ Lá Ngón làm liệt hô hấp êm ru không đổ máu!';
-      }
-      return 'Chính xác đấy anh Chí! Nhựa anh túc pha sái thuốc phiện làm Cụ Bá ngủ say không biết trời trăng gì, còn nước sắc rễ Lá Ngón làm môi Lý Cường tím đen ngạt thở trước khi bị đâm dao giả — chỉ người nắm chìa khóa Tả Vu mới bốc đủ hai vị ấy!';
-    }
-
-    case 'npc-tu-lang': {
-      if (!hasDongBac) {
-        return 'Khà... bạn rượu tri kỷ đây rồi! Đêm qua có người đàn bà trùm khăn kín mặt thơm lừng sáp phấn khuê phòng dúi cho lão hai đồng bạc trắng mới tinh đặt trên hương án đá trong Miếu Cổ kia kìa — thuê lão nhét giấy hẹn giả lừa Lý Cường mò ra Nhà Ngang lúc Canh Ba!';
-      }
-      return 'Lão thề có thần linh Miếu Cổ chứng giám: bàn tay đưa hai đồng bạc trắng ấy thon nhỏ trắng ngần, cổ tay còn phất phơ tay áo lụa màu đỏ cam hoa hiên chứ đời nào phải tay đám đàn ông lực điền phe Đội Tảo!';
-    }
-
-    case 'npc-doi-tao': {
-      if (hasDauChanDoiTao) {
-        return 'Mày soi thấy dấu giày đinh của ông ngoài tường gạch Vườn Chuối rồi chứ gì?! Phải, ông đứng ngoài bờ tường rình thằng Lý Cường tới rách cả cỏ ướt, nhưng tường cao cổng khóa lại có bầy chó dữ bên trong — kẻ giết nó phải là người nhà mà lũ chó săn quen hơi không sủa!';
-      }
-      return 'Thằng Chí Phèo nghe cho rõ: Đội Tảo này ghét cay ghét đắng cha con lão Bá Kiến thật, nhưng ông làm gì cũng đường đường chính chính chứ không chơi trò bỏ độc Lá Ngón đàn bà! Mày ra mặt ngoài bức tường gạch Vườn Chuối mà xem dấu giày ông chỉ dừng ở ngoài tường thôi!';
-    }
-
-    case 'npc-ba-ba': {
-      if (hasAoLua) {
-        return 'Sao... sao anh cạy được rương khóa đồng và hũ gạo buồng tôi?! Chiếc áo lụa hoa hiên rách gấu với Cuốn Sổ Nợ Gốc ấy... tôi van anh đừng giao cho Cụ lớn, tờ khế gán tôi lên dinh quan Thông phán làm vợ lẽ vẫn còn kẹp nguyên trong sổ đấy!';
-      }
-      if (washedSilk || (hasChiTo && hasGuocBaBa)) {
-        return 'Sợi tơ màu hoa hiên ở góc phản Nhà Ngang với vết bùn tàu chuối dưới guốc mộc thì chứng minh được gì chứ! Không có Chìa Khóa Đồng mở rương tư trang trong buồng Tả Vu của tôi thì giữa sân gạch Cụ lớn chẳng tin lời kẻ say như anh đâu!';
-      }
-      if (hasBaLaNgon) {
-        return '(Bà Ba tái mặt sờ vội lên dải rút lưng áo) Chìa... Chìa Khóa Đồng chạm bướm của rương buồng tôi rơi trong đống tro bã Lá Ngón sau bếp thật ư?! Anh Chí trả lại cho tôi đi, muốn bao nhiêu bạc trắng tôi cũng đưa!';
-      }
-      return 'Ấy chết... anh Chí đi khẽ kẻo Cụ lớn thức giấc bên bàn đèn! Đêm qua suốt Canh Ba sang Canh Tư em chỉ ngồi tiêm thuốc phiện hầu Cụ trong gian chính, chuyện thằng Cả Cường gục ở Nhà Ngang cuối vườn chuối em nào có hay!';
-    }
-
-    case 'npc-ba-kien': {
-      if (hasThuocPhien && hasGuocBaBa) {
-        return 'Mày dám bảo sái thuốc phiện của ông bị pha cao an thần cho ngủ mê ư?! Láo toét! Lúc trống điểm Canh Tư ông choàng tỉnh còn thấy con Ba bước từ hiên vào đắp chăn cho ông — bàn chân nó chạm vào chân ông còn lạnh ngắt sương vườn chuối kia kìa!';
-      }
-      return `Hừ, ông cho mày đúng hạn 72 giờ (còn ${Math.max(1, Math.ceil(hoursRem))} giờ) trước khi lính lệ trên huyện về làng! Không lôi được kẻ sát nhân thật ra ánh sáng thì cổ mày sẽ nằm gọn trong chiếc gông gỗ lim đóng sẵn ngoài điếm canh đấy Chí Phèo ạ!`;
-    }
-
-    case 'npc-thi-no': {
-      if (sobrietyZone !== 'golden') {
-        return 'Nhìn tay anh Chí run rẩy váng đầu chưa kìa! Mau chui về Lò Gạch Cũ húp ngay Bát Cháo Hành nóng tôi ủ cạnh bếp than ấy — cháo hành giải rượu kéo đầu óc anh về đúng Vùng Vàng Tỉnh Táo (45%) thì mới ghim than nối dây phá án trên tường gạch được!';
-      }
-      if (!hasBaLaNgon) {
-        return 'Đầu óc anh Chí tỉnh táo sáng suốt rồi đấy! Lúc rạng sáng đi nhặt củi sau rào tre bếp phụ Dinh Bá Kiến, tôi thấy ai đổ đống tro ướt hăng mùi rễ Lá Ngón mà đánh rơi cả chiếc Chìa Khóa Đồng chạm bướm lấp lánh dưới tro ấy!';
-      }
-      if (!hasAoLua) {
-        return 'Có Chìa Khóa Đồng rồi thì anh Chí nhớ bốc thêm nắm cơm nguội ngoài hiên nhà tôi làm Bả Chó [G], ném cho lũ chó săn vườn chuối ăn im tiếng 24 giây rồi lẻn vào Tả Vu mở rương buồng Bà Ba nhé! Nhặt được tang vật nhớ đem về tường Lò Gạch ghim cất ngay kẻo tuần đinh bắt được là mất trắng!';
-      }
-      return 'Anh Chí nhớ nhé: mỗi lần ngả lưng trên ổ rơm Lò Gạch nghỉ 6 tiếng, cứ dặn tôi đi xin thêm rượu đế, gom bả chó hoặc ra chợ nghe ngóng giúp cho giảm Nghi Ngờ trong làng!';
-    }
-
-    case 'npc-ong-giao': {
-      if (!hasVetHoen || !hasSacMat) {
-        return 'Tôi đã bí mật giữ chân hương chức xin cho anh 72 giờ tự minh oan rồi anh Chí! Anh hãy quay lại Nhà Ngang cuối vườn chuối bật chế độ đèn sáng soi thật kỹ môi tím đen, đế giày vải khô cong và mảng hoen tử thi sau lưng Lý Cường — đó là chìa khóa lật tẩy hiện trường giả!';
-      }
-      if (hasChiTo && !washedSilk) {
-        return 'Sợi tơ anh gỡ ở góc phản gỗ Nhà Ngang bị máu khô bọc đen mất rồi. Anh hãy mở Hồ Sơ Phá Án [Tab] chọn sợi chỉ ấy và dùng 1 Ngụm Rượu Đế bấm [Đổ rượu trắng rửa sợi chỉ máu] — sắc lụa thật sẽ tố cáo chủ nhân của nó!';
-      }
-      if (solvedCount < 4) {
-        return `Anh Chí đã thu thập ${foundCount}/15 manh mối rồi! Hãy chui về Lò Gạch Cũ, giữ độ say ở Vùng Vàng Tỉnh Táo (26–65%, ăn Cháo Hành Thị Nở là chuẩn nhất), ghim phác họa than lên Bức Tường Gạch và nối đủ 4 Cổng Suy Luận bằng dây gai đỏ nhé!`;
-      }
-      return 'Khi bước vào sân gạch đối chất 4 hiệp với lão Bá Kiến, anh Chí nhớ lắng nghe thật kỹ từng lời lão hớ hênh — nhất là chi tiết "bàn chân con Ba lạnh ngắt lúc trống Canh Tư" để điểm trúng tử huyệt ngoại phạm giả!';
-    }
-
-    case 'npc-lao-hac': {
-      if (!hasDanCho) {
-        return 'Lạ lắm anh Chí ạ... Đàn chó săn nhà cụ Bá dữ khét tiếng cả tổng, người lạ bước cách bảy thước trong bụi chuối chúng đã đánh hơi sủa rầm trời. Thế mà đêm qua kẻ thủ ác khiêng xác Lý Cường ra Nhà Ngang chúng lại im phăng phắc — anh ra khám cái máng ăn ở chuồng chó vườn chuối xem!';
-      }
-      return 'Muốn lẻn qua bầy chó săn nhà cụ Bá mà không tốn máu rạch mặt ăn vạ, anh Chí cứ bốc nắm cơm nguội trộn mỡ ngoài hiên Thị Nở rồi bấm [G] ném ra trước mặt chúng — lũ chó sẽ mải ăn im tiếng suốt 24 giây đấy!';
-    }
-
-    case 'npc-ba-hang-nuoc': {
-      if (!hasDonThuoc) {
-        return 'Ối anh Chí che bớt đèn dầu [F] xuống! Muốn biết ai mua thuốc mê với độc dược chiều qua thì qua ngay quầy thuốc bắc của Thầy Lang Ký cạnh lều chợ tôi đây này — nhưng nhớ giữ Độ Nghi Ngờ dưới 60% kẻo ông ấy sợ tuần đinh không dám hé răng đâu!';
-      }
-      return 'Quanh sạp tạp hóa cuối Phố Chợ vẫn còn vò rượu đế nút lá chuối đấy anh Chí! Khi nào cơn vật rượu làm tay cầm đèn run bần bật (< 26%), anh cứ nhấp một ngụm nhỏ [R] để dập cơn run nhưng đừng uống quá đà kẻo lại say mù mắt!';
-    }
-
-    case 'npc-ong-tu-dinh': {
-      if (!hasDongBac) {
-        return 'Mô Phật... Tối qua lúc bãi tiệc hương ẩm Đại Đình, tôi thấy lão Thầy Cúng Tự Lãng say khướt lén dúi mảnh giấy gì vào tay Lý Cường khiến hắn tái mặt bỏ chạy thẳng về hướng vườn chuối sau dinh Bá Kiến! Anh Chí ra Miếu Thổ Thần Cổ bờ Bắc hỏi lão Tự Lãng xem!';
-      }
-      return 'Chuyện nghiệp chướng trong dinh hào lý đã mưng mủ từ cuốn sổ nợ máu mà ra cả... Anh Chí thu được tang vật quý như Chìa Khóa Đồng, Sợi Tơ hay Sổ Nợ Gốc thì nhớ chạy ngay về Lò Gạch Cũ ghim lên tường gạch kẻo bị tuần đinh quật ngã tịch thu mất!';
-    }
-
-    case 'npc-lao-lai-do': {
-      return 'Bốn bến đò sông Châu Giang đều bị tuần đinh canh gác suốt 72 giờ tới rồi anh Chí ơi! Hễ bị chúng rượt gắt quá ở ngoài ngõ và Nghi Ngờ còn thấp (< 60%), anh cứ bấm [X] Giả Say Lè Nhè để chúng chán bỏ đi, hoặc nhảy ùm xuống sông bơi lánh nạn về bãi bồi Lò Gạch Cũ!';
-    }
-
-    case 'npc-ong-an-xin': {
-      return 'Cậu Chí nhớ lời lão hành khất nằm sương này: cây đèn dầu của cậu có 3 nấc [F] đấy — bật Sáng Tỏ thì soi được vật chứng vi mô nhưng tuần đinh thấy từ xa, còn lúc lẻn qua vườn chuối nhớ bấm sang Che Vạt Áo hoặc Tắt Hẳn rồi ngồi thụp [C] trong khóm chuối là qua mắt chúng hết!';
-    }
-
-    case 'npc-thang-co': {
-      if (!hasVetDao || !hasCoCung) {
-        return 'Chú Chí ơi! Lúc chú nằm ngất bên vò rượu trong Nhà Ngang cuối vườn chuối, cháu nấp ngoài bờ giậu thấy bóng người mặc áo lụa sẫm kéo lê xác cậu Lý Cường đã cứng đờ từ cửa sau vào rồi mới rút dao bầu cắm xuống ngực chứ chú có đâm đâu!';
-      }
-      return 'Lò Gạch Cũ ngoài bãi sông giờ kín đáo ấm áp lắm chú Chí ạ — cô Thị Nở vừa bưng nồi cháo hành nóng hổi ra ủ bên bếp than đợi chú về ghim than vẽ tường phá án đấy!';
-    }
-
-    case 'npc-cau-vang': {
-      return `Gâu! Sụp-sụp! (Cậu Vàng rít một hơi Sting dâu đỏ ướp sương đêm — anh Chí đã tìm thấy ${foundCount}/15 manh mối, giải ${solvedCount}/4 Cổng Suy Luận trên Tường Lò Gạch và còn ${Math.max(1, Math.ceil(hoursRem))}h sinh tồn! Hễ tuần đinh tới gần là Cậu Vàng gừ sủa báo động ngay!)`;
-    }
-
-    default:
-      break;
-  }
-
-  const lines = Array.isArray(npcEntry?.lines) ? npcEntry.lines : null;
-  if (lines && lines.length > 0) {
-    return lines[(turn - 1) % lines.length];
-  }
-  return null;
+  return lines[turn % lines.length];
 }
 
 export function collectNpcBrainDiagnostics(riggedStoryNpcs) {

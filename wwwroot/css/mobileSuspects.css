@@ -1,0 +1,66 @@
+html.is-mobile-touch [data-wall="people"] #brick-wall-suspects-strip.ms-gallery:not([hidden]):not(.hidden) {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(274px,46%);
+  grid-template-rows:minmax(0,1fr); gap:9px; padding:4px; margin:0;
+  min-height:0; min-width:0; height:100%; overflow:hidden;
+}
+.ms-gallery .ms-roll, .ms-gallery .ms-paper {
+  overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
+  scrollbar-width:thin; min-height:0;
+}
+.ms-gallery .ms-roll {
+  display:grid; align-content:start; grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-rows:repeat(3,minmax(60px,1fr));
+  gap:6px; padding:2px 4px 6px 1px; scrollbar-color:#a98257 transparent;
+}
+html.is-mobile-touch .ms-gallery button.ms-card {
+  position:relative; padding:2px; margin:0; width:100%; min-width:0;
+  display:grid; align-items:center; grid-template-rows:minmax(0,1fr) auto; justify-items:center;
+  border:1px solid #9a7646; border-radius:1px; color:#f8deb6;
+  background:linear-gradient(#322417e6,#20160ee6); box-shadow:0 3px 6px #0006;
+}
+html.is-mobile-touch .ms-gallery .ms-card[aria-pressed=true] {
+  color:#ffdf87; background:#573615; border-color:#f1bd57; box-shadow:inset 0 0 0 1px #eab258;
+}
+.ms-gallery .ms-portrait {
+  display:block; object-fit:contain; filter:grayscale(1) sepia(.52) contrast(1.13);
+  box-shadow:0 2px 4px #27180866; pointer-events:none;
+}
+.ms-gallery .ms-card .ms-portrait { height:100%; max-width:100%; min-height:0; }
+.ms-gallery .ms-caption { font:600 12px/1.2 var(--font-serif); margin-top:2px; white-space:normal; }
+@media(min-width:720px) {
+  html.is-mobile-touch .ms-gallery button.ms-card {grid-template-columns:46% minmax(0,1fr); grid-template-rows:100%; gap:2px;}
+  .ms-gallery .ms-caption {font-size:13px;}
+}
+.ms-gallery .ms-card[data-stamp=cleared] img { opacity:.48; }
+.ms-gallery .ms-card:not([data-stamp=suspect])::after {
+  content:'Buộc tội'; position:absolute; top:34%; transform:rotate(-9deg);
+  color:#ffeed2; background:#882618f5; border:1px solid currentColor;
+  padding:2px 4px; font:700 11px/1.2 var(--font-sans); box-shadow:0 0 0 2px #7c2317;
+}
+.ms-gallery .ms-card[data-stamp=cleared]::after {
+  content:'Đã loại'; background:#354637; box-shadow:0 0 0 2px #354637;
+}
+.ms-gallery .ms-folder {
+  display:grid; grid-template-rows:minmax(0,1fr) auto; min-height:0; min-width:0;
+  background:#e9d5ac; color:#301e13; box-shadow:inset 0 0 25px #9e622c80,0 4px 9px #10070088;
+}
+.ms-gallery .ms-paper { padding:10px; scrollbar-color:#835632 transparent; }
+.ms-gallery .ms-cover { display:flex; gap:10px; align-items:center; }
+.ms-gallery .ms-cover img { width:clamp(64px,24dvh,120px); transform:rotate(-2deg); }
+.ms-gallery .ms-name { margin:0 0 4px; color:#542614; font:700 17px/1.24 var(--font-serif); }
+.ms-gallery .ms-role, .ms-gallery .ms-statement { margin:0; color:#301e13; font:500 13px/1.42 var(--font-sans); }
+.ms-gallery .ms-label {
+  border-top:1px solid #865d3880; padding-top:7px; margin:9px 0 6px;
+  font:700 12px/1.4 var(--font-sans); text-transform:uppercase; color:#783021;
+}
+.ms-gallery .ms-statement { margin-bottom:8px; padding-left:9px; border-left:2px solid #99542b; }
+.ms-gallery .ms-marks { display:grid; grid-template-columns:repeat(3,1fr); padding:4px; gap:4px; background:#321f14; }
+html.is-mobile-touch .ms-gallery button.ms-seal {
+  min-height:44px; min-width:0; margin:0; padding:3px; border:1px solid #95744d; border-radius:3px;
+  color:#f4dfbf; background:#2a1c11; font:600 13px/1.2 var(--font-sans);
+}
+html.is-mobile-touch .ms-gallery button.ms-seal[aria-pressed=true] {
+  background:#804e1f; color:white; border-color:#e1b968; box-shadow:inset 0 -3px #e1b968;
+}
+html.is-mobile-touch .ms-gallery .ms-seal[data-stamp=accused][aria-pressed=true] { background:#8a2919; }
+html.is-mobile-touch .ms-gallery .ms-seal[data-stamp=cleared][aria-pressed=true] { background:#314531; }

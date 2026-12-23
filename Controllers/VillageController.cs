@@ -26,9 +26,7 @@ public sealed class VillageController : Controller
             PageTitle = "Làng Vũ Đại — Vũ Đại Kỳ Án: Đêm Canh Tư",
             EraEyebrow = "VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ · ĐẠI HOÀNG · HÀ NAM",
             HeroTitle = "LÀNG VŨ ĐẠI",
-            HeroSubtitle =
-                "Đêm Canh Tư mưa phùn — Tỉnh giấc bên xác Lý Cường bị cắm dao bầu giữa Nhà Ngang cuối vườn chuối nhà Bá Kiến, " +
-                "Chí Phèo chỉ có đúng 72 Giờ để lẩn trốn về căn cứ Lò Gạch Cũ, giữ Độ Rượu ở Vùng Vàng (26–65), thu thập 15 bằng chứng pháp y ghim lên Tường Gạch Than Củi và lật mặt hung thủ trước khi gông gỗ lim sập xuống.",
+            HeroSubtitle = "Chí Phèo tỉnh dậy bên xác Lý Cường. Còn ba ngày để tìm ra sự thật.",
             Zones = _worldService.GetZones(),
             Clues = _worldService.GetClues(),
             WeatherPresets = _worldService.GetWeatherPresets(),

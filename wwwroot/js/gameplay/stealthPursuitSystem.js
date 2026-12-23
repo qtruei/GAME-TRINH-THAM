@@ -151,9 +151,10 @@ function measurePatrolRouteMetrics(route) {
 }
 
 // Verified dry hiding shelters for "Lẩn trốn tỉnh lại tại chỗ nấp (Giữ manh mối)"
+export const BANANA_SHELTER = Object.freeze({ label: 'Vườn Chuối Sau Lều Cũ Thị Nở', x: -34.8, z: 33.2, yaw: 0.72, pitch: -0.06, crouch: true });
 const SAFE_RESPAWN_SHELTERS = [
   { label: 'Nơi Ẩn Náu Lò Gạch Cũ Ven Sông', x: -62.05, z: -7.55, yaw: 0.52, pitch: -0.04, crouch: false },
-  { label: 'Vườn Chuối Sau Lều Cũ Thị Nở', x: -34.8, z: 33.2, yaw: 0.72, pitch: -0.06, crouch: true },
+  BANANA_SHELTER,
   { label: 'Bến Đá Lớn Ven Sông Châu Giang', x: -20.8, z: 47.2, yaw: 2.35, pitch: -0.05, crouch: false },
   { label: 'Bậc Đá Sau Miếu Thổ Thần Cổ', x: 24.6, z: -51.2, yaw: 0.15, pitch: -0.05, crouch: false },
   { label: 'Chân Cầu Gỗ Lò Gạch Đồng Lúa', x: 73.2, z: -26.4, yaw: -1.52, pitch: -0.05, crouch: false },
@@ -1205,7 +1206,7 @@ export function createStealthPursuitSystem({
 
         const proxFactor = Math.max(0.28, 1.38 - horizDist / Math.max(1.0, baseSightRange));
         const lampBoost = lanternMode === 2 ? 1.42 : lanternMode === 1 ? 0.96 : 0.78;
-        w.suspicion = Math.min(1.0, w.suspicion + safeDt * proxFactor * lampBoost * 1.45);
+        w.suspicion = Math.min(1.0, w.suspicion + safeDt * proxFactor * lampBoost * 1.1);
 
         if (w.alert === 'calm' && w.suspicion >= 0.36) {
           w.alert = 'suspicious';
@@ -1214,7 +1215,7 @@ export function createStealthPursuitSystem({
             audio?.playWatchmanAlertMo?.({ x: w.x, y: w.y + 1.5, z: w.z }, false);
           }
         }
-        if (w.alert !== 'chase' && (w.suspicion >= 0.98 || (horizDist < 3.6 && lanternMode === 2))) {
+        if (w.alert !== 'chase' && w.suspicion >= 0.98) {
           w.alert = 'chase';
           w.suspicion = 1.0;
           if (w.moCallCooldown <= 0) {

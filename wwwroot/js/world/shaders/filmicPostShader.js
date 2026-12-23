@@ -18,6 +18,9 @@ export function createFilmicPatinaMaterial() {
     toneMapped: false,
     uniforms: {
       tDiffuse: { value: null },
+      tLensDepth: { value: null },
+      // near, far, subject distance in metres, aperture scale (zero disables)
+      uLens: { value: new THREE.Vector4(0.05, 60, 3, 0) },
       uTime: { value: 0 },
       uDread: { value: 0 },
       uDrunkAwaken: { value: 0 },
@@ -37,6 +40,8 @@ export function createFilmicPatinaMaterial() {
       precision highp float;
       precision highp sampler2D;
       uniform sampler2D tDiffuse;
+      uniform sampler2D tLensDepth;
+      uniform vec4 uLens;
       uniform float uTime;
       uniform float uDread;
       uniform float uDrunkAwaken;
@@ -108,6 +113,28 @@ export function createFilmicPatinaMaterial() {
         return exactAgxSrgb(sampleClampedHdr(uvCoord));
       }
 
+      float lensDistance(vec2 uv) {
+        float d = texture(tLensDepth, uv).x;
+        return uLens.x * uLens.y / mix(uLens.y, uLens.x, d);
+      }
+
+      // Golden-angle aperture in linear light. Reject nearer silhouettes when
+      // filtering the background, keeping faces sharp against lanterns.
+      vec3 lensColor(float radius, float z) {
+        vec3 sum = sampleClampedHdr(vUv);
+        float weight = 1.0;
+        vec2 dir = vec2(1.,0.);
+        for (int i = 0; i < 12; i++) {
+          dir = mat2(-.73737,.67549,-.67549,-.73737) * dir;
+          vec2 uv = vUv + uTexelSize * dir * radius * sqrt((float(i)+.5)/12.);
+          float tapZ = lensDistance(uv);
+          float keep = smoothstep(z*.72, z*.94, tapZ);
+          sum += sampleClampedHdr(uv) * keep;
+          weight += keep;
+        }
+        return exactAgxSrgb(sum / weight);
+      }
+
       void main() {
         vec3 baseCenter = sampleDisplaySrgb(vUv);
 
@@ -131,7 +158,7 @@ export function createFilmicPatinaMaterial() {
         vec2 centered = vUv - 0.5;
         float r2 = dot(centered, centered);
 
-        vec2 caOffset = centered * r2 * (0.0042 + uDread * 0.0085);
+        vec2 caOffset = centered * r2 * (0.0012 + uDread * 0.0055);
         vec3 c = baseCenter;
         float minSubPxSq = 0.25 * dot(uTexelSize, uTexelSize);
         if (dot(caOffset, caOffset) >= minSubPxSq) {
@@ -175,13 +202,26 @@ export function createFilmicPatinaMaterial() {
         float rawCavity = max(surrLuma - luma, (vertCrevice - luma) * 1.25);
         float cavityOcc = clamp(rawCavity * 2.85, 0.0, 0.30) * mistSmoothGuard * (1.0 - smoothstep(0.32, 0.74, luma));
         vec3 cavityRgb = sharpRgb * (1.0 - cavityOcc);
+        if (uLens.w > 0.0) {
+          float z = lensDistance(vUv);
+          float coc = abs(1.0 - uLens.z / max(z,0.15));
+          float radius = min(6.0, max(0.,coc-.14) * uLens.w / (720. * uTexelSize.y));
+          if (radius > .55) {
+            cavityRgb = mix(cavityRgb, lensColor(radius,z), smoothstep(.55,1.75,radius));
+            luma = dot(cavityRgb,lumaW);
+            cavityOcc = 0.;
+          }
+        }
 
         // Dual Warm-Lantern vs Cold-Moonlit Prussian Chiaroscuro Grade (preserves golden oil-lamp embers & cold steel-blue lunar mist!)
         float warmLampKeep = clamp((cavityRgb.r - cavityRgb.b) * 2.2, 0.0, 1.0);
         float coldMoonKeep = clamp((cavityRgb.b - cavityRgb.r) * 2.4, 0.0, 1.0);
         float satKeep = clamp(0.80 + 0.16 * warmLampKeep + 0.18 * coldMoonKeep, 0.80, 0.98);
         vec3 graded = mix(vec3(luma * (1.0 - cavityOcc)), cavityRgb, satKeep);
-        graded = pow(max(graded, vec3(0.0)), vec3(1.10)) * 0.94;
+        // Keep dark timber readable and roll the bright shoulder off gently.
+        graded = pow(max(graded, vec3(0.0)), vec3(1.035));
+        graded += .034 * (1. - smoothstep(.04,.44,luma)) * smoothstep(.0,.12,luma);
+        graded -= .055 * smoothstep(.78,1.,graded);
         float shadowWeight = (1.0 - smoothstep(0.015, 0.38, luma)) * (1.0 - warmLampKeep * 0.78);
         graded = mix(graded, graded * vec3(0.76, 0.89, 1.08), shadowWeight * 0.56);
 

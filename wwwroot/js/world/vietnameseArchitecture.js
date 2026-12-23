@@ -1,3 +1,5 @@
+import { observations } from '../gameplay/discovery.js';
+import { drawWallSketch } from '../ui/forensicSketchPlates.js';
 import * as THREE from 'three';
 import {
   ZONES,
@@ -158,6 +160,19 @@ export async function buildVietnameseArchitecture(
       minZ: z.center.z - z.radius,
       maxZ: z.center.z + z.radius,
       priority: 5,
+    });
+  }
+  const baKienZoneDef = ZONES.find((z) => z.id === 'ba-kien');
+  if (baKienZoneDef) {
+    registry.addZone({
+      id: baKienZoneDef.id,
+      name: `${baKienZoneDef.code} — ${baKienZoneDef.name}`,
+      desc: baKienZoneDef.desc,
+      minX: -56.6,
+      maxX: -24.2,
+      minZ: -38.8,
+      maxZ: -10.2,
+      priority: 10,
     });
   }
 
@@ -3080,13 +3095,21 @@ export async function buildVietnameseArchitecture(
         strawRing.rotation.x = Math.PI * 0.5;
         strawRing.position.set(0, 0.022, 0);
         daturaSiteGrp.add(strawRing);
+        const wineSpillMat = new THREE.MeshStandardMaterial({
+          color: 0x3b2818,
+          transparent: true,
+          opacity: 0.28,
+          roughness: 0.05,
+          metalness: 0.06,
+          depthWrite: false,
+        });
         const wineSpillDecal = new THREE.Mesh(
-          new THREE.CircleGeometry(0.19, 14),
-          forensicBeeswaxMat
+          new THREE.CircleGeometry(0.19, 18),
+          wineSpillMat
         );
         wineSpillDecal.rotation.x = -Math.PI * 0.5;
-        wineSpillDecal.scale.set(1.35, 0.82, 1.0);
-        wineSpillDecal.position.set(0.18, 0.004, 0.09);
+        wineSpillDecal.scale.set(1.32, 0.84, 1.0);
+        wineSpillDecal.position.set(0.18, 0.008, 0.09);
         daturaSiteGrp.add(wineSpillDecal);
         const ceramicWineCup = new THREE.Mesh(
           new THREE.LatheGeometry(
@@ -4612,23 +4635,26 @@ export async function buildVietnameseArchitecture(
         ctx.strokeRect(x0 + 36, y0 + 36, cellW - 72, cellH - 72);
 
         // Vermilion seal stamp & bold charcoal code header
-        const isTrap = sp.code.startsWith('BẪY') || sp.code === 'ĐC1';
-        ctx.strokeStyle = isTrap ? '#8c2418' : '#9c2c1c';
+        ctx.strokeStyle = '#9c2c1c';
         ctx.lineWidth = 3.5;
         ctx.strokeRect(x0 + 48, y0 + 46, 98, 42);
-        ctx.fillStyle = isTrap ? '#7a1c14' : '#231b15';
-        ctx.font = 'bold 28px Georgia, serif';
+        ctx.fillStyle = '#231b15';
+        ctx.font = 'bold 28px "Noto Serif", serif';
         ctx.textAlign = 'center';
-        ctx.fillText(sp.code, x0 + 97, y0 + 77);
+        ctx.fillText('CHÍ', x0 + 97, y0 + 77);
 
         // Detailed 1938 charcoal & sepia forensic drawing in center
-        drawForensicSpecimen1938(ctx, sp.code, x0 + cellW * 0.5, y0 + cellH * 0.52);
+        if (['BẪY3', 'BẪY4', 'BẪY5', 'BẪY6'].includes(sp.code)) {
+          drawWallSketch(ctx, sp.id, x0 + 40, y0 + 134, cellW - 80, 228);
+        } else {
+          drawForensicSpecimen1938(ctx, sp.code, x0 + cellW * 0.5, y0 + cellH * 0.52);
+        }
 
         // Handwritten-style charcoal field caption at bottom
         ctx.fillStyle = '#241c16';
-        ctx.font = 'italic bold 22px Georgia, serif';
+        ctx.font = 'italic 20px "Noto Serif", serif';
         ctx.textAlign = 'center';
-        ctx.fillText(sp.caption, x0 + cellW * 0.5, y0 + cellH - 52);
+        ctx.fillText(observations[sp.id][0], x0 + cellW * 0.5, y0 + cellH - 52, cellW - 92);
         ctx.restore();
       }
       crimeWallAtlasTex = new THREE.CanvasTexture(cwCanvas);

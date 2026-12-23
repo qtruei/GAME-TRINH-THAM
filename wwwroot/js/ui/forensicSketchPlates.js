@@ -137,7 +137,7 @@ function drawGiayDoPaperBase(ctx, w, h, rng, codeLabel, zoneShort) {
 
   if (w > 500 && zoneShort) {
     ctx.fillStyle = 'rgba(66, 46, 28, 0.84)';
-    ctx.font = 'italic 600 11.2px "Noto Serif", Georgia, serif';
+    ctx.font = 'italic 400 11.2px "Noto Serif", Georgia, serif';
     ctx.fillText(zoneShort, inset + 10, inset + 35);
   }
   ctx.restore();
@@ -181,11 +181,13 @@ function drawHatchShadow(ctx, x, y, rx, ry, angle = -0.35, lines = 14, alpha = 0
   ctx.restore();
 }
 
+const unmarkedPlates = new WeakSet();
 function drawCallout(ctx, w, ax, ay, lx, ly, text, isCrimson = false) {
+  if (unmarkedPlates.has(ctx)) return;
   if (w < 460) return; // Keep pinned wall thumbnails bold & uncluttered; full callouts shine on close-up plate!
   ctx.save();
   const col = isCrimson ? '#7e1e14' : '#261910';
-  ctx.font = 'italic 600 12.5px "Noto Serif", Georgia, serif';
+  ctx.font = 'italic 400 12.5px "Noto Serif", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
@@ -331,8 +333,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      drawCallout(ctx, w, 355, 178, 425, 132, 'Dao bầu lưỡi cong cắm sâu sau khi tắt thở', false);
-      drawCallout(ctx, w, 252, 276, 205, 214, 'Mép áo khô — tuyệt nhiên không tia máu bắn', true);
+      drawCallout(ctx, w, 355, 178, 425, 132, 'Lưỡi dao cong', false);
+      drawCallout(ctx, w, 252, 276, 205, 214, 'Mép áo khô', true);
       break;
     }
 
@@ -409,8 +411,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
         ctx.stroke();
       }
 
-      drawCallout(ctx, w, 218, 214, 230, 92, 'Vệt máu quệt ngang từ sống dao chùi vào áo', true);
-      drawCallout(ctx, w, 486, 314, 404, 355, 'Chén rượu cặn hạt Cà độc dược gây mê', false);
+      drawCallout(ctx, w, 218, 214, 230, 92, 'Vệt máu ngang áo', true);
+      drawCallout(ctx, w, 486, 314, 404, 355, 'Cặn dưới đáy chén', false);
       break;
     }
 
@@ -505,8 +507,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.fill();
       ctx.stroke();
 
-      drawCallout(ctx, w, 238, 84, 336, 76, 'Mười đầu móng tay tím bầm sắc chàm', true);
-      drawCallout(ctx, w, 482, 224, 410, 294, 'Vành môi tím ngắt — ngạt thở do độc thần kinh', true);
+      drawCallout(ctx, w, 238, 84, 336, 76, 'Móng tay tím bầm', true);
+      drawCallout(ctx, w, 482, 224, 410, 294, 'Vành môi tím', true);
       break;
     }
 
@@ -558,8 +560,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
         ctx.stroke();
       }
 
-      drawCallout(ctx, w, 275, 220, 198, 122, 'Đế chỉ gai trắng khô cong, không dính bùn ướt', false);
-      drawCallout(ctx, w, 495, 118, 420, 326, 'Đã bước vào Nhà Ngang trước mưa cuối Canh Ba', true);
+      drawCallout(ctx, w, 275, 220, 198, 122, 'Chỉ gai khô', false);
+      drawCallout(ctx, w, 495, 118, 420, 326, 'Rãnh đế giày', true);
       break;
     }
 
@@ -617,8 +619,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.ellipse(372, 166, 16, 11, 0.2, 0, Math.PI * 2);
       ctx.fill();
 
-      drawCallout(ctx, w, 392, 176, 444, 108, 'Vết hoen tím đóng cứng ở lưng (ấn không trắng)', true);
-      drawCallout(ctx, w, 258, 272, 196, 344, 'Chết nằm ngửa trên phản > 6h trước khi bị lật úp', false);
+      drawCallout(ctx, w, 392, 176, 444, 108, 'Mảng tím ở lưng', true);
+      drawCallout(ctx, w, 258, 272, 196, 344, 'Vai áo', false);
       break;
     }
 
@@ -661,8 +663,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.fill();
       ctx.stroke();
 
-      drawCallout(ctx, w, 462, 162, 412, 102, 'Khớp khuỷu & cổ tay co cứng toàn phần (Rigor Mortis)', true);
-      drawCallout(ctx, w, 344, 274, 284, 346, 'Hai vệt gót chân kéo lê xác từ phản gỗ ra nền đất', false);
+      drawCallout(ctx, w, 462, 162, 412, 102, 'Khuỷu tay cứng', true);
+      drawCallout(ctx, w, 344, 274, 284, 346, 'Vệt dài trên nền', false);
       break;
     }
 
@@ -726,8 +728,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.arc(418, 174, 3.2, 0, Math.PI * 2);
       ctx.fill();
 
-      drawCallout(ctx, w, 456, 186, 472, 114, 'Mõm ngậm im phăng phắc — không hề trúng bả', true);
-      drawCallout(ctx, w, 312, 224, 246, 342, 'Hung thủ ra vào Nhà Ngang là người nhà họ Bá', false);
+      drawCallout(ctx, w, 456, 186, 472, 114, 'Mõm chó', true);
+      drawCallout(ctx, w, 312, 224, 246, 342, 'Tai dựng', false);
       break;
     }
 
@@ -804,8 +806,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.clearRect(53, 10, 6, 12);
       ctx.restore();
 
-      drawCallout(ctx, w, 258, 206, 214, 112, 'Bã lá ngón rừng nấu chung bã thuốc bắc', true);
-      drawCallout(ctx, w, 456, 238, 412, 336, 'Chìa khóa đồng thau rương tư trang Bà Ba', false);
+      drawCallout(ctx, w, 258, 206, 214, 112, 'Bã lá nấu nhừ', true);
+      drawCallout(ctx, w, 456, 238, 412, 336, 'Chìa đồng', false);
       break;
     }
 
@@ -858,8 +860,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
           ctx.arc(pt[0], pt[1], pt[2], 0, Math.PI * 2);
           ctx.fill();
         }
-        drawCallout(ctx, w, 318, 208, 332, 108, 'Máu khô đóng cục che khuất màu chỉ thật', true);
-        drawCallout(ctx, w, 426, 258, 434, 344, 'Nhấn "Nhỏ rượu trắng" để gột sạch lớp máu đen', false);
+        drawCallout(ctx, w, 318, 208, 332, 108, 'Máu khô', true);
+        drawCallout(ctx, w, 426, 258, 434, 344, 'Đầu sợi tưa', false);
       } else {
         // AFTER wash_silk_thread: tilted wine bottle pouring clear rice wine, washing blood away to reveal radiant Hoa Hiên silk!
         // Diluted crimson blood wash pooling faintly below
@@ -907,8 +909,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
         ctx.bezierCurveTo(430, 274, 476, 236, 514, 256);
         ctx.stroke();
 
-        drawCallout(ctx, w, 344, 146, 348, 98, 'Rượu trắng hòa tan lớp máu khô đông đặc', false);
-        drawCallout(ctx, w, 398, 236, 406, 344, 'Lộ sợi tơ tằm Hà Đông nhuộm đỏ cam Hoa Hiên!', true);
+        drawCallout(ctx, w, 344, 146, 348, 98, 'Vệt máu tan', false);
+        drawCallout(ctx, w, 398, 236, 406, 344, 'Tơ màu hoa hiên', true);
       }
       break;
     }
@@ -979,8 +981,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.stroke();
       ctx.restore();
 
-      drawCallout(ctx, w, 408, 222, 434, 114, 'Cóng sái bị trộn nhựa anh túc sống đặc quánh', true);
-      drawCallout(ctx, w, 292, 206, 196, 120, 'Khiến Cụ Bá ngủ li bì mất ý thức canh giờ', false);
+      drawCallout(ctx, w, 408, 222, 434, 114, 'Nhựa đen đặc', true);
+      drawCallout(ctx, w, 292, 206, 196, 120, 'Bầu tẩu', false);
       break;
     }
 
@@ -1038,8 +1040,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.stroke();
       ctx.restore();
 
-      drawCallout(ctx, w, 472, 262, 412, 342, 'Mảnh lá chuối mục & bùn đất sét ướt kẹt dưới gót', true);
-      drawCallout(ctx, w, 228, 204, 214, 114, 'Đôi guốc mộc quai nhung đặt ngay hiên buồng Bà Ba', false);
+      drawCallout(ctx, w, 472, 262, 412, 342, 'Bùn và lá chuối', true);
+      drawCallout(ctx, w, 228, 204, 214, 114, 'Quai nhung', false);
       break;
     }
 
@@ -1113,8 +1115,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.fillRect(-10, -36, 18, 52);
       ctx.restore();
 
-      drawCallout(ctx, w, 238, 276, 198, 346, 'Gấu áo lụa hoa hiên rách khớp sợi chỉ ở Nhà Ngang', true);
-      drawCallout(ctx, w, 452, 112, 412, 72, 'Cuốn Sổ Nợ Gốc giấu sâu dưới hũ gạo sành', true);
+      drawCallout(ctx, w, 238, 276, 198, 346, 'Gấu lụa rách', true);
+      drawCallout(ctx, w, 452, 112, 412, 72, 'Sổ dưới hũ gạo', true);
       break;
     }
 
@@ -1168,8 +1170,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.fill();
       ctx.stroke();
 
-      drawCallout(ctx, w, 304, 206, 214, 104, 'Thục địa, kỷ tử, táo tàu — hoàn toàn lành tính', false);
-      drawCallout(ctx, w, 516, 196, 444, 336, 'Lá ngón kịch độc bị bỏ thêm tại bếp nhà Bá Kiến', true);
+      drawCallout(ctx, w, 304, 206, 214, 104, 'Thục địa và kỷ tử', false);
+      drawCallout(ctx, w, 516, 196, 444, 336, 'Giấy gói thuốc', true);
       break;
     }
 
@@ -1228,13 +1230,13 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
         ctx.arc(coin.x, coin.y, 29, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = '#33383b';
-        ctx.font = '700 11px Georgia, serif';
+        ctx.font = '700 11px "Noto Serif", serif';
         ctx.textAlign = 'center';
         ctx.fillText('20 CENT', coin.x, coin.y + 4);
       }
 
-      drawCallout(ctx, w, 438, 252, 412, 122, 'Hai đồng hào bạc trắng còn vương mùi phấn sáp', true);
-      drawCallout(ctx, w, 240, 238, 326, 346, 'Tiền trả Tự Lãng để nhử Chí Phèo xuống Nhà Ngang', false);
+      drawCallout(ctx, w, 438, 252, 412, 122, 'Hai hào bạc', true);
+      drawCallout(ctx, w, 240, 238, 326, 346, 'Bầu rượu', false);
       break;
     }
 
@@ -1297,8 +1299,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
         ctx.stroke();
       }
 
-      drawCallout(ctx, w, 320, 144, 344, 186, 'Tường gạch vườn chuối — dấu chân dừng hẳn bên ngoài', true);
-      drawCallout(ctx, w, 392, 272, 348, 348, 'Gia đinh Đội Tảo rình mò, không vượt qua đàn chó dữ', false);
+      drawCallout(ctx, w, 320, 144, 344, 186, 'Dấu chân ngoài tường', true);
+      drawCallout(ctx, w, 392, 272, 348, 348, 'Cỏ ướt', false);
       break;
     }
 
@@ -1330,8 +1332,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.beginPath();
       ctx.ellipse(422, 254, 46, 20, 0.14, 0, Math.PI * 2);
       ctx.fill();
-      drawCallout(ctx, w, 305, 196, 254, 108, 'Gói giấy bản bả chó giấu dưới gầm chõng tre', true);
-      drawCallout(ctx, w, 422, 254, 412, 342, 'Thạch tín gây nôn máu — khác hẳn triệu chứng Lá ngón', false);
+      drawCallout(ctx, w, 305, 196, 254, 108, 'Gói giấy bản', true);
+      drawCallout(ctx, w, 422, 254, 412, 342, 'Bột trắng', false);
       break;
     }
 
@@ -1376,8 +1378,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      drawCallout(ctx, w, 208, 198, 222, 108, 'Sách Nam Dược mở mục Lá ngón gạch son cũ', true);
-      drawCallout(ctx, w, 446, 214, 424, 342, 'Đơn chuộc vườn bị xé — chó dữ đã sủa đuổi Ông Giáo', false);
+      drawCallout(ctx, w, 208, 198, 222, 108, 'Trang lá ngón', true);
+      drawCallout(ctx, w, 446, 214, 424, 342, 'Mảnh đơn chuộc vườn', false);
       break;
     }
 
@@ -1416,8 +1418,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.ellipse(92, 2, 44, 15, 0.12, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      drawCallout(ctx, w, 392, 174, 384, 108, 'Vệt nhựa vỏ sú xảm thuyền hăng chát (không phải máu)', true);
-      drawCallout(ctx, w, 286, 276, 282, 344, 'Rãnh kéo hòm rượu lậu lúc mưa Canh Ba', false);
+      drawCallout(ctx, w, 392, 174, 384, 108, 'Vệt đỏ trên mái chèo', true);
+      drawCallout(ctx, w, 286, 276, 282, 344, 'Hai rãnh song song', false);
       break;
     }
 
@@ -1450,8 +1452,8 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.strokeStyle = '#241b14';
       ctx.fillRect(408, 154, 96, 122);
       ctx.strokeRect(408, 154, 96, 122);
-      drawCallout(ctx, w, 256, 174, 252, 108, 'Giá gỗ trống — con ở Tả Vu mượn dao bầu từ chiều', true);
-      drawCallout(ctx, w, 454, 214, 424, 344, 'Sổ hương hỏa cạo sửa — dao chỉ đâm xác đã ngừng tim', false);
+      drawCallout(ctx, w, 256, 174, 252, 108, 'Chỗ trống trên giá', true);
+      drawCallout(ctx, w, 454, 214, 424, 344, 'Dòng chữ bị cạo', false);
       break;
     }
   }
@@ -1482,9 +1484,16 @@ const PLATE_LABELS = {
   'clue-vo-dao-hau-cung': ['BẪY NGHI PHẠM 6 · GIÁ TRỐNG MẤT DAO BẦU', 'Khu V — Hậu Cung Đại Đình'],
 };
 
+export function drawWallSketch(ctx, clueId, x, y, width, height) {
+  ctx.save();
+  ctx.translate(x, y);
+  drawSpecimenArtwork(ctx, width, height, clueId, false, makeRng(clueId));
+  ctx.restore();
+}
+
 export function renderForensicSpecimenCanvas(
   clueId,
-  { washedSilk = false, highRes = false, canvas = null } = {}
+  { washedSilk = false, highRes = false, canvas = null, unmarked = false } = {}
 ) {
   const w = highRes ? 640 : 360;
   const h = highRes ? 400 : 230;
@@ -1499,24 +1508,26 @@ export function renderForensicSpecimenCanvas(
 
   const rng = makeRng(`${clueId}:${washedSilk ? 'washed' : 'raw'}`);
   const meta = PLATE_LABELS[clueId] || [`TIÊU BẢN · ${clueId.toUpperCase()}`, 'Làng Vũ Đại 1941'];
-  const codeTitle =
-    clueId === 'clue-chi-to-hoa-hien' && washedSilk
-      ? 'TIÊU BẢN M9 · ĐÃ RỬA RƯỢU LỘ TƠ HOA HIÊN'
-      : meta[0];
+  const codeTitle = 'KÝ HỌA';
   drawGiayDoPaperBase(ctx, w, h, rng, codeTitle, meta[1]);
-  drawSpecimenArtwork(ctx, w, h, clueId, Boolean(washedSilk), rng);
+  if (unmarked) unmarkedPlates.add(ctx);
+  try {
+    drawSpecimenArtwork(ctx, w, h, clueId, Boolean(washedSilk), rng);
+  } finally {
+    unmarkedPlates.delete(ctx);
+  }
   return cvs;
 }
 
 export function getForensicPlateDataUrl(
   clueId,
-  { washedSilk = false, highRes = false } = {}
+  { washedSilk = false, highRes = false, unmarked = false } = {}
 ) {
-  const cacheKey = `${clueId}|${washedSilk ? 1 : 0}|${highRes ? 'hi' : 'lo'}`;
+  const cacheKey = `${clueId}|${washedSilk ? 1 : 0}|${highRes ? 'hi' : 'lo'}|${unmarked}`;
   const hit = _plateUrlCache.get(cacheKey);
   if (hit) return hit;
 
-  const cvs = renderForensicSpecimenCanvas(clueId, { washedSilk, highRes });
+  const cvs = renderForensicSpecimenCanvas(clueId, { washedSilk, highRes, unmarked });
   if (!cvs || typeof cvs.toDataURL !== 'function') return '';
   const dataUrl = cvs.toDataURL('image/png');
   _plateUrlCache.set(cacheKey, dataUrl);

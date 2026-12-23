@@ -604,6 +604,24 @@ export function createVillageAudio() {
     osc.stop(now + 0.46);
   }
 
+  function playWallSound(stamp = false) {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(stamp ? 180 : 310, t);
+    osc.frequency.exponentialRampToValueAtTime(stamp ? 53 : 265, t + 0.06);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(stamp ? 0.52 : 0.23, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + (stamp ? 0.15 : 0.36));
+    osc.connect(gain).connect(masterGain);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    osc.start(t);
+    osc.stop(t + 0.38);
+  }
+
   function playPaperRustle() {
     ensureStarted();
     if (!ctx || !masterGain || isMuted || !paperRustleBuf) return;
@@ -2233,6 +2251,7 @@ export function createVillageAudio() {
     },
     playDoorCreak,
     playPaperRustle,
+    playWallSound,
     playWaterSplash,
     playOarStroke,
     playJumpSound,

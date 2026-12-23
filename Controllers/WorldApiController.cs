@@ -22,6 +22,29 @@ public sealed class WorldApiController : ControllerBase
         _layoutService = layoutService;
     }
 
+    [HttpGet("save")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public IActionResult Load([FromServices] InvestigationStore store) => Ok(store.Read());
+
+    [HttpPut("save")]
+    [RequestSizeLimit(131072)]
+    public IActionResult Save([FromServices] InvestigationStore store, [FromBody] InvestigationSave data)
+    {
+        if (data.Snapshot is not { } snapshot || snapshot.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !snapshot.TryGetProperty("version", out var version) || version.ToString() != "1" ||
+            !snapshot.TryGetProperty("game", out var game) || game.ValueKind != System.Text.Json.JsonValueKind.Object)
+            return BadRequest();
+        var saved = store.Commit(data.RunId, data.Revision, snapshot);
+        return saved is null ? Conflict() : Ok(new { saved.RunId, saved.Revision });
+    }
+
+    [HttpPost("save/reset")]
+    public IActionResult Restart([FromServices] InvestigationStore store, [FromBody] InvestigationSave data)
+    {
+        var saved = store.Commit(data.RunId, data.Revision, null);
+        return saved is null ? Conflict() : Ok(saved);
+    }
+
     [HttpGet("manifest")]
     public ActionResult<VillageWorldManifestDto> GetManifest()
     {

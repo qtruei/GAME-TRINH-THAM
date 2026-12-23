@@ -1992,8 +1992,8 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
           state.talkAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.28).play();
           state.idleAction.fadeOut(0.28);
         }
-        state.talkTimer = 4.2;
       }
+      state.talkTimer = 4.2;
     };
 
     registry.withOwner(def.entityId, () => {

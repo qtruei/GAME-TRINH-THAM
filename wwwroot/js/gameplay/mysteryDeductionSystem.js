@@ -1,10 +1,13 @@
+import { witnessTopics, supportsChallenge } from './witnessChallenges.js';
+import { resolveFinale } from './endingResolver.js';
+import { M13, newStory, choices, storyStep } from './storyBranchSystem.js';
 /**
  * VŨ ĐẠI KỲ ÁN: ĐÊM CANH TƯ (SINH TỒN 72 GIỜ & BỨC TƯỜNG PHÁ ÁN LÒ GẠCH — 1941)
  * Pure-ESM 72-Hour Survival Loop, 3-Tier Oil Lamp & Sobriety/Withdrawal Gate,
  * Tangible Clue Extraction -> Lò Gạch Cũ 3D Brick Crime Wall (`carriedTangibles` -> `pinnedClueIds`),
- * Soft-Fail (-6h, +25 Suspicion, Confiscate Unpinned Tangibles) vs True Game Over (Gông Gỗ Lim),
+ * Soft-Fail (-6h, +20 Suspicion, Confiscate Unpinned Tangibles) vs True Game Over (Gông Gỗ Lim),
  * Thị Nở Daily Safe-House Tasks, 4 "Golden Idol" Brick-Wall Logic Gates,
- * and 4-Round Bá Kiến Courtyard Showdown (3 Authentic Nam Cao Endings).
+ * and 4-Round Bá Kiến Courtyard Showdown with seven branching endings.
  *
  * Zero DOM dependencies, zero per-frame heap allocations.
  */
@@ -891,8 +894,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Đánh cắp Cuốn Sổ Nợ Gốc định bán cho Đội Tảo lấy vàng trốn đi; bị Lý Cường bắt thóp dọa sáng mai gọt đầu bôi vôi.',
     trapSummary: 'Cụ Bá thề Bà Ba ngồi tiêm thuốc phiện hầu cụ trong Gian Chính suốt đêm không bước ra hiên.',
     lieStatement: '“Suốt từ đầu hôm tới rạng sáng tao ngồi tiêm thuốc phiện hầu Cụ lớn trong phòng kín, đôi guốc mộc xếp dưới hiên khô cong chưa hề bước nửa bước xuống vườn chuối!”',
-    acceptedBustClueIds: ['clue-guoc-moc-ba-ba', 'clue-khay-thuoc-phien', 'clue-chi-to-hoa-hien', 'clue-ao-lua-so-no-buong'],
-    bustedConfession: 'Bà Ba tái nhợt đánh rơi quạt lụa, giọng khản đặc rít qua kẽ răng: “Mày... mày lục cả kẽ guốc với tẩu thuốc của Cụ lớn đấy phỏng?! Câm cái mồm lại! Mày có nói ra giữa làng cũng chẳng ai tin lời một thằng tù rạch mặt hơn lời thề của Tiên chỉ đâu — bước ra khỏi Tả Vu ngay!” (Bà Ba đã lộ cơn hoảng loạn chí mạng!)',
+    bustedConfession: 'Bà Ba siết cán quạt. “Cụ lớn ngủ quên một chốc. Tôi có bước ra hiên… Từ hiên đến Nhà Ngang còn cả một khu vườn, anh nhớ cho.”',
     wrongEvidenceReply: 'Bà Ba nhếch mép khinh bỉ: “Thứ rác rưởi ấy liên can gì tới buồng khuê của bà? Tuần đinh đâu, canh chừng thằng Chí Phèo nói càn này cho bà!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: null,
   },
@@ -907,8 +909,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Tử thù tranh ghế Lý trưởng và đất bãi bồi với cha con Bá Kiến.',
     trapSummary: 'Dấu giày đàn ông lạ dẫm nát cỏ ướt ngoài bờ tường vườn chuối đêm mưa Canh Ba [BẪY2].',
     lieStatement: '“Đêm qua cả nhà tao đóng cổng đánh tổ tôm suốt tới sáng ở Xóm Bắc, tuyệt nhiên không có mống nào bén mảng tới gần bức tường đất vườn chuối nhà lão Bá!”',
-    acceptedBustClueIds: ['clue-dau-chan-doi-tao', 'clue-dan-cho-ba-kien', 'clue-ao-lua-so-no-buong'],
-    bustedConfession: 'Đội Tảo giật thót hạ giọng gằn nhỏ: “Hừ... mắt mày tinh đấy! Đúng là lúc mưa Canh Ba đàn em tao có ra đứng ngoài bờ tường vườn chuối, nhưng là vì có mụ đàn bà trong nội viện nhà lão Bá mật hẹn ném Cuốn Sổ Nợ Gốc qua tường bán cho tao! Đợi mãi chẳng thấy sổ đâu mà thấy cửa Nhà Ngang có xác người nên nó co giò chạy về — tao không dại gì tự tay giết người trên đất nhà lão Bá!” (Có thể đóng dấu Loại trừ Đội Tảo!)',
+    bustedConfession: 'Đội Tảo hạ giọng. “Ừ, người của tao có đứng ngoài tường. Có người hẹn ném cuốn sổ ra. Chờ đến mưa cũng chẳng thấy gì.”',
     wrongEvidenceReply: 'Đội Tảo quắc mắt vỗ bàn: “Mày lôi cái thứ vớ vẩn ấy ra dọa trẻ con à thằng Chí?! Cút ngay trước khi gia đinh tao đánh gãy chân!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-4-muon-dao',
     wrongTrialRebuttal:
@@ -925,8 +926,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Kẻ trực tiếp truyền lời nhắn ma dụ Chí Phèo xuống Nhà Ngang uống rượu mê lúc Canh Tư.',
     trapSummary: 'Giấu 2 đồng hào bạc trắng mới tinh của nhà Bá Kiến trên bệ đá Miếu Cổ [BẪY1].',
     lieStatement: '“Ấy chết... tối qua lão say nằm khểnh ở Miếu Thổ Thần từ chập tối, có gặp ai nhắn nhủ gì đâu! Hai đồng hào bạc trên hương án là tiền lão bói quẻ đầu tháng đấy chứ!”',
-    acceptedBustClueIds: ['clue-dong-bac-tu-lang', 'clue-vet-mau-ao-chi'],
-    bustedConfession: 'Tự Lãng run lẩy bẩy vái lia lịa: “Thôi lão lạy chú Chí, chú tinh quá! Hai đồng hào bạc trắng còn thơm nức mùi phấn sáp khuê phòng ấy là của con sen thân tín buồng Bà Ba dúi cho lão chiều tối qua, thuê lão nhắn chú đúng nửa đêm xuống Nhà Ngang uống rượu thưởng! Còn lúc Canh Tư tuần đinh đi gõ mõ ngang miếu vẫn thấy lão nằm ngáy như sấm tại chỗ này!” (Có thể đóng dấu Loại trừ Tự Lãng!)',
+    bustedConfession: '“Được, tao có nhận hai hào để gọi mày tới Nhà Ngang. Người đưa tiền che mặt. Tay áo nó thơm mùi phấn, tao còn nhớ.”',
     wrongEvidenceReply: 'Tự Lãng ngửa cổ cười khà khà: “Chú đưa cái đó cho lão xem làm quái gì, lão say tít mù khơi có biết chữ nghĩa thuốc thang gì đâu!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-6-the-mang',
     wrongTrialRebuttal:
@@ -943,8 +943,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Bị Lý Cường quỵt tiền thuốc, dọa đập tiệm; người trực tiếp bốc thang thuốc Lý Cường uống tối đó.',
     trapSummary: 'Bát thuốc bắc trên bàn trà Nhà Ngang chính là nguồn độc Lá ngón giết chết Lý Cường.',
     lieStatement: '“Thang thuốc lục vị tôi bốc cho cậu Cường lành như nước cơm, còn ai ở trong làng này tàng trữ hay hỏi thăm về rễ Lá ngón với Cà độc dược thì tôi tuyệt đối không nghe không biết gì hết!”',
-    acceptedBustClueIds: ['clue-ba-la-ngon-bep', 'clue-don-thuoc-lang-ky', 'clue-sac-mat-tu-thi'],
-    bustedConfession: 'Thầy Lang Ký toát mồ hôi hột kéo vạt áo lau trán: “Khẽ thôi anh Chí kẻo mất mạng cả lũ! Thang thuốc gốc của tôi ở tiệm hoàn toàn vô hại, nhưng bã rễ Lá ngón trong tro bếp kia chứng tỏ độc được sắc ngay trong dinh Cụ Bá! Tôi nói thật: chiều qua chính con sen Tả Vu buồng Bà Ba lẻn ra tiệm tôi mua cao anh túc cực mạnh pha đèn thuốc phiện và gặng hỏi cách sắc Lá ngón sao cho người uống lịm đi không nôn mửa!” (Có thể đóng dấu Loại trừ Thầy Lang Ký!)',
+    bustedConfession: 'Thầy Lang Ký vò mép đơn. “Tôi chỉ cân thuốc, người nhà mang về sắc. Sắc thêm thứ gì, tôi đâu dám đứng ra bảo đảm.”',
     wrongEvidenceReply: 'Thầy Lang Ký xua tay quầy quậy: “Anh đem thứ chẳng ăn nhập gì tới y lý ra dọa tôi thì ích gì! Đi chỗ khác kẻo tuần đinh thấy bây giờ!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-6-the-mang',
     wrongTrialRebuttal:
@@ -961,8 +960,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Bị Lý Cường ép giá cướp mảnh vườn để dành cho con trai và dọa bắt Cậu Vàng trừ nợ lãi cắt cổ.',
     trapSummary: 'Giấu gói bả chó thạch tín xám ngoét dưới chõng tre [BẪY3] và lẩn quất gần rào nhà Bá Kiến tối qua.',
     lieStatement: '“Tôi... tôi già cả gần đất xa trời rồi anh Chí ơi, tối qua tôi chỉ đóng cửa ngồi hút thuốc lào với Cậu Vàng ngoài hiên chứ trong nhà làm gì có cất giấu thứ thuốc độc bả chó nào...”',
-    acceptedBustClueIds: ['clue-goi-ba-lao-hac', 'clue-sac-mat-tu-thi'],
-    bustedConfession: 'Hai mắt Lão Hạc nhòe lệ, đôi vai gầy rộc run lên bần bật: “Anh Chí đừng nói cho Ông Giáo biết nhé... Gói bả chó thạch tín dưới chõng ấy đúng là lão mới xin của thằng Binh Tư chiều qua, nhưng lão giấu để phòng khi đường cùng phải bán Cậu Vàng thì lão tự ăn để theo bà nhà lão, chứ đời nào lão đi hại người! Mà bả thạch tín ăn vào nôn ra máu quằn quại, còn tối qua lúc lão đi ngang bờ rào xin khất nợ chỉ thoáng nghe trong bếp sau nhà Cụ Bá có tiếng đàn bà đun siêu thuốc mùi ngai ngái lá rừng thôi...” (Có thể đóng dấu Loại trừ Lão Hạc!)',
+    bustedConfession: 'Lão Hạc nhìn xuống đất. “Bả ấy tôi xin của Binh Tư. Tôi còn chưa mở gói. Anh đừng kể với ông giáo, tôi xin anh.”',
     wrongEvidenceReply: 'Lão Hạc ngơ ngác nhìn tờ ký họa, giọng buồn rầu: “Thứ này ở tận đâu trong dinh nhà giàu, lão già mù chữ như tôi biết sao được hả anh Chí...” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-5-xom-ngheo',
     wrongTrialRebuttal:
@@ -979,8 +977,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Bị Lý Cường xé nát đơn xin khất nợ, tát nhục mạ trước cổng và dọa trình phủ bỏ tù.',
     trapSummary: 'Án thư mở sẵn sách Hán Nôm mục Lá ngón & Cà độc dược cạnh tờ đơn chuộc đất bị xé [BẪY4].',
     lieStatement: '“Chiều qua sau buổi dạy học tôi chỉ ngồi chép sách yên trong thư phòng suốt tối, chưa từng đặt chân tới gần cổng sau vườn chuối nhà Cụ Bá lấy một lần.”',
-    acceptedBustClueIds: ['clue-sach-duoc-ong-giao', 'clue-dan-cho-ba-kien'],
-    bustedConfession: 'Ông Giáo thở dài tháo kính gọng đồng, gật đầu thừa nhận: “Tôi giấu anh vì sợ mang tiếng oan... Đúng là chập tối đầu Canh Một tôi có cầm tờ đơn sang cổng sau nhà Cụ Bá định nói lý lẽ với Lý Cường giúp Lão Hạc. Nhưng tôi vừa chạm tay vào song cổng tre thì cả đàn chó săn trong vườn đã sủa ầm ĩ lao ra, gia nhân đuổi tôi về ngay từ ngoài ngõ! Trước lúc quay đi, tôi thấy rõ Bà Ba tự tay bưng khay chén thuốc bắc bốc khói từ bếp chính đi thẳng xuống lối Nhà Ngang mà đàn chó nằm im vẫy đuôi!” (Có thể đóng dấu Loại trừ Ông Giáo!)',
+    bustedConfession: 'Ông Giáo tháo kính. “Tôi có mang đơn chuộc vườn đến cổng sau. Chó sủa, tôi phải lùi lại. Lát sau có tiếng guốc đi qua, chúng lại im.”',
     wrongEvidenceReply: 'Ông Giáo chau mày chỉnh lại vạt áo dài: “Anh Chí đang hoảng nên suy diễn vô căn cứ rồi, mảnh chứng cứ này chẳng liên quan gì tới việc đi lại của tôi cả!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-5-xom-ngheo',
     wrongTrialRebuttal:
@@ -997,8 +994,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Con gái duy nhất của lão từng bị Lý Cường cưỡng bức gán nợ dẫn tới gieo mình xuống sông.',
     trapSummary: 'Bậc đá Bến Chính hằn vệt kéo hòm nặng lúc mưa Canh Ba cùng mái chèo bết nhựa nâu đỏ [BẪY5].',
     lieStatement: '“Đêm qua gió lạnh mưa phùn lão buộc đò ngủ khoèo trong mui thuyền suốt từ chập tối, bậc đá Bến Chính vắng tanh làm gì có kéo hòm hay giấu mái chèo bết máu nào!”',
-    acceptedBustClueIds: ['clue-vet-keo-ben-do', 'clue-de-giay-kho', 'clue-vet-hoen-tu-thi'],
-    bustedConfession: 'Lão Lái Đò giật mình ngó dáo dác rồi chắp tay thì thào: “Anh Chí tha cho miếng cơm manh áo của lão! Vệt kéo trên bậc đá lúc mưa Canh Ba là hai hòm rượu nếp lậu lão chở sang bên kia sông trốn thuế tuần đinh, còn vệt đỏ sẫm trên mái chèo gãy là nhựa vỏ cây sú đun đặc lão vừa trét xảm thuyền đấy! Lúc lão kéo rượu ở bến sông là giữa mưa Canh Ba, còn thằng Lý Cường đế giày khô cong đã chết cứng ở Nhà Ngang từ bốn tiếng trước rồi!” (Có thể đóng dấu Loại trừ Lão Lái Đò!)',
+    bustedConfession: 'Lão lái đò ghé sát tai Chí. “Hai hòm rượu lậu. Tôi kéo xuống bến lúc trời mưa. Khai ra thì còn gì là kế sinh nhai?”',
     wrongEvidenceReply: 'Lão Lái Đò nhíu mày khua tay: “Chuyện trên bờ trong dinh nhà giàu anh đem ra bến sông hỏi lão thì biết đằng nào mà lần!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-6-the-mang',
     wrongTrialRebuttal:
@@ -1015,8 +1011,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Bị Lý Cường phát hiện cạo sửa sổ tiền dầu đèn công đức, dọa sáng mai phanh phui bêu rếu.',
     trapSummary: 'Giá gỗ hậu cung Đình Làng vừa mất biến đúng con dao bầu mổ lợn tế đình [BẪY6].',
     lieStatement: '“Ấy... đồ tế khí với dao mổ lợn cúng trong hậu cung Đại Đình lão khóa kỹ còn nguyên trên giá gỗ cả, chẳng thiếu mất con dao bầu nào hết anh Chí ạ!”',
-    acceptedBustClueIds: ['clue-vo-dao-hau-cung', 'clue-vet-dao-nguc'],
-    bustedConfession: 'Ông Từ Giữ Đình tái mét mặt, vội kéo Chí Phèo nép sau cột đình thú thật: “Nam mô Phật... lão sợ mang tội đồng lõa nên mới nói dối anh! Quả thật con dao bầu mổ lợn trên giá hậu cung đã biến mất từ xế chiều hôm qua — chính con ở buồng Tả Vu của Bà Ba chạy ra Đình bảo Cụ lớn sai mượn gấp con dao bầu sắc nhất đem về dinh mổ lợn khao thợ, rồi chẳng thấy trả lại! Mà nhát dao ấy đâm vào xác đã ngừng tim thì kẻ mượn dao chỉ cốt dựng hiện trường giả thôi!” (Có thể đóng dấu Loại trừ Ông Từ Đình!)',
+    bustedConfession: 'Ông Từ khép cửa đình. “Chiều qua đã thiếu một con dao bầu. Không có ai ký mượn. Tôi cạo dòng ấy đi vì sợ làng bắt đền.”',
     wrongEvidenceReply: 'Ông Từ lần tràng hạt lắc đầu: “Mô Phật... anh Chí đưa nhầm thứ gì thế này, chuyện hương hỏa nhà Đình đâu có dính dáng tới vật ấy!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-6-the-mang',
     wrongTrialRebuttal:
@@ -1033,8 +1028,7 @@ export const MYSTERY_SUSPECTS = Object.freeze([
     motive: 'Vừa bị Lý Cường đá vỡ chõng tre, hất đổ gánh hàng và dọa tịch thu lò nấu rượu nếp lậu.',
     trapSummary: 'Chính bầu rượu nếp pha Cà độc dược chuốc Chí Phèo ở Nhà Ngang xuất phát từ mẻ rượu quán bà.',
     lieStatement: '“Ối dào, tối qua trời chuyển lạnh tôi dọn chõng tắt bếp từ sớm, cả ngày chẳng bán giọt rượu nếp nào cho người trong Dinh Cụ Bá hay lão Tự Lãng đâu bác Chí ơi!”',
-    acceptedBustClueIds: ['clue-vet-mau-ao-chi', 'clue-dong-bac-tu-lang'],
-    bustedConfession: 'Bà Hàng Nước giật bắn mình nhìn mảnh ký họa chiếc chén sành mẻ viền men xanh, vội hạ giọng: “Chết thật... đúng cái chén sành đi kèm vò rượu nếp cái hoa vàng lò nhà tôi rồi! Tôi giấu bác vì sợ lính đoan phạt rượu lậu: chiều hôm qua con ở buồng Bà Ba đem hẳn hai hào bạc trắng ra mua đứt một vò rượu nếp lớn cùng đôi chén sành ấy, một nửa đem về Tả Vu còn một bầu thấy lão Tự Lãng cầm đi tìm bác đấy!” (Có thể đóng dấu Loại trừ Bà Hàng Nước!)',
+    bustedConfession: 'Bà hàng nước ngó ra đầu ngõ. “Chén sành ấy đi cùng vò rượu nhà tôi. Người trả tiền che mặt, còn người đến lấy là Tự Lãng.”',
     wrongEvidenceReply: 'Bà Hàng Nước bĩu môi phẩy quạt nan: “Bác Chí say quá hóa lẫn rồi, đưa cái thứ chẳng liên quan gì tới quán chè chén của tôi ra làm chi!” (+12% Nghi Ngờ)',
     wrongAccusationEndingId: 'ending-6-the-mang',
     wrongTrialRebuttal:
@@ -1052,21 +1046,21 @@ export const MYSTERY_INDICTMENT_OPTIONS = Object.freeze({
     label: s.name,
   })),
   weapon: [
-    { id: 'la-ngon-thuoc-bac', label: 'Bát thuốc bổ thận pha nước cốt rễ Lá ngón sắc tại bếp' },
-    { id: 'dao-bau-mo-lon', label: 'Con dao bầu mổ lợn đâm thẳng vào lồng ngực' },
-    { id: 'ba-cho-thach-tin', label: 'Gói bả chó thạch tín xám trộn vào chén trà' },
-    { id: 'ruou-ca-doc-duoc', label: 'Bầu rượu nếp cái pha bột hạt Cà độc dược' },
+    { id: 'la-ngon-thuoc-bac', label: 'Thuốc sắc pha lá ngón' },
+    { id: 'dao-bau-mo-lon', label: 'Dao bầu' },
+    { id: 'ba-cho-thach-tin', label: 'Bả chó trộn vào trà' },
+    { id: 'ruou-ca-doc-duoc', label: 'Rượu pha cà độc dược' },
   ],
   tod: [
-    { id: 'canh-mot-phan-go', label: 'Cuối Canh Một (trước khi mưa) — chết nằm ngửa trên phản gỗ' },
-    { id: 'canh-ba-mua-rao', label: 'Cuối Canh Ba (lúc trời đổ mưa) — vật lộn ngoài vườn chuối' },
-    { id: 'canh-tu-nha-ngang', label: 'Giữa Canh Tư (lúc Chí Phèo tới) — gục sấp ngay bên bàn trà' },
+    { id: 'canh-mot-phan-go', label: 'Cuối canh một, trên phản gỗ' },
+    { id: 'canh-ba-mua-rao', label: 'Cuối canh ba, ngoài vườn chuối' },
+    { id: 'canh-tu-nha-ngang', label: 'Giữa canh tư, bên bàn trà' },
   ],
   motive: [
-    { id: 'so-no-goc', label: 'Bịt miệng vụ đánh cắp Cuốn Sổ Nợ Gốc định bán trốn khỏi làng' },
-    { id: 'tranh-ghe-ly-truong', label: 'Hạ bệ gia tộc Bá Kiến để tranh chức Lý trưởng & bãi bồi' },
-    { id: 'tra-thu-cuop-vuon', label: 'Trả mối huyết thù bị ép nợ cướp ruộng vườn & bức tử người thân' },
-    { id: 'bien-thu-huong-hoa', label: 'Che giấu vụ cạo sửa sổ sách biển thủ tiền hương hỏa Đình Làng' },
+    { id: 'so-no-goc', label: 'Che giấu việc lấy sổ nợ' },
+    { id: 'tranh-ghe-ly-truong', label: 'Tranh chức lý trưởng' },
+    { id: 'tra-thu-cuop-vuon', label: 'Trả thù mất vườn' },
+    { id: 'bien-thu-huong-hoa', label: 'Che giấu việc biển thủ tiền hương hỏa' },
   ],
 });
 
@@ -1262,9 +1256,17 @@ export const MYSTERY_TRIAL_ROUNDS = Object.freeze([
 ]);
 
 export const MYSTERY_ENDINGS = Object.freeze({
+  'ending-7-escape': {
+    id: 'ending-7-escape', code: 'KẾT CỤC 7 / 7', badge: 'Kết cục 7 · Kẻ trốn chạy',
+    eyebrow: 'BẾN SÔNG CHÂU GIANG · TRƯỚC BÌNH MINH', title: 'Kẻ trốn chạy',
+    subtitle: 'Chí thoát khỏi làng, án mạng vẫn chưa có lời giải.',
+    quote: 'Đò sang bờ rồi. Còn cái tiếng giết người, biết bao giờ mới rũ được?',
+    paragraphs: ['Lão lái đò chống sào. Chí nép dưới mui, nhìn ánh đèn trên bến lùi xa. Lần đầu sau bao đêm hắn được thở mà không phải nghe ngóng tiếng mõ.',
+      'Trưa hôm ấy, Bá Kiến cho người đi khắp làng rao rằng kẻ giết Lý Cường đã trốn. Từ đó, chẳng ai còn dám hỏi về đêm canh tư.'],
+  },
   'ending-1-true': {
     id: 'ending-1-true',
-    code: 'KẾT CỤC 1 / 3 — KẾT THÚC CHUẨN (BI KỊCH LƯƠNG THIỆN NAM CAO)',
+    code: 'KẾT CỤC 1 / 7 — KẾT THÚC CHUẨN (BI KỊCH LƯƠNG THIỆN NAM CAO)',
     badge: 'Kết Thúc Chuẩn — Tiếng Hỏi Lương Thiện Giữa Đêm Sương Vũ Đại',
     eyebrow: 'CHÂN TRUYỀN NAM CAO · DINH CƠ BÁ KIẾN & LÒ GẠCH CŨ 1941',
     title: 'Đập Tan Án Oan & Khước Từ Chiếc Vòng Kim Cô Mới Của Họ Bá',
@@ -1283,7 +1285,7 @@ export const MYSTERY_ENDINGS = Object.freeze({
   },
   'ending-2-secret': {
     id: 'ending-2-secret',
-    code: 'KẾT CỤC 2 / 3 — KẾT THÚC ẨN (LIÊN MINH BÓNG TỐI & CHUYẾN ĐÒ TRỐN KHỎI VŨ ĐẠI)',
+    code: 'KẾT CỤC 2 / 7 — KẾT THÚC ẨN (LIÊN MINH BÓNG TỐI & CHUYẾN ĐÒ TRỐN KHỎI VŨ ĐẠI)',
     badge: 'Kết Thúc Ẩn — Kẻ Nắm Cổ Họng Đại Địa Chủ Họ Bá',
     eyebrow: 'GIAO KÈO BÓNG TỐI · HŨ GẠO SỔ NỢ GỐC & BẾN ĐÒ SƯƠNG MÙ 1941',
     title: 'Dùng Cuốn Sổ Nợ Gốc Tống Tiền Ngược Bá Kiến, Đưa Thị Nở Cao Chạy Xa Bay',
@@ -1302,7 +1304,7 @@ export const MYSTERY_ENDINGS = Object.freeze({
   },
   'ending-3-bad': {
     id: 'ending-3-bad',
-    code: 'KẾT CỤC 3 / 3 — KẾT THÚC XẤU (OAN HỒN LÒ GẠCH · GÔNG GỖ LIM XỬ TRẢM)',
+    code: 'KẾT CỤC 3 / 7 — KẾT THÚC XẤU (OAN HỒN LÒ GẠCH · GÔNG GỖ LIM XỬ TRẢM)',
     badge: 'Kết Thúc Xấu — Bảy Mươi Hai Giờ Cạn Kiệt & Án Chém Phủ Lý',
     eyebrow: 'BI KỊCH THẤT BẠI · GÔNG GỖ LIM KHÓA CỔ GIỮA SƯƠNG ĐÊM 1941',
     title: 'Hết Hạn 72 Giờ Giao Ước — Tiếng Gông Lim Khép Lại Kiếp Người',
@@ -1398,11 +1400,13 @@ function normalizeIdArray(arr) {
   return out;
 }
 
+export const SECONDS_PER_CASE_HOUR = 60;
+export const CAPTURE_SUSPICION = 20;
 export function getSobrietyZone(sobriety) {
   const s = clamp(Number(sobriety) || 0, 0, 100);
-  if (s <= 25) return 'withdrawal';
+  if (s < 26) return 'withdrawal';
   if (s <= 65) return 'golden';
-  if (s <= 85) return 'drunk';
+  if (s < 86) return 'drunk';
   return 'blackout';
 }
 
@@ -1469,6 +1473,7 @@ export function createMysteryDeductionController({
   const extortedNpcIds = new Set();
   const bribedNpcIds = new Set();
   const bustedNpcIds = new Set();
+  const refusals = new Map();
   const gateDrafts = new Map();
   const suspectStamps = new Map(MYSTERY_SUSPECTS.map((s) => [s.id, 'suspect'])); // 'suspect' | 'cleared' | 'accused'
   let indictmentDraft = {
@@ -1493,6 +1498,7 @@ export function createMysteryDeductionController({
   let chaoHanhAvailableToday = true;
   let hasEatenChaoHanh = false;
   let hasBrassKey = false;
+  let story = newStory();
   let hasOriginalLedger = false;
   let isHiddenInBanana = false;
   let lastConfrontUnlocked = false;
@@ -1527,11 +1533,98 @@ export function createMysteryDeductionController({
   }
 
   function recomputeKeyFlags() {
-    hasBrassKey =
+    hasBrassKey = story.metTao ||
       pinnedClueIds.has('clue-ba-la-ngon-bep') || discoveredClueIds.has('clue-ba-la-ngon-bep');
-    hasOriginalLedger =
-      pinnedClueIds.has('clue-ao-lua-so-no-buong') ||
-      discoveredClueIds.has('clue-ao-lua-so-no-buong');
+    hasOriginalLedger = story.ledger === 'held';
+  }
+
+  function storyState() {
+    return { ...story, step: storyStep(story, pinnedClueIds) };
+  }
+
+  function chooseStory(action) {
+    const step = Object.keys(choices).find(key => choices[key].includes(action));
+    if (trial.active || trial.ended || !step || story[step]) return false;
+    if (step === 'priority' && storyStep(story, pinnedClueIds) !== step) return false;
+    story[step] = action;
+    if (action === 'flee') suspicion = Math.min(100, suspicion + 10);
+
+    if (action === 'rescue') story.ledger = 'surrendered';
+    if (action === 'dinh') suspicion = Math.min(100, suspicion + 5);
+    if (suspicion >= 100) Object.assign(trial, {
+      ended: true, phase: 'ended', endingId: 'ending-3-bad', endingReason: 'suspicion_100'
+    });
+    recomputeKeyFlags();
+    emitChanges();
+    return true;
+  }
+
+  function storyTalk(id) {
+    if (trial.ended || trial.active) return '';
+    if (!story.ally && id === 'npc-thi-no') chooseStory('thi');
+    if (!story.ally && id === 'npc-tu-lang') chooseStory('lang');
+    if (!story.route && id === 'npc-doi-tao') chooseStory('tao');
+    if (id === 'npc-lao-lai-do' && !story.ferryman) {
+      story.ferryman = true;
+      return 'Tôi có thể giấu anh dưới mui đò. Nhưng bước sang bờ bên kia rồi, ai ở lại đây minh oan cho anh?';
+    }
+    if (id === 'npc-thi-no' && story.priority === 'rescue') return 'Họ thả tôi rồi. Áo lụa còn đó, anh cứ nói hết những gì mình biết.';
+    if (id === 'npc-thi-no' && story.priority === 'keep') return 'Tôi tự trốn ra được. Anh quý cuốn sổ ấy thì cứ giữ cho kỹ.';
+    if (id === 'npc-doi-tao' && story.route === 'tao' && !story.metTao) {
+      story.metTao = true;
+      recomputeKeyFlags();
+      return 'Tao chỉ đứng ngoài tường. Cái then đồng nhà ấy ấy à? Đẩy ngược một chút là bật. Đừng hỏi sao tao biết.';
+    }
+    if ((id === 'npc-thi-no' && story.ally === 'thi') ||
+        (id === 'npc-tu-lang' && story.ally === 'lang')) {
+      if (story.metAlly) return '';
+      story.metAlly = true;
+      if (story.ally === 'thi') suspicion = Math.max(0, suspicion - 8);
+      else inventory.silverCoins++;
+      return story.ally === 'thi'
+        ? 'Tôi bảo tuần đinh anh ở bên lò. Đêm qua bên bếp nhà cụ Bá còn đỏ lửa muộn lắm. Mùi khét bay tận ra đây.'
+        : 'Cầm lấy. Người ta cho tao đồng này để nhắn mày tới Nhà Ngang. Tao cứ tưởng mày đến lĩnh thưởng thật.';
+    }
+    return '';
+  }
+
+  function escapeVillage() {
+    if (!story.ferryman || trial.active || trial.ended) return { ok: false };
+    const failed = hoursRemaining <= 0 || suspicion >= 100;
+    const endingId = failed ? 'ending-3-bad' : 'ending-7-escape';
+    Object.assign(trial, { ended: true, phase: 'ended', endingId, endingReason: failed ? (hoursRemaining <= 0 ? 'timeout_72h' : 'suspicion_100') : 'escape' });
+    emitChanges();
+    return { ok: true, endingId, ending: getEndingPayload(endingId, trial.endingReason) };
+  }
+
+  function exportRun() {
+    return structuredClone({
+      story, hoursRemaining, sobriety, suspicion, stamina, lanternMode, inventory, trial,
+      thiNoTaskToday, chaoHanhAvailableToday, hasEatenChaoHanh, softFailCount, indictmentDraft,
+      ...Object.fromEntries(Object.entries(collections).map(([key, value]) => [key, [...value]]))
+    });
+  }
+
+  const collections = { discoveredClueIds, carriedTangibles, pinnedClueIds, completedExperiments,
+    solvedGates, gateHypothesisMap, talkedNpcIds, extortedNpcIds, bribedNpcIds, bustedNpcIds,
+    gateDrafts, suspectStamps, refusals };
+
+  function restoreRun(data) {
+    const saved = structuredClone(data);
+    if (saved && saved.refusals === undefined) saved.refusals = [];
+    if (!saved?.story || !saved.trial || !saved.inventory ||
+        Object.keys(collections).some(key => !Array.isArray(saved[key]))) throw Error('Bản lưu không hợp lệ');
+    for (const [key, target] of Object.entries(collections)) {
+      target.clear();
+      for (const item of saved[key]) {
+        if (target instanceof Map) target.set(item[0], item[1]);
+        else target.add(item);
+      }
+    }
+    ({ story, hoursRemaining, sobriety, suspicion, stamina, lanternMode, inventory, trial,
+      thiNoTaskToday, chaoHanhAvailableToday, hasEatenChaoHanh, softFailCount, indictmentDraft } = saved);
+    recomputeKeyFlags();
+    lastConfrontUnlocked = canRingDrum();
   }
 
   function getClueMeta(clueId) {
@@ -1548,10 +1641,9 @@ export function createMysteryDeductionController({
       return {
         allowed: false,
         blockerType: 'high_suspicion',
-        title: 'Hiệu Thuốc Thầy Lang Ký Đóng Cửa Từ Chối Tiếp',
-        reason:
-          'Độ nghi ngờ của làng với Chí Phèo đã vượt ngưỡng 60%! Thầy Lang Ký sợ mang vạ đồng lõa nên gài chặt then cửa không cho xem gói thuốc đối chứng. Hãy nghỉ tại Lò Gạch Cũ hoặc tránh gây náo loạn để hạ bớt nghi ngờ!',
-        hint: 'Giữ Độ Nghi Ngờ < 60 khi tìm gặp Thầy Lang Ký ở Phố Chợ.',
+        title: 'Cửa hiệu đóng kín',
+        reason: 'Thầy Lang Ký nhìn quanh rồi cài then cửa. “Người ta đồn về anh nhiều quá. Tôi còn phải làm ăn.”',
+        hint: '',
       };
     }
 
@@ -1565,44 +1657,40 @@ export function createMysteryDeductionController({
         return {
           allowed: false,
           blockerType: 'dark_lamp',
-          title: 'Đèn Dầu Chưa Khêu Sáng — Không Soi Rõ Chi Tiết Vi Mô',
-          reason:
-            'Tối om thế này không nhìn rõ vết nhỏ li ti — hãy nhấn [F] chuyển Đèn Dầu lên Nấc 2 (Khêu Bấc Sáng 7.5m) để soi kỹ vật chứng vi mô!',
-          hint: 'Nhấn [F] khêu sáng đèn dầu lên Nấc 2 (nhớ quan sát tuần đinh xung quanh trước khi bật sáng).',
+          title: 'Trong bóng tối',
+          reason: 'Ánh đèn yếu quá. Chí ghé sát vẫn không nhìn rõ.',
+          hint: '',
         };
       }
       if (sobriety < 26) {
         return {
           allowed: false,
           blockerType: 'withdrawal_tremor',
-          title: 'Cơn Vật Rượu — Tay Cầm Đèn Run Bần Bật',
-          reason:
-            'Tay run bần bật vì vã rượu (Độ Tỉnh Táo/Rượu < 26), bóng đèn dầu chao đảo làm nhòe cả mắt — nhấn [1] nhấp một ngụm rượu hoặc về Lò Gạch ăn Bát Cháo Hành cho đầm tay!',
-          hint: 'Đưa Độ Tỉnh Táo / Rượu lên ít nhất 26 (Vùng Vàng 26–65) để tay hết run.',
+          title: 'Tay run',
+          reason: 'Quầng sáng chao đảo theo bàn tay đang run của Chí.',
+          hint: '',
         };
       }
-      if (sobriety > 85) {
+      if (sobriety >= 86) {
         return {
           allowed: false,
           blockerType: 'blackout_drunk',
-          title: 'Say Quắc Cần Câu — Sắp Gục Ngã',
-          reason:
-            'Hơi men ngập đầu (Độ Say >= 86), hai mắt tối sầm sắp ngất xỉu tại chỗ! Phải lết về Lò Gạch Cũ húp Bát Cháo Hành giải rượu ngay!',
-          hint: 'Ăn Bát Cháo Hành tại Lò Gạch Cũ để đưa Độ Say về tâm Vùng Vàng (45).',
+          title: 'Quá chén',
+          reason: 'Chí hoa mắt, đứng không vững.',
+          hint: '',
         };
       }
     }
 
-    if (meta.requiresBrassKey && !hasBrassKey) {
+    if (meta.requiresBrassKey && !hasBrassKey && !discoveredClueIds.has(clueId)) {
       const inGolden = sobriety >= 26 && sobriety <= 65;
       if (!inGolden) {
         return {
           allowed: false,
           blockerType: 'brass_key',
-          title: 'Rương Tư Trang Bà Ba Khóa Ổ Đồng Chạm Bướm',
-          reason:
-            'Rương gỗ lim trong buồng Bà Ba khóa chặt bằng ổ đồng: bạn cần nhặt Chìa Khóa Đồng trong đống tro bếp sau Dinh Bá Kiến [M8], HOẶC giữ Độ Tỉnh Táo ở đúng Vùng Vàng (26–65) để đủ đầm tay dùng trâm sắt cạy khóa (-30 phút)!',
-          hint: 'Tìm [M8] Đống tro bếp sau rào tre Bá Kiến để lấy Chìa Khóa Đồng, hoặc ăn Cháo Hành về Vùng Vàng (26–65) để cạy khóa.',
+          title: 'Ổ khóa đồng',
+          reason: 'Chí thử luồn trâm vào khe khóa. Mũi trâm cứ trượt khỏi tay.',
+          hint: '',
         };
       }
     }
@@ -1627,9 +1715,19 @@ export function createMysteryDeductionController({
     }
 
     const alreadyDiscovered = discoveredClueIds.has(clueId);
+    if (!alreadyDiscovered && !story.opening && meta?.zoneId === 'zone-nha-ngang')
+      chooseStory('inspect');
+    if (!alreadyDiscovered && clueId === M13 && !story.route) {
+      chooseStory('dinh');
+      if (trial.ended) return { ok: false, ended: true, endingId: trial.endingId };
+    }
     let spentLockpickHalfHour = false;
     if (meta?.requiresBrassKey && !hasBrassKey && !alreadyDiscovered) {
       hoursRemaining = Math.max(0, hoursRemaining - 0.5);
+      if (!hoursRemaining) {
+        const failure = applySoftFail('timeout_72h');
+        return { ...failure, ok: false, ended: true, spentLockpickHalfHour: true };
+      }
       spentLockpickHalfHour = true;
     }
 
@@ -1645,6 +1743,7 @@ export function createMysteryDeductionController({
 
     const prevBrass = hasBrassKey;
     const prevLedger = hasOriginalLedger;
+    if (clueId === M13 && ['unseen', 'confiscated'].includes(story.ledger)) story.ledger = 'held';
     recomputeKeyFlags();
 
     onCheckpointSaved?.({
@@ -1718,7 +1817,7 @@ export function createMysteryDeductionController({
         zone,
         blockerType: 'withdrawal',
         reason:
-          'Tay run bần bật vì cơn vật rượu (Độ Tỉnh Táo/Rượu < 26), không tài nào cầm than củi căng dây gai trên mặt gạch! Hãy nhấp một ngụm rượu [1] hoặc ăn Bát Cháo Hành bên đống tro để về Vùng Vàng (26–65)!',
+          'Tay Chí cứ run. Đầu ghim trượt khỏi kẽ gạch.',
       };
     }
     if (zone === 'drunk' || zone === 'blackout') {
@@ -1727,7 +1826,7 @@ export function createMysteryDeductionController({
         zone,
         blockerType: 'too_drunk',
         reason:
-          'Đầu óc quay cuồng hơi men (Độ Say > 65), chữ nghĩa và nét vẽ than củi nhảy múa không sao nối dây suy luận — hãy ăn Bát Cháo Hành bên đống tro để tỉnh táo về Vùng Vàng (26–65)!',
+          'Chí nhìn một tờ giấy thành hai. Hơi men vẫn còn nồng.',
       };
     }
     return { allowed: true, zone: 'golden', blockerType: null, reason: '' };
@@ -1761,16 +1860,15 @@ export function createMysteryDeductionController({
         allowed: false,
         completed: isDone,
         reason:
-          'Tay run bần bật vì vật rượu (Độ Say < 26) làm sánh đổ cả rượu rửa chỉ — hãy nhấp ngụm rượu [1] hoặc ăn Cháo Hành trước!',
+          'Tay run quá, rượu đổ cả ra ngoài.',
       };
     }
     const missing = exp.requiredClueIds.filter((id) => !discoveredClueIds.has(id));
     if (missing.length > 0) {
-      const titles = missing.map((m) => MYSTERY_CLUE_META[m]?.shortTitle || m).join(', ');
       return {
         allowed: false,
         completed: isDone,
-        reason: `Cần thu thập vật chứng trước: ${titles}.`,
+        reason: 'Chí không còn giữ vật chứng này.',
       };
     }
     return { allowed: true, completed: isDone, reason: '' };
@@ -1872,7 +1970,7 @@ export function createMysteryDeductionController({
         message: gate.conclusionText,
         solvedCount: solvedGates.size,
         totalGates: MYSTERY_LOGIC_GATES.length,
-        drumUnlocked: solvedGates.size >= 2,
+        drumUnlocked: canRingDrum(),
       };
     }
 
@@ -1891,7 +1989,7 @@ export function createMysteryDeductionController({
         message: wallCheck.reason,
         solvedCount: solvedGates.size,
         totalGates: MYSTERY_LOGIC_GATES.length,
-        drumUnlocked: solvedGates.size >= 2,
+        drumUnlocked: canRingDrum(),
       };
     }
 
@@ -1921,7 +2019,7 @@ export function createMysteryDeductionController({
         isRedHerring: false,
         rebuttalSpeaker: 'Thiếu Tang Vật Thực Địa',
         message:
-          'Có vật chứng chưa được thu thập hoặc đã bị tuần đinh tịch thu mất trên đường về — hãy thu thập lại và mang về ghim lên Tường Lò Gạch!',
+          'Có tờ ký họa không còn ở đây.',
         solvedCount: solvedGates.size,
         totalGates: MYSTERY_LOGIC_GATES.length,
         drumUnlocked: solvedGates.size >= 2,
@@ -1964,19 +2062,10 @@ export function createMysteryDeductionController({
 
     if (!isExactTruth) {
       solvedGates.delete(resolvedId);
-      let doubtSpeaker = 'Chí Phèo buộc tạm dây đay xám — Lòng còn gợn nghi';
-      let doubtText =
-        matchCount === 2
-          ? 'Hai mảnh ký họa nghe đã xuôi chiều lắm rồi, nhưng mảnh thứ ba dường như vẫn lệch phách với hiện trường... Đã buộc tạm Dây Đay Xám (Giả thuyết có kẽ hở) — bạn có thể giữ nguyên mang đi luận tội liều, hoặc chọn lại 3 tờ khác để kiểm chứng lại!'
-          : 'Ba mảnh ký họa này ghép lại thành một giả thuyết liều lĩnh đầy kẽ hở! Đã buộc tạm bằng Dây Đay Xám trên vách gạch — có thể đem ra sân Bá Kiến đánh cược, hoặc gỡ ra ghép lại bất cứ lúc nào!';
-      if (redHerringHit) {
-        doubtSpeaker = redHerringHit.speaker;
-        doubtText = `${redHerringHit.text} (Đã khóa tạm bằng Dây Đay Xám — có thể mang ra sân đối chất liều hoặc thay manh mối khác!)`;
-      } else if (unwashedSilk) {
-        const reb = MYSTERY_RED_HERRING_REBUTTALS['silk-thread:unwashed'];
-        doubtSpeaker = reb.speaker;
-        doubtText = `${reb.text} (Đã buộc tạm Dây Đay Xám — hãy rửa sợi chỉ bằng rượu trắng rồi căng dây lại để lên Dây Gai Đỏ!)`;
-      }
+      const doubtSpeaker = 'Chí Phèo';
+      const doubtText = unwashedSilk
+        ? 'Lớp máu khô che kín màu sợi chỉ.'
+        : 'Vẫn còn chỗ chưa khớp. Chí buộc tạm một sợi đay xám.';
 
       gateHypothesisMap.set(resolvedId, {
         picks: [...picks],
@@ -2051,7 +2140,7 @@ export function createMysteryDeductionController({
         }
       }
       indictmentDraft.culprit = cleanId;
-    } else if (indictmentDraft.culprit === cleanId && validStamp === 'cleared') {
+    } else if (indictmentDraft.culprit === cleanId) {
       indictmentDraft.culprit = '';
     }
     suspectStamps.set(cleanId, validStamp);
@@ -2089,11 +2178,11 @@ export function createMysteryDeductionController({
     const val = String(valueId || '').trim();
     const allowed = MYSTERY_INDICTMENT_OPTIONS[slotKey].some((o) => o.id === val);
     indictmentDraft[slotKey] = allowed ? val : '';
-    if (slotKey === 'culprit' && allowed) {
+    if (slotKey === 'culprit') {
       for (const [sid, cur] of suspectStamps.entries()) {
         if (cur === 'accused' && sid !== val) suspectStamps.set(sid, 'suspect');
       }
-      suspectStamps.set(val, 'accused');
+      if (allowed) suspectStamps.set(val, 'accused');
     }
     emitChanges();
     return {
@@ -2135,39 +2224,40 @@ export function createMysteryDeductionController({
     };
   }
 
-  function presentEvidenceToNpc(targetNpcId, clueId) {
+  function witnessChallenge(id) {
+    const key = String(id || '').replace(/^eco:/, '');
+    const last = refusals.get(key);
+    // Reopening a panel, talking to the same NPC or reloading is not new evidence.
+    const changed = last && (last.hours - hoursRemaining >= 6 - 1e-6 ||
+      [...discoveredClueIds].some(c => !last.clues.includes(c)) ||
+      [...talkedNpcIds].some(n => !last.people.includes(n)) ||
+      [...completedExperiments].some(e => !last.experiments.includes(e)));
+    return {
+      topics: witnessTopics(key),
+      blocked: Boolean(last && !changed),
+      resolved: bustedNpcIds.has(key),
+    };
+  }
+
+  function presentEvidenceToNpc(targetNpcId, clueId, otherId, topic) {
     const cleanId = String(targetNpcId || '').replace(/^eco:/, '');
     const cleanClue = String(clueId || '').trim();
     const suspect = MYSTERY_SUSPECTS_BY_ID[cleanId];
-    if (!suspect) {
-      return {
-        ok: false,
-        busted: false,
-        reason: 'Nhân chứng này không có điểm mâu thuẫn nào để bóc mẽ bằng tang vật.',
-      };
-    }
-    if (!cleanClue || (!discoveredClueIds.has(cleanClue) && !pinnedClueIds.has(cleanClue))) {
-      return {
-        ok: false,
-        busted: false,
-        reason: 'Bạn chưa thu thập tờ ký họa / tang vật này trong Vạt Áo!',
-      };
-    }
-
-    const isHit =
-      suspect.acceptedBustClueIds.includes(cleanClue) &&
-      !(cleanClue === 'clue-chi-to-hoa-hien' && !completedExperiments.has('wash_silk_thread'));
-
+    const reject = message => ({ok:false, busted:false, message, reason:message});
+    if (!suspect || trial.active || trial.ended || !talkedNpcIds.has(cleanId))
+      return reject('Chưa thể chất vấn.');
+    const status = witnessChallenge(cleanId);
+    if (status.resolved) return reject('Chí đã ghi lời khai mới.');
+    if (status.blocked) return reject('“Tôi nói hết rồi. Đừng hỏi lại nữa.”');
+    if (!Number.isInteger(topic) || !status.topics[topic] || cleanClue === otherId ||
+        ![cleanClue, otherId].every(id => MYSTERY_CLUE_META[id] && (discoveredClueIds.has(id) || pinnedClueIds.has(id))))
+      return reject('Chọn một câu hỏi và hai ký họa khác nhau.');
+    const isHit = supportsChallenge(cleanId, topic, cleanClue, otherId, completedExperiments);
     if (isHit) {
       bustedNpcIds.add(cleanId);
       talkedNpcIds.add(cleanId);
       suspicion = clamp(suspicion - 4.0, 0, 100);
-      if (!suspect.isTrueCulprit && suspectStamps.get(cleanId) !== 'accused') {
-        suspectStamps.set(cleanId, 'cleared');
-      }
-      if (cleanId === 'npc-tu-lang') discoveredClueIds.add('clue-dong-bac-tu-lang');
-      if (cleanId === 'npc-doi-tao') discoveredClueIds.add('clue-dau-chan-doi-tao');
-      if (cleanId === 'npc-lang-ky') discoveredClueIds.add('clue-don-thuoc-lang-ky');
+      refusals.delete(cleanId);
       emitChanges();
       return {
         ok: true,
@@ -2175,14 +2265,16 @@ export function createMysteryDeductionController({
         npcId: cleanId,
         clueId: cleanClue,
         suspectName: suspect.name,
-        isTrueCulprit: suspect.isTrueCulprit,
-        autoCleared: !suspect.isTrueCulprit,
+        otherId, topic,
         suspicion: +suspicion.toFixed(1),
         message: suspect.bustedConfession,
       };
     }
 
-    // Wrong evidence presented -> NPC gets angry/dismissive & Suspicion jumps +12%!
+    refusals.set(cleanId, {
+      hours: hoursRemaining, clues: [...discoveredClueIds], people: [...talkedNpcIds],
+      experiments: [...completedExperiments],
+    });
     suspicion = clamp(suspicion + 12.0, 0, 100);
     if (suspicion >= 100) {
       trial.active = false;
@@ -2212,10 +2304,7 @@ export function createMysteryDeductionController({
       npcId: cleanId,
       clueId: cleanClue,
       suspicion: +suspicion.toFixed(1),
-      message:
-        cleanClue === 'clue-chi-to-hoa-hien' && !completedExperiments.has('wash_silk_thread')
-          ? 'Sợi chỉ đang bết đen máu khô chưa rõ màu gì — Bà Ba cười khẩy không thèm nhìn! Hãy đổ rượu trắng rửa sạch sợi chỉ trước! (+12% Nghi Ngờ)'
-          : suspect.wrongEvidenceReply,
+      message: '“Chuyện này với chuyện kia thì liên quan gì? Thôi, tôi còn việc.”',
     };
   }
 
@@ -2242,11 +2331,11 @@ export function createMysteryDeductionController({
     }
 
     // Gentle real-time alcohol metabolization (-1.4 sobriety / real minute) & slow clock tick
-    if (dt > 0 && !trial.active && !trial.ended) {
+    if (dt > 0 && !trial.active && !trial.ended && hoursRemaining > 0 && suspicion < 100) {
       sobriety = clamp(sobriety - (1.4 / 60.0) * dt, 0, 100);
-      hoursRemaining = Math.max(0, hoursRemaining - (0.08 / 60.0) * dt);
+      hoursRemaining = Math.max(0, hoursRemaining - dt / SECONDS_PER_CASE_HOUR);
       if (isInTrespassZone && isSprinting && !isHiddenInBanana) {
-        suspicion = clamp(suspicion + 0.35 * dt, 0, 99.5);
+        suspicion = clamp(suspicion + 0.35 * dt, 0, 100);
       }
     }
 
@@ -2255,10 +2344,10 @@ export function createMysteryDeductionController({
     const drunkSwayIntensity = sobriety >= 66 ? clamp((sobriety - 65.0) / 35.0, 0, 1) : 0;
 
     let blackoutResult = null;
-    if (sobriety >= 86) {
-      blackoutResult = applySoftFail('blackout');
-    } else if (hoursRemaining <= 0) {
-      blackoutResult = applySoftFail('timeout_72h');
+    if (!trial.active && !trial.ended) {
+      if (hoursRemaining <= 0) blackoutResult = applySoftFail('timeout_72h');
+      else if (suspicion >= 100) blackoutResult = applySoftFail('suspicion_100');
+      else if (sobriety >= 86) blackoutResult = applySoftFail('blackout');
     }
 
     return {
@@ -2283,7 +2372,7 @@ export function createMysteryDeductionController({
         zone: getSobrietyZone(sobriety),
         triggeredBlackout: false,
         message:
-          'Bầu rượu bên hông đã cạn sạch! Hãy ghé vò rượu Lò Gạch Cũ, quán chợ hoặc bầu rượu Tự Lãng để chắt thêm.',
+          'Bầu rượu đã cạn.',
       };
     }
     if (!freeSip) {
@@ -2326,7 +2415,7 @@ export function createMysteryDeductionController({
         sobriety,
         stamina,
         message:
-          'Nồi cháo hành hôm nay Chí đã húp cạn rồi — hãy ngủ nghỉ trên ổ rơm Lò Gạch để hôm sau Thị Nở mang nồi cháo mới sang!',
+          'Nồi cháo hôm nay đã hết.',
       };
     }
     chaoHanhAvailableToday = false;
@@ -2340,7 +2429,7 @@ export function createMysteryDeductionController({
       stamina: 100,
       zone: 'golden',
       message:
-        'Hơi cháo hành nóng hổi thơm lừng hành hoa tía tô làm Chí Phèo vã mồ hôi trán: Thể lực hồi đầy 100% và Độ Tỉnh Táo về đúng 45 (tâm Vùng Vàng — sẵn sàng ghim giấy nối dây phá án)!',
+        'Chí lấy tay áo lau mồ hôi trán. Người nhẹ đi, hai tay cũng hết run.',
     };
   }
 
@@ -2353,7 +2442,7 @@ export function createMysteryDeductionController({
     const label =
       taskKey === 'fetch_dog_bait'
         ? 'Thị Nở sẽ gom thêm +3 nắm Cơm nguội trộn xương dụ chó dữ đem về Lò Gạch sau giấc ngủ.'
-        : 'Thị Nở sẽ giả đi nhặt củi sau rào bếp Bá Kiến để bới trộm gói Bã Lá Ngón & Chìa Khóa Đồng [M8] mang về Lò Gạch!';
+        : 'Thị Nở nhận lời ghé qua bếp nhà cụ Bá.';
     return {
       ok: true,
       taskKey,
@@ -2385,7 +2474,7 @@ export function createMysteryDeductionController({
     chaoHanhAvailableToday = true;
     stamina = 100.0;
     sobriety = clamp(sobriety - 14.0, 8.0, 100.0);
-    suspicion = Math.max(0, suspicion - 6.0);
+    suspicion = Math.max(0, suspicion - (10 * h / 6));
 
     let deliveredReward = null;
     if (thiNoTaskToday === 'fetch_dog_bait') {
@@ -2399,7 +2488,7 @@ export function createMysteryDeductionController({
       recomputeKeyFlags();
       emitWallSync();
       deliveredReward =
-        'Thị Nở đã nhặt được gói Bã Lá Ngón & Chìa Khóa Đồng [M8] từ đống tro bếp Bá Kiến đem về ghim sẵn lên Tường Lò Gạch!';
+        'Thị về, đặt một nắm lá nấu nhừ và chiếc chìa đồng lên vách lò.';
     }
     thiNoTaskToday = null;
     emitChanges();
@@ -2428,7 +2517,7 @@ export function createMysteryDeductionController({
         ok: false,
         remaining: 0,
         message:
-          'Hết sạch Cơm nguội dụ chó [R]! Hãy nhặt thêm ở rổ bếp, sạp chợ hoặc nhờ Thị Nở gom giúp tại Lò Gạch Cũ.',
+          'Chẳng còn hạt cơm nào.',
       };
     }
     inventory.dogBaits = Math.max(0, inventory.dogBaits - 1);
@@ -2605,8 +2694,11 @@ export function createMysteryDeductionController({
   }
 
   function applySoftFail(reason = 'captured') {
-    const nextSusp = suspicion + 25.0;
-    const nextHours = hoursRemaining - 6.0;
+    if (trial.ended || trial.active) return { ok: false, endingId: trial.endingId, trueGameOver: trial.ended };
+    // A clock or suspicion limit ends the run without a second capture penalty.
+    const limitReached = reason === 'timeout_72h' || reason === 'suspicion_100';
+    const nextSusp = limitReached ? suspicion : suspicion + CAPTURE_SUSPICION;
+    const nextHours = limitReached ? hoursRemaining : hoursRemaining - 6.0;
 
     if (reason === 'timeout_72h' || nextSusp >= 100.0 || nextHours <= 0.0) {
       suspicion = clamp(nextSusp, 0, 100);
@@ -2643,6 +2735,7 @@ export function createMysteryDeductionController({
     const confiscatedIds = [];
     for (const cid of carriedTangibles) {
       if (!pinnedClueIds.has(cid)) {
+        if (cid === M13 && story.ledger === 'held') story.ledger = 'confiscated';
         confiscatedIds.push(cid);
         discoveredClueIds.delete(cid);
       }
@@ -2653,8 +2746,8 @@ export function createMysteryDeductionController({
 
     const confiscatedLabel =
       confiscatedIds.length > 0
-        ? `Bị lục soát tịch thu ${confiscatedIds.length} tang vật giấu trong vạt áo (${confiscatedIds.map((id) => MYSTERY_CLUE_META[id]?.code || id).join(', ')}) trả về chỗ cũ!`
-        : 'May mắn các ký họa đã ghim trên Tường Lò Gạch vẫn an toàn nguyên vẹn!';
+        ? `Tuần đinh lục vạt áo, lấy đi ${confiscatedIds.length} tang vật rồi mang trả chỗ cũ.`
+        : 'Chí sờ lại vạt áo. Chẳng mất gì.';
 
     return {
       ok: true,
@@ -2671,8 +2764,8 @@ export function createMysteryDeductionController({
       spawnPose: { ...KILN_SAFEHOUSE_POSE },
       message:
         reason === 'blackout'
-          ? `Chí Phèo gục say bất tỉnh bị lôi về vứt ở Lò Gạch Cũ — Mất trắng 6 Giờ & +25 Độ Nghi Ngờ! ${confiscatedLabel}`
-          : `Tuần đinh vụt gậy tre quẳng Chí Phèo về Lò Gạch Cũ — Trừ 6 Giờ & +25 Độ Nghi Ngờ! ${confiscatedLabel}`,
+          ? `Chí Phèo gục say bất tỉnh bị lôi về vứt ở Lò Gạch Cũ — Mất trắng 6 Giờ & +20 Độ Nghi Ngờ! ${confiscatedLabel}`
+          : `Tuần đinh vụt gậy tre quẳng Chí Phèo về Lò Gạch Cũ — Trừ 6 Giờ & +20 Độ Nghi Ngờ! ${confiscatedLabel}`,
     };
   }
 
@@ -2717,7 +2810,7 @@ export function createMysteryDeductionController({
         actCode: 'Đối Chất Sân Bá Kiến',
         actTitle: 'Đủ 4/4 Mắt xích Tường Gạch — Tiến Tới Cổng Dinh Cơ Bá Kiến Phá Án!',
         leadText:
-          'Bốn sợi dây gai đỏ trên Bức Tường Gạch Lò Gạch Cũ đã khóa chặt Bà Ba! Hãy tiến tới Cổng Tam Quan Dinh Cơ Bá Kiến mở màn Đối Chất Sinh Tử trước khi cạn 72 giờ!',
+          'Bốn mẩu chuyện đã khớp với nhau.',
         statusChips,
         sobrietyUnlocked: zone === 'golden',
         sobrietyZone: zone,
@@ -2740,7 +2833,7 @@ export function createMysteryDeductionController({
       leadText = `Đang giấu ${carriedTangibles.size} tang vật nóng trong vạt áo — mau lẩn qua bụi chuối rút về Lò Gạch Cũ ghim lên Bức Tường Gạch kẻo bị tuần đinh bắt là mất trắng!`;
     } else if (zone === 'drunk' && discoveredClueIds.size >= 3) {
       leadText =
-        'Đầu óc còn chuếnh choáng hơi men rượu mê — hãy rút về Lò Gạch Cũ ăn Bát Cháo Hành của Thị Nở để đưa Độ Tỉnh Táo về Vùng Vàng (26–65) rồi ghim ký họa lên Tường Gạch!';
+        'Men rượu vẫn chưa tan hết.';
     } else if (zone === 'withdrawal') {
       leadText =
         'Tay đang run bần bật vì cơn vật rượu (< 26) — nhấn [1] nhấp một ngụm rượu hoặc về Lò Gạch ăn Cháo Hành cho đầm tay mới soi được manh mối vi mô!';
@@ -2778,13 +2871,31 @@ export function createMysteryDeductionController({
   }
 
   function canTriggerSecretBargain() {
-    return Boolean(hasOriginalLedger && solvedGates.size >= 4);
+    return Boolean(trial.active && trial.phase === 'finale_choice' && hasOriginalLedger && solvedGates.size >= 4);
   }
 
   function getEndingPayload(endingId, variantReason = null) {
     const normId = endingId === 'ending-4-bad' ? 'ending-3-bad' : endingId;
-    const base = MYSTERY_ENDINGS[normId] || MYSTERY_ENDINGS['ending-3-bad'];
+    let base = MYSTERY_ENDINGS[normId] || MYSTERY_ENDINGS['ending-3-bad'];
+    if (normId === 'ending-1-true' && story.ledger === 'surrendered') {
+      base = { ...base, subtitle: 'Chí giữ lời với Thị Nở', quote: 'Ông giữ lấy bạc đi. Tôi về ăn cháo.',
+        paragraphs: ['Áo lụa rách và những dòng Chí ghi trên tường đã đủ khiến Bà Ba cúi đầu. Bá Kiến kéo Chí ra một bên, đặt lên tay hắn một túi bạc để đổi lấy sự im lặng.',
+          'Chí đặt túi bạc xuống thềm. Cuốn sổ hắn đã giao để cứu Thị, giờ hắn cũng chẳng cần bạc của ai. Bên lò gạch, Thị đang quạt cho bếp đỏ lại.'] };
+    }
+    if (normId === 'ending-2-secret' && !(story.ally === 'thi' && story.metAlly)) {
+      base = { ...base, badge: 'Kết cục 2 · Liên minh bóng tối', eyebrow: 'Bến sông trước bình minh', title: 'Liên minh bóng tối', subtitle: 'Chí một mình xuống đò', quote: 'Bạc đủ rồi. Chèo đi.',
+        paragraphs: ['Bá Kiến trả đủ bạc để Chí im tiếng. Chí xuống bến với cuốn sổ trong tay. Thị không đến.', 'Hắn từng sợ những dòng tên trong sổ. Đêm nay hắn bắt đầu tính xem còn có thể đòi ai.'] };
+    }
+    if (normId === 'ending-3-bad' && variantReason && variantReason !== 'timeout_72h') {
+      const cause = variantReason === 'suspicion_100' || variantReason === 'caught'
+        ? 'Lời đồn lan khắp làng. Tuần đinh khép vòng vây trước khi Chí kịp tự minh oan.'
+        : 'Giữa sân đình, lời phản bác của Chí không còn thuyết phục được ai. Bá Kiến hất hàm ra lệnh đóng gông.';
+      base = { ...base, badge: 'Kết cục 3 · Oan hồn Lò Gạch', title: 'Tiếng gông lim khép lại',
+        paragraphs: [cause, ...base.paragraphs.slice(1)] };
+    }
     const paragraphs = [...base.paragraphs];
+    if (normId === 'ending-7-escape' && story.ledger === 'held')
+      paragraphs.push('Trong vạt áo hắn, cuốn sổ vẫn còn nguyên. Hắn đã đem theo chứng cứ duy nhất có thể buộc Bá Kiến mở miệng.');
     if (normId === 'ending-3-bad' && variantReason === 'early_confrontation') {
       paragraphs[0] = `Chí Phèo mới nối được ${solvedGates.size}/4 Mắt xích trên Tường Lò Gạch đã nóng vội xông vào sân Dinh Cơ Bá Kiến đối chất! Chuỗi chứng cứ còn khuyết hổng lập tức bị cái lưỡi cáo già của Cụ Tiên chỉ và gậy tre Trương Tuần bẻ gãy không thương tiếc.`;
     }
@@ -2858,9 +2969,8 @@ export function createMysteryDeductionController({
       trial.phase === 'finale_choice'
         ? [
             {
-              id: 'burn_ledger',
-              label:
-                'Ném Xấp Sổ Nợ Máu Vào Lửa & Khước Từ Làm Tay Sai Họ Bá (Kết Thúc Chuẩn — Bi Kịch Lương Thiện Nam Cao)',
+              id: hasOriginalLedger ? 'burn_ledger' : 'refuse_offer',
+              label: hasOriginalLedger ? 'Đốt Sổ Nợ Gốc' : 'Từ chối bạc của Bá Kiến',
               description:
                 'Phơi bày sự thật, rửa sạch án oan và giữ trọn nhân tính trở về Lò Gạch bên nồi cháo hành của Thị Nở.',
             },
@@ -2868,10 +2978,8 @@ export function createMysteryDeductionController({
               ? [
                   {
                     id: 'secret_bargain',
-                    label:
-                      'Dùng Cuốn Sổ Nợ Gốc Tống Tiền Ngược Cụ Bá Kiến Đưa Thị Nở Trốn Đi (Kết Thúc Ẩn — Liên Minh Bóng Tối)',
-                    description:
-                      'Đổi sự im lặng trước bê bối buồng Bà Ba lấy túi bạc trắng hai trăm đồng, chèo đò đưa Thị Nở rời bỏ Vũ Đại.',
+                    label: 'Dùng Sổ Nợ Gốc tống tiền Bá Kiến',
+                    description: 'Đổi sự im lặng lấy bạc và đường rời Vũ Đại.',
                   },
                 ]
               : []),
@@ -2887,7 +2995,8 @@ export function createMysteryDeductionController({
       roundTitle: round ? round.title : '',
       speaker: round ? round.speaker : '',
       speakerRole: round ? round.speakerRole : '',
-      testimony: testimonyText,
+      testimony: story.opening === 'flee' && trial.roundIndex === 0
+        ? 'Mày bỏ đi, áo còn vấy máu. Dao của mày cắm giữa ngực Lý Cường. Sao mày phải chạy?' : testimonyText,
       hint: round ? round.hint : '',
       credibility: trial.credibility,
       maxCredibility: trial.maxCredibility,
@@ -2908,6 +3017,13 @@ export function createMysteryDeductionController({
   }
 
   function startTrial() {
+    if (trial.active || trial.ended) return { ok: false, reason: 'Phiên xử đã bắt đầu hoặc kết thúc.' };
+    if (storyStep(story, pinnedClueIds) === 'priority')
+      return { ok: false, reason: 'Hãy quyết định giữ sổ hay cứu Thị Nở trước khi đánh trống.' };
+    if (hoursRemaining <= 0 || suspicion >= 100) return applySoftFail(hoursRemaining <= 0 ? 'timeout_72h' : 'suspicion_100');
+    const stamped = [...suspectStamps].find(([, value]) => value === 'accused');
+    if (stamped && indictmentDraft.culprit && stamped[0] !== indictmentDraft.culprit)
+      return { ok: false, reason: 'Tên trên cáo trạng khác người đã chốt. Hãy thống nhất trước khi đánh trống.' };
     if (!canRingDrum()) {
       return {
         ok: false,
@@ -3018,7 +3134,7 @@ export function createMysteryDeductionController({
       feedbackType: 'info',
       feedbackSpeaker: 'Đêm Sinh Tử Trước Thềm Dinh Cơ Bá Kiến!',
       feedbackText:
-        'Đuốc tre rực sáng sân gạch họ Bá. Hãy đập đúng bằng chứng pháp y đã ghim trên Tường Lò Gạch để bẻ gãy từng lời ngụy biện của cha con Bá Kiến & Trương Tuần!',
+        'Đuốc tre rực sáng sân gạch họ Bá. Đám đông im dần.',
       ended: false,
       endingId: null,
       endingReason: null,
@@ -3090,7 +3206,7 @@ export function createMysteryDeductionController({
     trial.phase = 'evidence';
     trial.feedbackType = 'breakthrough';
     trial.feedbackSpeaker = 'Cụ Bá Kiến nóng mặt buột miệng hớ lời!';
-    trial.feedbackText = `${choice.rebuttal} Giờ hãy đập ngay Tẩu thuốc phiện pha nhựa đặc [M10], Đôi guốc mộc kẹt lá chuối [M12] hoặc Áo lụa hoa hiên & Sổ Nợ Gốc [M13]!`;
+    trial.feedbackText = 'Cụ Bá ngừng lại. Ngoài sân bỗng im phăng phắc.';
     emitChanges();
     return { ok: true, correct: true, ended: false, trialState: getTrialState() };
   }
@@ -3103,7 +3219,7 @@ export function createMysteryDeductionController({
       return {
         ok: false,
         reason:
-          'Cụ Bá Kiến đang lấy uy Tiên chỉ che chắn cho Bà Ba — hãy chọn một câu "Chửi & Khích Tướng" ép lão hớ lời trước khi tung tang chứng!',
+          'Cụ Bá vẫn đang nói.',
         trialState: getTrialState(),
       };
     }
@@ -3180,7 +3296,7 @@ export function createMysteryDeductionController({
     trial.phase = 'finale_choice';
     trial.feedbackType = 'breakthrough';
     trial.feedbackSpeaker = round.breakthroughSpeaker;
-    trial.feedbackText = `${round.breakthroughText} — Bà Ba đã sụp đổ hoàn toàn và Cụ Bá Kiến tái mét cầu xin giữ kín gia biến! Chí Phèo sẽ định đoạt Cuốn Sổ Nợ Gốc và số phận mình thế nào?`;
+    trial.feedbackText = !hasOriginalLedger ? 'Bà Ba cúi đầu. Bá Kiến đưa bạc mua sự im lặng của Chí.' : `${round.breakthroughText} — Bà Ba đã sụp đổ hoàn toàn và Cụ Bá Kiến tái mét cầu xin giữ kín gia biến! Chí Phèo sẽ định đoạt Cuốn Sổ Nợ Gốc và số phận mình thế nào?`;
     emitChanges();
     return {
       ok: true,
@@ -3192,32 +3308,16 @@ export function createMysteryDeductionController({
   }
 
   function chooseFinalePath(choiceId) {
-    if (trial.phase === 'wrong_accusation_rebuttal') {
-      const endId = trial.pendingWrongEndingId || 'ending-6-the-mang';
-      trial.active = false;
-      trial.phase = 'ended';
-      trial.ended = true;
-      trial.endingId = endId;
-      trial.endingReason = 'wrong_accusation';
+    const endingId = resolveFinale(trial, choiceId, story.ledger);
+    if (!endingId) return { ok: false, reason: 'Không thể chọn kết cục này trong tình trạng hiện tại.' };
+    const pick = choiceId;
+    if (pick === 'burn_ledger') story.ledger = 'burned';
+    recomputeKeyFlags();
+    if (pick === 'accept_wrong_verdict') {
+      Object.assign(trial, { active: false, phase: 'ended', ended: true, endingId, endingReason: 'wrong_accusation' });
       emitChanges();
-      return {
-        ok: true,
-        ended: true,
-        endingId: endId,
-        ending: getEndingPayload(endId, 'wrong_accusation'),
-        trialState: getTrialState(),
-      };
+      return { ok: true, ended: true, endingId, ending: getEndingPayload(endingId), trialState: getTrialState() };
     }
-    const pick = String(choiceId || '').trim();
-    const wantsSecret =
-      pick === 'blackmail_bargain' ||
-      pick === 'secret_bargain' ||
-      pick === 'dark_alliance' ||
-      pick === 'secret' ||
-      pick === 'ending-2-secret' ||
-      /secret|bargain|blackmail|dark/i.test(pick);
-    const endingId = wantsSecret && hasOriginalLedger ? 'ending-2-secret' : 'ending-1-true';
-
     trial.active = false;
     trial.phase = 'ended';
     trial.ended = true;
@@ -3226,9 +3326,9 @@ export function createMysteryDeductionController({
     trial.feedbackType = 'victory';
     trial.feedbackSpeaker =
       endingId === 'ending-1-true'
-        ? 'Chí Phèo xé toạc Sổ Nợ Máu ném vào chậu lửa sân dinh!'
+        ? pick === 'refuse_offer' ? 'Chí từ chối bạc của Bá Kiến.' : 'Chí Phèo xé toạc Sổ Nợ Máu ném vào chậu lửa sân dinh!'
         : 'Chí Phèo khép chặt Sổ Nợ Gốc ép Cụ Bá Kiến giao bọc bạc trắng!';
-    trial.feedbackText = MYSTERY_ENDINGS[endingId].subtitle;
+    trial.feedbackText = getEndingPayload(endingId).subtitle;
     emitChanges();
     return {
       ok: true,
@@ -3244,7 +3344,7 @@ export function createMysteryDeductionController({
       return {
         ok: false,
         reason:
-          'Cần thu giữ Cuốn Sổ Nợ Gốc dưới hũ gạo buồng Bà Ba [M13] và khóa đủ 4/4 Mắt xích trên Tường Lò Gạch mới đủ thế lực tống tiền ngược Cụ Bá Kiến!',
+          'Cụ Bá lắc đầu. “Mày lấy gì làm bằng?”',
       };
     }
     return chooseFinalePath('secret_bargain');
@@ -3268,6 +3368,7 @@ export function createMysteryDeductionController({
   }
 
   function restoreCheckpoint() {
+    if (trial.active || trial.ended) return { ok: false };
     trial = {
       active: false,
       roundIndex: 0,
@@ -3348,6 +3449,7 @@ export function createMysteryDeductionController({
     extortedNpcIds.clear();
     bribedNpcIds.clear();
     bustedNpcIds.clear();
+    refusals.clear();
     gateDrafts.clear();
     for (const s of MYSTERY_SUSPECTS) {
       suspectStamps.set(s.id, 'suspect');
@@ -3364,6 +3466,7 @@ export function createMysteryDeductionController({
     chaoHanhAvailableToday = true;
     hasEatenChaoHanh = false;
     hasBrassKey = false;
+    story = newStory();
     hasOriginalLedger = false;
     isHiddenInBanana = false;
     softFailCount = 0;
@@ -3462,6 +3565,7 @@ export function createMysteryDeductionController({
       staminaRegenMultiplier: hasEatenChaoHanh ? 1.2 : 1.0,
       staminaSpeedMultiplier: stamina < 20.0 ? 0.6 : 1.0,
       drumUnlocked: canRingDrum(),
+      story: { ...story },
       readyForFullTrial: solvedGates.size >= 4 && (!getAccusedSuspectId() || getAccusedSuspectId() === 'npc-ba-ba'),
       canSecretBargain: canTriggerSecretBargain(),
       canDeduceOnBrickWall: survival.inGoldenZone,
@@ -3486,8 +3590,10 @@ export function createMysteryDeductionController({
     cycleSuspectStamp,
     setIndictmentSlot,
     getIndictmentState,
-    presentEvidenceToNpc,
+    presentEvidenceToNpc, witnessChallenge,
     getZones: () => MYSTERY_ZONES,
+    storyState, chooseStory, storyTalk, escapeVillage, exportRun, restoreRun,
+    leaveScene() { return !story.opening && chooseStory('flee'); },
     getExperiments: () => MYSTERY_EXPERIMENT_LIST,
     getLogicGates: () => MYSTERY_LOGIC_GATES,
     getTrialRounds: () => MYSTERY_TRIAL_ROUNDS,

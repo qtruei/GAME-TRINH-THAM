@@ -1,3 +1,10 @@
+import { createFrameMeter } from './gameplay/frameMeter.js';
+import { createMobileWall } from './ui/mobileWall.js';
+import { setupMobilePlate } from './ui/mobilePlate.js';
+import { describeClue, observations, questions } from './gameplay/discovery.js';
+import { createEndingDirector } from './gameplay/endingDirector.js';
+import { createRunSave } from './gameplay/runSave.js';
+import { createStoryDialog, storyScreens } from './gameplay/storyBranchSystem.js';
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -54,6 +61,13 @@ import {
 } from './ui/forensicSketchPlates.js';
 
 async function initLangVuDai() {
+  // Canvas textures keep the first rasterized glyphs until the scene is rebuilt.
+  if (document.fonts) {
+    const sample = 'Chí sắp quá chén · Uống thêm · Ổ rơm · Vũ Đại';
+    const faces = ['500 16px "Noto Serif"', '700 22px "Noto Serif"', 'italic 16px "Noto Serif"',
+      '400 15px "Be Vietnam Pro"', '500 15px "Be Vietnam Pro"', '600 15px "Be Vietnam Pro"'];
+    await Promise.allSettled(faces.map(face => document.fonts.load(face, sample)));
+  }
   const canvas = document.getElementById('village-canvas');
   const hud = document.getElementById('hud');
   const startOverlay = document.getElementById('start-overlay');
@@ -113,15 +127,21 @@ async function initLangVuDai() {
     inspectorSpecimenImg = document.createElement('img');
     inspectorSpecimenImg.id = 'inspector-specimen-img';
     inspectorSpecimenImg.className = 'inspector-specimen-img';
-    inspectorSpecimenImg.alt = 'Tiêu bản ký họa pháp y 1938';
+    inspectorSpecimenImg.alt = 'Ký họa vật chứng';
     inspectorSpecimenCaption = document.createElement('span');
     inspectorSpecimenCaption.id = 'inspector-specimen-caption';
     inspectorSpecimenCaption.className = 'inspector-specimen-caption';
     inspectorSpecimenFrame.append(inspectorSpecimenImg, inspectorSpecimenCaption);
     const toggleZoom = (ev) => {
+      if (mobileControls.isTouchActive()) return;
       ev?.stopPropagation?.();
       const zoomed = inspectorSpecimenFrame.classList.toggle('is-zoomed');
       inspectorPanel.classList.toggle('is-specimen-zoomed', zoomed);
+      inspectorSpecimenFrame.setAttribute('aria-pressed', String(zoomed));
+      if (mobileControls.isTouchActive()) {
+        inspectorSpecimenCaption.textContent = zoomed ? 'Chạm để thu nhỏ'
+          : inspectorSpecimenFrame.classList.contains('is-washed-silk') ? 'Đã lộ tơ Hoa Hiên · Chạm để phóng to' : 'Chạm để phóng to';
+      }
     };
     inspectorSpecimenFrame.addEventListener('click', toggleZoom);
     inspectorSpecimenFrame.addEventListener('keydown', (ev) => {
@@ -298,14 +318,16 @@ async function initLangVuDai() {
       return false;
     }
     activeWhisperPriority = pri;
-    whisperHideTimerSec = 3.5;
+    whisperHideTimerSec = mobileControls.isTouchActive() && safeTone === 'danger' ? 2.2 : 3.5;
     if (npcWhisperStrip) {
       npcWhisperStrip.classList.remove('hidden');
       if (npcWhisperStrip.dataset.tone !== safeTone) {
         npcWhisperStrip.dataset.tone = safeTone;
       }
-      if (npcWhisperStrip.textContent !== text) {
-        npcWhisperStrip.textContent = text;
+      const caption = mobileControls.isTouchActive() && text.startsWith('Chó giữ cổng Dinh Bá Kiến')
+        ? 'Chó sủa · Tuần đinh đang tới' : text;
+      if (npcWhisperStrip.textContent !== caption) {
+        npcWhisperStrip.textContent = caption;
       }
       if (!npcWhisperStrip.classList.contains('is-visible')) {
         npcWhisperStrip.classList.add('is-visible');
@@ -317,6 +339,7 @@ async function initLangVuDai() {
   // Session lifecycle controller: aborts 100% of DOM/window listeners and timers when leaving/re-entering the map
   const sessionAbort = new AbortController();
   const { signal: sessionSignal } = sessionAbort;
+  const frameMeter = createFrameMeter(pillQuality, hud, sessionSignal);
   let rafId = 0;
   let pbrTimerId = 0;
   let isSessionDisposed = false;
@@ -340,7 +363,6 @@ async function initLangVuDai() {
   let openPauseOverlayImpl = null;
   let requestJumpImpl = null;
   let toggleCrouchImpl = null;
-  let throwShardImpl = null;
 
   const mobileControls = createMobileControls({
     canvas,
@@ -348,7 +370,6 @@ async function initLangVuDai() {
     onToggleCrouch: () => toggleCrouchImpl?.(),
     onJump: () => requestJumpImpl?.(),
     onToggleLantern: () => toggleLanternImpl?.(),
-    onThrowShard: () => throwShardImpl?.(),
     onOpenMap: () => {
       if (isWorldReady && toggleMapModalImpl) toggleMapModalImpl();
     },
@@ -362,6 +383,28 @@ async function initLangVuDai() {
     onToggleQuality: () => toggleQualityImpl?.(),
     onUserGesture: () => {
       audio.unlockFromGesture?.();
+    },
+  });
+
+  let mobileWall, returnToWall = false;
+  const updateMobilePlate = setupMobilePlate({
+    panel: inspectorPanel, frame: inspectorSpecimenFrame, image: inspectorSpecimenImg,
+    signal: sessionSignal,
+    openNotebook(observation) {
+      const clueId = activeInspectorClueId;
+      if (observation && activeInspectorClueId) {
+        const prior = fieldNotes.get(activeInspectorClueId) || [];
+        if (!prior.includes(observation)) {
+          fieldNotes.set(activeInspectorClueId, [...prior, observation]);
+          saveProgress();
+          audio.playPaperRustle();
+        }
+      }
+      closeInspectorPanel(false);
+      activeNotebookTab = 'evidence';
+      toggleNotebook();
+      const entry = notebookList?.querySelector(`[data-noted-clue="${CSS.escape(clueId)}"]`);
+      entry?.scrollIntoView({block:'nearest'});
     },
   });
 
@@ -895,20 +938,20 @@ async function initLangVuDai() {
 
   // 1. Load World Manifest (tries backend API first, seamlessly falls back to local static JSON /data/village-manifest.json!)
   let mvcManifest = null;
-  let initialState = { discoveredClueIds: [] };
+  let saveRecord = null;
   let savedMapLayout = null;
   let isStandaloneStaticMode = false;
 
   const [manifestRes, stateRes, layoutRes] = await Promise.all([
     fetch('/api/world/manifest').catch(() => null),
-    fetch('/api/world/investigation').catch(() => null),
+    fetch('/api/world/save', { cache: 'no-store' }).catch(() => null),
     fetch('/api/world/layout').catch(() => null),
   ]);
 
   if (manifestRes && manifestRes.ok) {
     mvcManifest = await manifestRes.json();
     if (stateRes && stateRes.ok) {
-      initialState = await stateRes.json();
+      saveRecord = await stateRes.json();
     }
     if (layoutRes && layoutRes.ok) {
       savedMapLayout = await layoutRes.json();
@@ -939,7 +982,7 @@ async function initLangVuDai() {
       btn.type = 'button';
       btn.className = 'zone-tile';
       btn.dataset.zoneId = z.id;
-      btn.innerHTML = `<div class="zone-tile-code">${z.code}</div><div class="zone-tile-title">${z.name}</div><div class="zone-tile-desc">${z.desc}</div>`;
+      btn.innerHTML = `<div class="zone-tile-code">${z.code}</div><div class="zone-tile-title">${z.name}</div>`;
       zoneGrid.appendChild(btn);
     }
   }
@@ -999,11 +1042,11 @@ async function initLangVuDai() {
     applyRenderResolution();
     if (pillQuality) {
       pillQuality.innerHTML = `Đồ họa: ${
-        highQualityPost ? 'Điện ảnh Kinh dị' : 'Nhẹ 60FPS'
+        highQualityPost ? 'Điện ảnh Kinh dị' : 'Nhẹ'
       } <kbd>G</kbd>`;
     }
   }
-  applyQualityTier(highQualityPost, false);
+  applyQualityTier(highQualityPost && !isMobileTouchGpu(), false);
   const playerPhysics = new PlayerCapsuleController(registry, audio);
 
   // PointerLock + Universal Mouse-Drag Fallback so entering NEVER fails in any browser or IDE webview!
@@ -1020,12 +1063,35 @@ async function initLangVuDai() {
     },
     { capture: true, signal: sessionSignal }
   );
+  document.addEventListener(
+    'pointerlockerror',
+    (e) => {
+      pointerLockUnavailable = true;
+      e.stopImmediatePropagation();
+    },
+    { capture: true, signal: sessionSignal }
+  );
   const controls = new PointerLockControls(camera, canvas);
-  const discoveredClues = new Set(initialState.discoveredClueIds || []);
+  const endingDirector = createEndingDirector(renderer, audio, sessionSignal, mats, () => highQualityPost);
+  const storyDialog = createStoryDialog(sessionSignal);
+  const runSave = createRunSave(saveRecord, isStandaloneStaticMode, message => {
+    const warning = document.getElementById('save-warning') || document.createElement('div');
+    warning.id = 'save-warning';
+    warning.setAttribute('role', 'alert');
+    warning.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#682719;color:white;text-align:center;padding:8px;z-index:999999';
+    warning.textContent = message;
+    document.body.append(warning);
+  });
+  const initial = runSave.initial;
+  let boardState = initial?.boardState;
+  const discoveredClues = new Set(initial?.game.discoveredClueIds || []);
+  let savingEnabled = false;
+  let resumePose = initial?.pose;
   let ecoSystem = null;
 
   let isExploringVillage = false;
   let hadPointerLock = false;
+  let pointerLockUnavailable = false;
   let isDraggingLook = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
@@ -1033,7 +1099,7 @@ async function initLangVuDai() {
   let pendingDragDY = 0;
   const dragEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
-  let hasPlayedStoryPrologue = false;
+  let hasPlayedStoryPrologue = Boolean(initial);
   let hasTriggeredKilnMoAlarm = false;
   let isInCutsceneCameraControl = false;
   let suppressAwakenTeleport = false;
@@ -1075,7 +1141,7 @@ async function initLangVuDai() {
   }
 
   function safeRequestPointerLock() {
-    if (isMobileTouchGpu()) return;
+    if (isMobileTouchGpu() || pointerLockUnavailable) return;
     try {
       if (document.pointerLockElement === canvas) return;
       let lockPromise;
@@ -1181,7 +1247,7 @@ async function initLangVuDai() {
   }
 
   function isTrialOpen() {
-    return Boolean(trialModal && !trialModal.classList.contains('hidden'));
+    return storyDialog.open || Boolean(trialModal && !trialModal.classList.contains('hidden'));
   }
 
   function isBrickWallOpen() {
@@ -1514,14 +1580,11 @@ async function initLangVuDai() {
         })
       : null;
 
-  if (mysteryCtrl && discoveredClues.size > 0) {
-    for (const cid of discoveredClues) {
-      mysteryCtrl.discoverClue?.(cid);
-    }
-  }
-
-  const witnessNotesMap = new Map();
-  const gateDraftSelections = new Map();
+  if (initial) mysteryCtrl.restoreRun(initial.game);
+  const witnessNotesMap = new Map(initial?.notes);
+  const fieldNotes = new Map(initial?.fieldNotes);
+  const talkTurns = new Map(initial?.talks);
+  const gateDraftSelections = new Map(initial?.drafts);
   const gateFeedbackMap = new Map();
   let activeNotebookTab = 'evidence';
   let activeInspectorClueId = null;
@@ -1561,7 +1624,7 @@ async function initLangVuDai() {
     const v = Number(sob) || 0;
     if (v < 26) return 'withdrawal';
     if (v <= 65) return 'golden';
-    if (v <= 85) return 'drunk';
+    if (v < 86) return 'drunk';
     return 'blackout';
   }
 
@@ -1570,7 +1633,7 @@ async function initLangVuDai() {
       case 'withdrawal':
         return 'Vật rượu';
       case 'golden':
-        return 'Vùng Vàng';
+        return 'Tỉnh táo';
       case 'drunk':
         return 'Say';
       default:
@@ -1595,22 +1658,32 @@ async function initLangVuDai() {
     return x >= -56.6 && x <= -24.2 && z >= -38.8 && z <= -10.2;
   }
 
+  function isPlayerInsideNhaNgang(x = camera.position.x, z = camera.position.z) {
+    return x >= -56.0 && x <= -48.8 && z >= -16.8 && z <= -10.4;
+  }
+
   function isPlayerInBananaBushZone(x = camera.position.x, z = camera.position.z) {
-    const ui = stealthSystem?.getUiState?.();
-    if (typeof ui?.inBananaCover === 'boolean') return ui.inBananaCover;
-    if (typeof ui?.isHiddenInBanana === 'boolean') return ui.isHiddenInBanana;
+    if (isPlayerInsideKilnSafeHouse(x, z) || isPlayerInsideNhaNgang(x, z)) return false;
     return (
       Boolean(playerPhysics.isCrouched) &&
       currentLanternMode <= 1 &&
       x >= -58.8 &&
       x <= -41.5 &&
       z >= -23.5 &&
-      z <= -8.0 &&
-      !isPlayerInsideKilnSafeHouse(x, z)
+      z <= -8.0
     );
   }
 
+  function resetWitnessPanel() {
+    if (!inspectorPanel) return;
+    inspectorPanel.classList.remove('is-npc-dialogue', 'is-questioning');
+    delete inspectorPanel.dataset.npcId;
+    delete inspectorPanel.dataset.reaction;
+    inspectorPanel.scrollTop = 0;
+  }
+
   function fireMoAlarmWithUiGuard() {
+    resetWitnessPanel();
     pendingMoAlarmOnInspectorClose = false;
     inspectorPanel?.classList.add('hidden');
     activeInspectorClueId = null;
@@ -1620,6 +1693,9 @@ async function initLangVuDai() {
 
   function closeInspectorPanel(flushPendingAlarm = true, relockFromUserGesture = false) {
     const wasOpen = isInspectorOpen();
+    const reopenWall = wasOpen && returnToWall && flushPendingAlarm && !pendingMoAlarmOnInspectorClose;
+    returnToWall = false;
+    resetWitnessPanel();
     inspectorPanel?.classList.add('hidden');
     inspectorPanel?.classList.remove('has-specimen', 'is-specimen-zoomed');
     inspectorSpecimenFrame?.classList.remove('is-zoomed');
@@ -1628,6 +1704,10 @@ async function initLangVuDai() {
     activeInspectorClueRef = null;
     activeInspectorTabCount = 0;
     suppressUnlockPauseForInspector = false;
+    if (reopenWall) {
+      openBrickWallModal(false);
+      return;
+    }
     if (flushPendingAlarm && pendingMoAlarmOnInspectorClose) {
       pendingMoAlarmOnInspectorClose = false;
       fireMoAlarmWithUiGuard();
@@ -1847,6 +1927,8 @@ async function initLangVuDai() {
       meta?.zoneCode,
       meta?.zoneName || canon?.zone || ''
     );
+    const observation = describeClue(clueId, clueId === 'clue-chi-to-hoa-hien' && mysteryCtrl?.getState?.().completedExperiments.includes('wash_silk_thread'),
+      mysteryCtrl?.storyState().ledger === 'surrendered');
     const fallbackZone = normalizeClueZoneLabel(
       canon?.zone || manClue?.zone || regClue?.zone || '',
       '',
@@ -1854,10 +1936,10 @@ async function initLangVuDai() {
     );
     return {
       id: clueId,
-      title: meta?.title || canon?.title || regClue?.title || manClue?.title || clueId,
+      title: observation?.[0] || meta?.title || canon?.title || regClue?.title || manClue?.title || clueId,
       zone: metaZone || fallbackZone || 'Hồ sơ hiện trường Làng Vũ Đại',
       body:
-        meta?.summary ||
+        observation?.[1] || meta?.summary ||
         canon?.summary ||
         regClue?.body ||
         manClue?.summary ||
@@ -1876,64 +1958,17 @@ async function initLangVuDai() {
   }
 
   function getClueForensicTabs(clueId, fallbackBody = '') {
-    const rec = lookupClueRecord(clueId);
-    const meta = rec.meta;
     const st = getMysteryStateSnapshot();
-    const rawTabs =
-      (typeof mysteryCtrl?.getClueTabs === 'function' && mysteryCtrl.getClueTabs(clueId)) ||
-      meta?.tabs ||
-      meta?.forensicTabs ||
-      null;
-
-    if (Array.isArray(rawTabs) && rawTabs.length > 0) {
-      return rawTabs.map((t, idx) => ({
-        label: t.label || t.title || (idx === 0 ? 'Quan sát' : idx === 1 ? 'Pháp y' : 'Suy đoán'),
-        body:
-          typeof t.getDynamicText === 'function'
-            ? t.getDynamicText(st)
-            : t.afterExperimentText &&
-                t.experimentId &&
-                st.completedExperimentsSet.has(t.experimentId)
-              ? t.afterExperimentText
-              : t.text || t.body || t.content || fallbackBody || rec.body,
-      }));
-    }
-
-    const baseText = fallbackBody || rec.body || 'Vật chứng thu thập tại hiện trường đêm Canh Tư.';
-    const expResultText = [];
-    if (clueId === 'clue-chi-to-hoa-hien' && st.completedExperimentsSet.has('wash_silk_thread')) {
-      expResultText.push(
-        'Sau khi nhỏ rượu trắng gột lớp máu đen đông đặc, sợi chỉ lộ rõ ánh tơ tằm Hà Đông nhuộm màu hoa hiên đỏ cam — trùng khớp tấm áo lụa rách gấu giấu dưới rương buồng Bà Ba!'
-      );
-    }
-
-    return [
-      { label: 'Quan sát', body: baseText },
-      {
-        label: 'Pháp y',
-        body:
-          expResultText.length > 0
-            ? expResultText.join(' ')
-            : meta?.forensicNote ||
-              meta?.forensic ||
-              `Đối chiếu dấu vết vật lý tại ${rec.zone}: chú ý thời điểm mưa Canh Ba – Canh Tư, vết hoen tử thi ở lưng và độc tính lá ngón.`,
-      },
-      {
-        label: 'Tường Lò Gạch',
-        body:
-          meta?.deductionNote ||
-          meta?.deduction ||
-          (rec.isStolenTangible
-            ? '⚠️ Đây là TANG VẬT CẦM TAY giấu trong vạt áo! Phải mang ngay về căn cứ Lò Gạch Cũ ghim lên Bức Tường Gạch để không bị Tuần Đinh tịch thu.'
-            : 'Ký ức hiện trường đã khắc vào đầu Chí Phèo — hãy về Lò Gạch Cũ phác than củi lên Bức Tường Gạch khi Độ Rượu ở Vùng Vàng (26–65).'),
-      },
-    ];
+    const note = describeClue(clueId, st.completedExperimentsSet.has('wash_silk_thread'),
+      st.raw.story?.ledger === 'surrendered');
+    if (!note) return [{ label: 'Quan sát', body: fallbackBody }];
+    return [{label: 'Quan sát', body: note[1]}, {label: 'Xem kỹ', body: note[2]}];
   }
 
   function syncDeductionDrumUnlock() {
     const st = getMysteryStateSnapshot();
     stealthSystem?.setDrumUnlockedByDeduction?.(
-      st.solvedGates.length >= 4,
+      st.drumUnlocked,
       st.solvedGates.length
     );
     sync3dKilnCrimeWall();
@@ -1950,20 +1985,43 @@ async function initLangVuDai() {
     };
   }
 
-  async function syncCluesToBackend(clueIds, resetFirst = false) {
-    if (isStandaloneStaticMode) return;
-    try {
-      if (resetFirst) {
-        await fetch('/api/world/investigation/reset', { method: 'POST' }).catch(() => null);
+  function saveProgress() {
+    if (!savingEnabled || isInCutsceneCameraControl || !mysteryCtrl) return;
+    const game = mysteryCtrl.exportRun();
+    return runSave.save({
+      version: 1, game, boardState: boardState && structuredClone(boardState), pose: pendingCheckpointWakePose || getCurrentPlayerWakePose(),
+      notes: [...witnessNotesMap], fieldNotes: [...fieldNotes], talks: [...talkTurns], alarm: hasTriggeredKilnMoAlarm,
+      drafts: [...gateDraftSelections].map(([id, ids]) => [id, [...ids]])
+    });
+  }
+
+  function presentStory(screen, accept) {
+    if (storyDialog.open) return;
+    isExploringVillage = false;
+    isDraggingLook = hadPointerLock = false;
+    mobileControls?.setVisible?.(false);
+    keys.forward = keys.backward = keys.left = keys.right = keys.sprint = keys.crouch = false;
+    storyDialog.show(screen, accept);
+    if (controls.isLocked) controls.unlock();
+  }
+
+  function resolveLedgerChoice(done = enterFirstPerson) {
+    if (mysteryCtrl.storyState().step !== 'priority') return done();
+    presentStory(storyScreens.priority, action => {
+      if (mysteryCtrl.chooseStory(action)) {
+        syncStealthHudDirty();
+        saveProgress();
       }
-      for (const cid of clueIds) {
-        await fetch('/api/world/clues/discover', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clueId: cid }),
-        }).catch(() => null);
-      }
-    } catch {}
+      done();
+    });
+  }
+
+  function resumeRun() {
+    savingEnabled = true;
+    const trial = mysteryCtrl.getTrialState();
+    if (trial.ended) return openEndingVictoryModal(trial.endingId, trial.ending, true);
+    if (trial.active) return openTrialModal();
+    enterFirstPerson();
   }
 
   function checkCanInspectClue(clueId) {
@@ -1976,11 +2034,13 @@ async function initLangVuDai() {
         const allowed = Boolean(res.allowed ?? res.ok ?? res.canInspect ?? true);
         return {
           allowed,
-          reason:
-            res.reason ||
-            res.message ||
-            res.monologue ||
-            (allowed ? '' : 'Chưa đủ điều kiện khám xét vật chứng này.'),
+          reason: ({
+            high_suspicion: 'Thầy lang né mặt, kéo then cửa lại.',
+            dark_lamp: 'Tối quá, không nhìn rõ.',
+            withdrawal_tremor: 'Tay run, Chí không giữ nổi ngọn đèn.',
+            blackout_drunk: 'Mắt Chí hoa lên.',
+            brass_key: 'Ổ khóa bằng đồng. Tay Chí lúc này không đủ vững để cạy.'
+          })[res.blockerType] || (allowed ? '' : 'Chưa thể xem kỹ lúc này.'),
         };
       }
     }
@@ -2002,11 +2062,11 @@ async function initLangVuDai() {
             'Tay Chí Phèo run bần bật vì vã rượu (Độ Rượu < 26) — nhấn [1] nhấp một ngụm rượu cho đầm tay vào Vùng Vàng (26–65)!',
         };
       }
-      if (sob > 85) {
+      if (sob >= 86) {
         return {
           allowed: false,
           reason:
-            'Mắt hoa quay cuồng vì quá chén — hãy lết về Lò Gạch Cũ húp Bát Cháo Hành để hạ cơn say!',
+            'Mắt Chí hoa lên, cảnh vật cứ chao đảo.',
         };
       }
     }
@@ -2014,7 +2074,7 @@ async function initLangVuDai() {
       return {
         allowed: false,
         reason:
-          'Rương gỗ lim buồng Bà Ba khóa chặt bằng ổ khóa đồng! Hãy bới đống tro bếp sau Dinh Bá Kiến tìm Chìa Khóa Đồng (hoặc giữ Độ Rượu đúng Vùng Vàng 26–65 để đầm tay cạy khóa tốn 0.5h).',
+          'Ổ khóa đồng không nhúc nhích.',
       };
     }
     return { allowed: true, reason: '' };
@@ -2028,17 +2088,12 @@ async function initLangVuDai() {
     audio.playPaperRustle();
     syncDeductionDrumUnlock();
     updateCompassAndRadar();
-    const msg =
-      res?.message ||
-      res?.summary ||
-      res?.resultText ||
-      EXPERIMENT_UI_CATALOG[experimentId]?.doneLabel ||
-      'Đã hoàn tất thí nghiệm pháp y dân gian!';
+    const msg = res?.ok === false ? 'Chưa thực hiện được.' : 'Lớp máu tan dần. Sợi tơ ánh lên màu đỏ cam.';
     if (activeInspectorClueId) {
       const rec = lookupClueRecord(activeInspectorClueId);
       openForensicClueInspector(rec, true, '');
       if (inspectorCheckpointToast) {
-        inspectorCheckpointToast.textContent = `🔬 ${msg}`;
+        inspectorCheckpointToast.textContent = `${msg}`;
         inspectorCheckpointToast.classList.remove('hidden');
       }
     }
@@ -2136,9 +2191,9 @@ async function initLangVuDai() {
   let prevBaitCount = -1;
   let prevCoinCount = -1;
 
-  function syncStealthHudDirty(uiState) {
+  function syncStealthHudDirty(uiState, snapshot) {
     const ui = uiState || stealthSystem?.getUiState?.() || {};
-    const st = getMysteryStateSnapshot();
+    const st = snapshot || getMysteryStateSnapshot();
     const surv = st.survival;
     const alertLevel = ui.alertLevel || 'calm';
     chaseAlertDread =
@@ -2150,7 +2205,7 @@ async function initLangVuDai() {
 
     // 1. 72-Hour Countdown & Night Watch Pill
     const hrsStr = surv.hoursRemaining.toFixed(1);
-    const watchTxt = `⏳ Còn ${hrsStr}h · Đêm ${surv.dayNumber} · ${surv.watchName}`;
+    const watchTxt = `Còn ${hrsStr.replace('.', ',')} giờ · Đêm ${surv.dayNumber} · ${surv.watchName}`;
     const isUrgent = surv.hoursRemaining <= 16 || surv.suspicion >= 75;
     if (survivalWatchPill) {
       if (watchTxt !== prevWatchText) {
@@ -2193,6 +2248,14 @@ async function initLangVuDai() {
       alertText = 'Tuần đinh nghi ngờ — Cúi [C] hoặc Giả say [X]!';
     }
 
+    if (mobileControls?.isTouchActive?.()) {
+      if (alertLevel === 'chase') alertText = 'Bị truy đuổi';
+      else if (alertLevel === 'suspicious') alertText = 'Bị để ý';
+      else if (inBanana) alertText = 'Đang ẩn nấp';
+      else if (dogBaitCalmRemainSec > 0) alertText = 'Chó ăn · ' + Math.ceil(dogBaitCalmRemainSec) + 's';
+      else alertText = ['Đèn tắt', 'Đèn che', 'Đèn sáng'][currentLanternMode];
+    }
+
     if (stealthAlertPill) {
       if (alertLevel !== prevStealthAlert) {
         prevStealthAlert = alertLevel;
@@ -2212,7 +2275,10 @@ async function initLangVuDai() {
       prevSobrietyZone = sobZone;
       if (meterSobrietyEl) meterSobrietyEl.dataset.zone = sobZone;
       if (sobrietyLabelEl) {
-        sobrietyLabelEl.textContent = `${sobInt} · ${getSobrietyZoneShortLabel(sobZone)}`;
+        const label = document.createElement('span');
+        label.className = 'sobriety-description';
+        label.textContent = ` · ${getSobrietyZoneShortLabel(sobZone)}`;
+        sobrietyLabelEl.replaceChildren(String(sobInt), label);
       }
       if (sobrietyFillEl) {
         sobrietyFillEl.style.width = `${sobInt}%`;
@@ -2270,7 +2336,6 @@ async function initLangVuDai() {
         shardHintPill.classList.toggle('is-cooldown', cdTenths > 0);
         shardHintPill.classList.toggle('is-empty', bCount <= 0 && cdTenths > 0);
       }
-      mobileControls?.setShardCooldown?.(cdRatio);
     }
     if (cCount !== prevCoinCount) {
       prevCoinCount = cCount;
@@ -2281,12 +2346,33 @@ async function initLangVuDai() {
   function syncClueProgressUi(overrideCount = null, overrideTotal = null) {
     const total = overrideTotal ?? getTotalStoryClues();
     const found = overrideCount ?? getFoundStoryClueCount();
-    if (clueCounterEl) clueCounterEl.textContent = `${found} / ${total}`;
+    if (clueCounterEl) clueCounterEl.textContent = String(found);
     stealthSystem?.setClueProgress?.(found, total);
     syncDeductionDrumUnlock();
   }
 
-  function openEndingVictoryModal(endingId = 'ending-1-true', customPayload = null) {
+  function openEndingVictoryModal(endingId, customPayload = null, replay = false) {
+    if (endingDirector.active || !endingId) return;
+    if (!replay) saveProgress();
+    savingEnabled = false;
+    isInCutsceneCameraControl = true;
+    isExploringVillage = isDraggingLook = hadPointerLock = false;
+    keys.forward = keys.backward = keys.left = keys.right = keys.sprint = keys.crouch = false;
+    if (controls.isLocked) controls.unlock();
+    closeInspectorPanel(false);
+    hideNpcWhisperImmediate();
+    hideInteractPromptImmediate();
+    dismissMoAlarmBannerImmediate();
+    mobileControls?.setVisible?.(false);
+    for (const el of [victoryModal,trialModal,brickWallModal,notebookModal,startOverlay,mapModal,hud,reticleEl])
+      el?.classList.add('hidden');
+    endingDirector.play(endingId, mysteryCtrl.exportRun(), ecoSystem?.npcSystem, () => {
+      isInCutsceneCameraControl = false;
+      showVerdict(endingId, customPayload);
+    });
+  }
+
+  function showVerdict(endingId, customPayload) {
     const ctrlPayload =
       customPayload ||
       (typeof mysteryCtrl?.getEndingPayload === 'function'
@@ -2336,10 +2422,10 @@ async function initLangVuDai() {
                 ? 0
                 : 3;
       const stats = [
-        { label: 'Mắt Xích Tường Gạch', val: `${st.solvedGates.length} / 4 Mắt xích` },
-        { label: 'Giấy Than Đã Ghim', val: `${st.pinnedClueIds.length} / ${totalStory}` },
-        { label: 'Thời Gian Còn Lại', val: `${st.survival.hoursRemaining.toFixed(1)}h / 72h` },
-        { label: 'Độ Nghi Ngờ Cuối', val: `${Math.round(st.survival.suspicion)}% · ${cred}/3 Uy Tín` },
+        { label: 'Mắt xích', val: `${st.solvedGates.length} / 4` },
+        { label: 'Ký họa đã ghim', val: `${st.pinnedClueIds.length} / ${totalStory}` },
+        { label: 'Thời gian còn lại', val: `${st.survival.hoursRemaining.toFixed(1)}h / 72h` },
+        { label: 'Nghi ngờ · Uy tín', val: `${Math.round(st.survival.suspicion)}% · ${cred}/3` },
       ];
       victoryStatsGridEl.innerHTML = '';
       for (const s of stats) {
@@ -2454,6 +2540,7 @@ async function initLangVuDai() {
   }
 
   function renderTrialModal() {
+    saveProgress();
     if (!trialModal) return;
     const st = getMysteryStateSnapshot();
     const t = st.trial || {};
@@ -2477,8 +2564,8 @@ async function initLangVuDai() {
     if (trialHeadingEl) {
       const awaitingChoice = Boolean(t.awaitingFinaleChoice || t.phase === 'finale_choice');
       trialHeadingEl.textContent = awaitingChoice
-        ? 'Định Đoạt Cuốn Sổ Nợ Gốc Giữa Sân Dinh Cơ Bá Kiến'
-        : activeRound?.title ||
+        ? st.hasOriginalLedger ? 'Định đoạt Sổ Nợ Gốc' : 'Lời đề nghị của Bá Kiến'
+        :
           `Hiệp ${roundIdx + 1} / ${totalRounds} — Đối Chất Dưới Ánh Đuốc Sân Bá Kiến`;
     }
     if (trialCredibilityEl) {
@@ -2532,7 +2619,7 @@ async function initLangVuDai() {
       const quoteTxt = isWrongAccusationRebuttal
         ? t.testimony || 'Cáo trạng của mày đầy mâu thuẫn trước mặt cả hội đồng kỳ mục!'
         : awaitingFinale
-          ? 'Cụ Bá Kiến tái xám mặt nhìn Bà Ba gục khóc bên đôi guốc mộc dính lá chuối ướt, rồi hạ giọng khàn đặc chìa tay về phía cuốn Sổ Nợ Gốc trong tay Chí Phèo: "Anh Chí... Đưa cuốn sổ ấy lại cho ông, năm mẫu ruộng bãi bồi cùng bạc trắng ông giao cả cho mày!"'
+          ? !st.hasOriginalLedger ? 'Bá Kiến khép tay Chí quanh túi bạc. “Cầm đi. Chuyện hôm nay, mày đừng kể cho ai.”' : 'Cụ Bá Kiến tái xám mặt nhìn Bà Ba gục khóc bên đôi guốc mộc dính lá chuối ướt, rồi hạ giọng khàn đặc chìa tay về phía cuốn Sổ Nợ Gốc trong tay Chí Phèo: "Anh Chí... Đưa cuốn sổ ấy lại cho ông, năm mẫu ruộng bãi bồi cùng bạc trắng ông giao cả cho mày!"'
           : t.testimony ||
             (!needProvoke &&
             (activeRound?.slippedTestimony || activeRound?.provokedQuote) &&
@@ -2543,13 +2630,8 @@ async function initLangVuDai() {
       trialTestimonyQuoteEl.textContent = `“${cleanQuote}”`;
     }
     if (trialPromptHintEl) {
-      trialPromptHintEl.textContent = isWrongAccusationRebuttal
-        ? t.feedbackText || t.hint || ''
-        : awaitingFinale
-          ? 'Trọn vẹn 4 Mắt xích pháp y đã lật tẩy chân tướng đêm Canh Tư. Bạn sẽ đốt Sổ Nợ Máu giữ lấy lương thiện, hay dùng Sổ Nợ Gốc tống tiền ngược đưa Thị Nở trốn khỏi Vũ Đại?'
-          : !needProvoke && activeRound?.provokedHint && (t.provocationSolved || t.slipRevealed)
-            ? activeRound.provokedHint
-            : t.hint || t.prompt || activeRound?.prompt || activeRound?.hint || '';
+      trialPromptHintEl.textContent = isWrongAccusationRebuttal ? t.feedbackText || '' : '';
+      trialPromptHintEl.classList.toggle('hidden', !trialPromptHintEl.textContent);
     }
 
     if (trialFeedbackBannerEl) {
@@ -2609,8 +2691,10 @@ async function initLangVuDai() {
             card.type = 'button';
             card.className = `trial-clue-option ${selectedTrialEvidenceId === cid ? 'is-selected' : ''}`;
             card.dataset.trialClueId = cid;
+            const title = cid === 'clue-ao-lua-so-no-buong' && !st.hasOriginalLedger
+              ? 'Áo lụa và bản chép' : rec.title;
             card.innerHTML = `
-              <div class="trial-clue-option-title">${rec.title}</div>
+              <div class="trial-clue-option-title">${title}</div>
               <div class="trial-clue-option-zone">${rec.zone}</div>
             `;
             card.addEventListener('click', () => {
@@ -2647,25 +2731,21 @@ async function initLangVuDai() {
           ?.addEventListener('click', () => handleTrialFinaleChoice('accept_wrong_verdict'));
         trialFinaleBoxEl.classList.remove('hidden');
       } else if (awaitingFinale) {
-        trialFinaleBoxEl.innerHTML = `
-          <div class="trial-section-label">Chọn định mệnh cuối cùng của Chí Phèo trước chậu lửa Sân Đại Đình:</div>
-          <div class="trial-finale-choices">
-            <button id="btn-finale-burn-ledger" type="button" class="trial-finale-choice-btn">
-              <div class="trial-finale-choice-title">🔥 Đốt Cuốn Sổ Nợ Máu Giữa Sân Đình</div>
-              <div class="trial-finale-choice-desc">Từ chối làm tay sai mới cho Bá Kiến, ném thẳng cuốn sổ nợ máu vào chậu lửa giải thoát nửa làng nghèo rồi trở về bên ngọn đèn Thị Nở.</div>
-            </button>
-            <button id="btn-finale-shadow-pact" type="button" class="trial-finale-choice-btn is-shadow-pact">
-              <div class="trial-finale-choice-title">🛶 Giữ Sổ Nợ Ép Bá Kiến Giao Kèo Ngầm</div>
-              <div class="trial-finale-choice-desc">Dùng cuốn Sổ Nợ Gốc khóa miệng họ Bá, ép xóa sạch văn tự vườn Lão Hạc &amp; Ông Giáo rồi cùng Thị Nở chèo thuyền rời Vũ Đại trong sương.</div>
-            </button>
-          </div>
-        `;
-        trialFinaleBoxEl
-          .querySelector('#btn-finale-burn-ledger')
-          ?.addEventListener('click', () => handleTrialFinaleChoice('burn_ledger'));
-        trialFinaleBoxEl
-          .querySelector('#btn-finale-shadow-pact')
-          ?.addEventListener('click', () => handleTrialFinaleChoice('blackmail_bargain'));
+        trialFinaleBoxEl.replaceChildren();
+        for (const option of t.finaleChoices) {
+          const button = document.createElement('button');
+          button.className = 'trial-finale-choice-btn';
+          button.type = 'button';
+          const title = document.createElement('div');
+          title.className = 'trial-finale-choice-title';
+          title.textContent = option.label;
+          const detail = document.createElement('div');
+          detail.className = 'trial-finale-choice-desc';
+          detail.textContent = option.description;
+          button.append(title, detail);
+          button.onclick = () => handleTrialFinaleChoice(option.id);
+          trialFinaleBoxEl.append(button);
+        }
         trialFinaleBoxEl.classList.remove('hidden');
       } else {
         trialFinaleBoxEl.classList.add('hidden');
@@ -2698,12 +2778,7 @@ async function initLangVuDai() {
           : 'Cụ Bá Kiến nhếch mép khinh khỉnh gạt phắt đi — Uy tín trước sân đình bị sứt mẻ!'),
     };
     const endingId = res?.endingId || res?.ending?.id || ts?.endingId || null;
-    if (
-      endingId ||
-      res?.ended ||
-      res?.trialFailed ||
-      (Number.isFinite(ts?.credibility) && ts.credibility <= 0)
-    ) {
+    if (endingId) {
       openEndingVictoryModal(endingId || 'ending-3-bad', res?.ending || ts?.ending || null);
       return res;
     }
@@ -2742,31 +2817,15 @@ async function initLangVuDai() {
       openEndingVictoryModal(endingId, res?.ending || ts?.ending || null);
       return res;
     }
-    if (res?.ended || res?.trialFailed || (Number.isFinite(ts?.credibility) && ts.credibility <= 0)) {
-      openEndingVictoryModal('ending-3-bad', res?.ending || ts?.ending || null);
-      return res;
-    }
     renderTrialModal();
     return res;
   }
 
   function handleTrialFinaleChoice(choiceKey) {
-    const normalizedChoice = /secret|shadow|bargain|pact|2/i.test(String(choiceKey || ''))
-      ? 'blackmail_bargain'
-      : choiceKey;
-    let res = null;
-    if (mysteryCtrl && typeof mysteryCtrl.chooseFinalePath === 'function') {
-      res = mysteryCtrl.chooseFinalePath(normalizedChoice);
-    }
-    const fallbackEnding =
-      normalizedChoice === 'blackmail_bargain' ||
-      normalizedChoice === 'secret' ||
-      normalizedChoice === 'ending-2-secret'
-        ? 'ending-2-secret'
-        : 'ending-1-true';
-    const endingId = res?.endingId || res?.ending?.id || res?.id || fallbackEnding;
-    openEndingVictoryModal(endingId, res?.ending || res || null);
-    return res || { ok: true, endingId };
+    const res = mysteryCtrl.chooseFinalePath(choiceKey);
+    if (res.ok && res.endingId) openEndingVictoryModal(res.endingId, res.ending);
+    else renderTrialModal();
+    return res;
   }
 
   btnTrialPresent?.addEventListener(
@@ -2798,13 +2857,31 @@ async function initLangVuDai() {
     trialModal?.classList.remove('hidden');
   }
 
-  function launchCourtroomOrEarlyEnding() {
+  function launchCourtroomOrEarlyEnding(confirmed = false) {
+    if (!confirmed) {
+      const state = getMysteryStateSnapshot();
+      const ind = mysteryCtrl.getIndictmentState();
+      const name = [ind.culpritLabel || 'Theo chứng cứ trên tường', ind.weaponLabel, ind.todLabel, ind.motiveLabel]
+        .filter(Boolean).join(' · ');
+      const summary = name + ' · ' + state.solvedGates.length + '/4 mắt xích. Sau khi đánh trống, Chí không thể quay lại điều tra. Cáo trạng sai hoặc thiếu chứng cứ có thể khiến Chí chịu án.';
+      const confirm = () => presentStory(['Đánh trống đối chất?', summary,
+        [['cancel', 'Tiếp tục điều tra'], ['confirm', 'Công khai chứng cứ']]], action => {
+        if (action !== 'confirm') return enterFirstPerson();
+        const result = launchCourtroomOrEarlyEnding(true);
+        if (!result.ok && !result.endingId) presentStory(['Chưa thể đối chất', result.reason,
+          [['back', 'Quay lại điều tra']]], enterFirstPerson);
+      });
+      const step = mysteryCtrl.storyState().step;
+      if (step === 'priority') resolveLedgerChoice(confirm);
+      else confirm();
+      return { ok: true, pendingConfirmation: true };
+    }
     lastTrialFeedback = null;
     let startRes = null;
     if (mysteryCtrl && typeof mysteryCtrl.startTrial === 'function') {
       startRes = mysteryCtrl.startTrial();
     }
-    if (startRes && startRes.ok === false && startRes.reason) {
+    if (startRes && startRes.ok === false && startRes.reason && !startRes.endingId) {
       return startRes;
     }
     if (startRes?.isWrongAccusation) {
@@ -2935,9 +3012,18 @@ async function initLangVuDai() {
       isInCutsceneCameraControl = false;
       cutsceneDread = 0;
       if (!suppressAwakenTeleport && isExploringVillage) {
+        queueMicrotask(() => { if (isExploringVillage && !isSessionDisposed) resumeRun(); });
         camera.rotation.order = 'YXZ';
         if (Math.abs(camera.rotation.z) > 1e-4) {
           camera.rotation.z = 0;
+        }
+        if (!getMysteryStateSnapshot()?.story?.opening) {
+          showNpcWhisper(
+            'Nhà Ngang: Quan sát thi thể [E] tìm manh mối, hoặc lẩn ra vườn chuối.',
+            'neutral',
+            'wake-opening-hint',
+            12
+          );
         }
       }
     },
@@ -2963,12 +3049,7 @@ async function initLangVuDai() {
             e.stopPropagation();
             audio.unlockFromGesture?.();
             audio.ensureStarted();
-            mysteryCtrl?.resetAll?.();
-            mysteryCtrl?.reset?.(true);
-            discoveredClues.clear();
-            witnessNotesMap.clear();
-            gateDraftSelections.clear();
-            gateFeedbackMap.clear();
+            activeCaptureIsSoftFail = false;
             pendingCheckpointWakePose = null;
             captureFullResetBtnEl?.classList.add('hidden');
             introDirector?.confirmCaptureRestart?.();
@@ -2980,7 +3061,7 @@ async function initLangVuDai() {
     if (primaryBtn) {
       const label = hasCheckpoint
         ? `Tỉnh Lại Tại Mốc Lưu (${cpLabel || 'Mốc Hồi Tỉnh'})`
-        : 'Chơi Lại Đêm Định Mệnh Từ Đầu';
+        : 'Xem kết cục · Oan hồn Lò Gạch';
       primaryBtn.textContent = label;
       primaryBtn.setAttribute('aria-label', label);
     }
@@ -2990,7 +3071,7 @@ async function initLangVuDai() {
   }
 
   function fallbackApplySoftFail(reason = 'captured') {
-    const nextSusp = Math.min(100, localSurvivalFallback.suspicion + 25);
+    const nextSusp = Math.min(100, localSurvivalFallback.suspicion + MysteryModule.CAPTURE_SUSPICION);
     const nextHours = Math.max(0, +(localSurvivalFallback.hoursRemaining - 6).toFixed(2));
     if (nextSusp >= 100 || nextHours <= 0) {
       localSurvivalFallback.suspicion = nextSusp;
@@ -3040,6 +3121,7 @@ async function initLangVuDai() {
 
     const isTrueOver = Boolean(failRes?.trueGameOver);
     activeCaptureIsSoftFail = !isTrueOver;
+    if (isTrueOver) saveProgress();
 
     if (!isTrueOver) {
       const confiscated = toIdArray(failRes?.confiscatedIds);
@@ -3054,7 +3136,7 @@ async function initLangVuDai() {
       pendingCheckpointWakePose = failRes?.spawnPose || KILN_SAFEHOUSE_POSE;
       sync3dKilnCrimeWall();
       syncClueProgressUi();
-      syncCluesToBackend([...discoveredClues], true);
+      saveProgress();
     } else {
       pendingCheckpointWakePose = null;
     }
@@ -3097,7 +3179,7 @@ async function initLangVuDai() {
       audio.ensureStarted();
       captureFullResetBtnEl?.classList.add('hidden');
       resetAllDoorsToClosed();
-      if (!isTrueOver) {
+      if (!isTrueOver && activeCaptureIsSoftFail) {
         pendingCheckpointWakePose = failRes?.spawnPose || KILN_SAFEHOUSE_POSE;
         playerPhysics.stamina = 0.5;
         playerPhysics.isExhausted = false;
@@ -3106,27 +3188,15 @@ async function initLangVuDai() {
         syncStealthHudDirty();
       } else {
         pendingCheckpointWakePose = null;
-        if (!isStandaloneStaticMode) {
-          fetch('/api/world/investigation/reset', { method: 'POST' }).catch(() => null);
-        }
-        mysteryCtrl?.resetAll?.();
-        mysteryCtrl?.reset?.(true);
-        localSurvivalFallback.hoursRemaining = 72.0;
-        localSurvivalFallback.sobriety = 74;
-        localSurvivalFallback.suspicion = 18;
-        localSurvivalFallback.wineSips = 2;
-        localSurvivalFallback.dogBaits = 2;
-        localSurvivalFallback.silverCoins = 0;
-        localSurvivalFallback.carriedTangibles.clear();
-        localSurvivalFallback.pinnedClueIds.clear();
-        discoveredClues.clear();
-        witnessNotesMap.clear();
-        gateDraftSelections.clear();
-        gateFeedbackMap.clear();
-        sync3dKilnCrimeWall();
-        syncClueProgressUi(0, getTotalStoryClues());
-        stealthSystem?.resetAll?.(true);
-        updateCompassAndRadar();
+        if (isTrueOver) {
+          // The director begins awakening immediately after this callback.
+          queueMicrotask(() => {
+            if (isSessionDisposed) return;
+            abortPrologueForExternalMode();
+            openEndingVictoryModal('ending-3-bad', failRes.ending);
+          });
+        } else void restartHardcoreFromBeginning(false);
+        return;
       }
       safeRequestPointerLock();
     };
@@ -3183,28 +3253,16 @@ async function initLangVuDai() {
     onCaptured: (captureEvent) => {
       handleWatchmanCaptured(captureEvent);
     },
-    onVictoryReady: () => {
-      updateCompassAndRadar();
-      const st = getMysteryStateSnapshot();
-      const readyForShowdown = st.solvedGates.length >= 4;
-      showSimpleInspector(
-        readyForShowdown
-          ? 'ĐÃ CĂNG ĐỦ 4 MẮT XÍCH DÂY GAI ĐỎ · TIẾN VỀ SÂN DINH CƠ BÁ KIẾN!'
-          : 'CẢNH BÁO ĐỐI CHẤT SỚM KHI CHƯA ĐỦ 4 MẮT XÍCH TƯỜNG LÒ GẠCH!',
-        readyForShowdown
-          ? 'Đối Chất 4 Hiệp Dưới Ánh Đuốc Sân Gạch Dinh Cơ Bá Kiến'
-          : `Mới căng dây ${st.solvedGates.length}/4 Mắt xích — Ra mặt đối chất sớm sẽ bị gông gỗ lim xử trảm!`,
-        readyForShowdown
-          ? 'Trọn vẹn 4 Mắt xích pháp y đã ghim chặt trên vách Lò Gạch Cũ. Hãy tiến thẳng tới Cổng Tam Quan Dinh Cơ Bá Kiến (-25.5, -18.2) để vạch mặt hung thủ trước khi hết 72 Giờ!'
-          : 'Bạn phải mang đủ chứng cứ về Lò Gạch Cũ, giữ Độ Rượu trong Vùng Vàng (26–65) và căng đủ 4 Mắt xích dây gai đỏ trước khi bước vào sân gạch đối chất với Cụ Bá Kiến!'
-      );
-    },
+    onVictoryReady: updateCompassAndRadar,
     onVictoryTriggered: () => {
       launchCourtroomOrEarlyEnding();
     },
   });
 
   async function restartHardcoreFromBeginning(replayPrologue = false) {
+    if (!await runSave.reset()) return false;
+    endingDirector.stop(false);
+    abortPrologueForExternalMode();
     if (softFailAutoWakeTimer) {
       clearTimeout(softFailAutoWakeTimer);
       softFailAutoWakeTimer = 0;
@@ -3214,9 +3272,9 @@ async function initLangVuDai() {
     brickWallModal?.classList.add('hidden');
     closeInspectorPanel(false);
     dismissMoAlarmBannerImmediate();
-    if (!isStandaloneStaticMode) {
-      await fetch('/api/world/investigation/reset', { method: 'POST' }).catch(() => null);
-    }
+    savingEnabled = false;
+    resumePose = null;
+    talkTurns.clear();
     mysteryCtrl?.resetAll?.();
     mysteryCtrl?.reset?.(true);
     localSurvivalFallback.hoursRemaining = 72.0;
@@ -3235,6 +3293,9 @@ async function initLangVuDai() {
     localSurvivalFallback.hasOriginalLedger = false;
     discoveredClues.clear();
     witnessNotesMap.clear();
+    fieldNotes.clear();
+    boardState = undefined;
+    mobileWall?.reset();
     gateDraftSelections.clear();
     gateFeedbackMap.clear();
     pendingCheckpointWakePose = null;
@@ -3279,17 +3340,30 @@ async function initLangVuDai() {
     lantern.requestShadowRefresh?.();
     updateCompassAndRadar();
     syncStealthHudDirty();
-    enterFirstPerson();
+    hasPlayedStoryPrologue = true;
+    resumeRun();
     return true;
   }
 
+  if (btnVictoryReplay) {
+    const replayFilm = document.createElement('button');
+    replayFilm.className = 'secondary-btn';
+    replayFilm.type = 'button';
+    replayFilm.textContent = 'Xem lại cảnh kết';
+    replayFilm.onclick = () => {
+      const trial = mysteryCtrl.getTrialState();
+      openEndingVictoryModal(trial.endingId, trial.ending, true);
+    };
+    btnVictoryReplay.before(replayFilm);
+    sessionSignal.addEventListener('abort', () => replayFilm.remove(), {once:true});
+  }
+  if (btnVictoryContinue) btnVictoryContinue.textContent = 'Chơi ván mới · Bỏ qua phim';
   btnVictoryContinue?.addEventListener(
     'click',
     () => {
       audio.unlockFromGesture?.();
       audio.ensureStarted();
-      victoryModal?.classList.add('hidden');
-      enterFirstPerson();
+      void restartHardcoreFromBeginning(false);
     },
     { signal: sessionSignal }
   );
@@ -3304,9 +3378,14 @@ async function initLangVuDai() {
   );
 
   function startStoryPrologue(isReplay = false) {
+    if (endingDirector.active) return;
+    if (isReplay && savingEnabled) {
+      saveProgress();
+      pendingCheckpointWakePose = getCurrentPlayerWakePose();
+    }
     exitBootOverlayMode(true);
     if (isReplay) {
-      hasTriggeredKilnMoAlarm = false;
+      if (!savingEnabled) hasTriggeredKilnMoAlarm = false;
       clearNpcBrainCooldowns();
     } else {
       hideNpcWhisperImmediate();
@@ -3366,11 +3445,28 @@ async function initLangVuDai() {
     if (!hasPlayedStoryPrologue) {
       startStoryPrologue(false);
     } else {
-      enterFirstPerson();
+      if (resumePose) {
+        const { x, y, z, yaw, pitch, crouch } = resumePose;
+        const floor = Number.isFinite(y) ? y : registry.getSurfaceElevation(x, z, getTerrainElevation(x, z));
+        playerPhysics.eyeOffset = crouch ? PLAYER_CONFIG.crouchEyeHeight : PLAYER_CONFIG.standEyeHeight;
+        camera.position.set(x, floor + playerPhysics.eyeOffset, z);
+        camera.rotation.set(pitch, yaw, 0, 'YXZ');
+        playerPhysics.syncFromCamera(camera);
+        playerPhysics.isCrouched = playerPhysics.crouchToggled = Boolean(crouch);
+        playerPhysics.stamina = initial.game.stamina / 100;
+        setLanternModeWithUi(initial.game.lanternMode);
+        hasTriggeredKilnMoAlarm = initial.alarm;
+        syncDeductionDrumUnlock();
+        syncClueProgressUi();
+        syncAllWorldLodAtCamera();
+        resumePose = null;
+      }
+      resumeRun();
     }
   }
 
   function openPauseOverlay() {
+    saveProgress();
     exitBootOverlayMode(hasPlayedStoryPrologue);
     abortPrologueForExternalMode();
     isExploringVillage = false;
@@ -3442,12 +3538,27 @@ async function initLangVuDai() {
     }
   };
 
-  function drinkWineAction(freeSip = false) {
+  function drinkWineAction(freeSip = false, confirmed = false) {
     if (isVictoryOpen() || isTrialOpen() || introDirector?.isCaptureActive?.()) {
       return { ok: false, reason: 'blocked' };
     }
     audio.unlockFromGesture?.();
     audio.ensureStarted();
+    const state = getMysteryStateSnapshot().survival;
+    if (!confirmed && state.sobriety + 24 >= 86 &&
+        (freeSip || isPlayerInsideKilnSafeHouse() || state.inventory.wineSips > 0)) {
+      const exploring = isExploringVillage;
+      presentStory(['Chí sắp quá chén', 'Uống thêm sẽ khiến Chí ngất, mất 6 giờ, tăng 20 điểm nghi ngờ và mất tang vật chưa ghim.',
+        [['back', 'Cất bầu rượu'], ['drink', 'Vẫn uống']]], action => {
+        if (exploring) {
+          isExploringVillage = true;
+          mobileControls?.setVisible?.(true);
+          if (!isInspectorOpen()) safeRequestPointerLock();
+        }
+        if (action === 'drink') drinkWineAction(freeSip, true);
+      });
+      return { ok: false, pendingConfirmation: true };
+    }
     audio.playPaperRustle();
     let res = null;
     if (mysteryCtrl && typeof mysteryCtrl.drinkWineSip === 'function') {
@@ -3460,7 +3571,7 @@ async function initLangVuDai() {
           sobriety: localSurvivalFallback.sobriety,
           zone: getSobrietyZoneKey(localSurvivalFallback.sobriety),
           triggeredBlackout: false,
-          message: 'Bầu rượu bên hông đã cạn sạch — hãy về Lò Gạch Cũ hoặc ghé Miếu Cổ Tự Lãng kiếm thêm rượu!',
+          message: 'Bầu rượu đã cạn.',
         };
       } else {
         if (!freeHere) localSurvivalFallback.wineSips = Math.max(0, localSurvivalFallback.wineSips - 1);
@@ -3474,7 +3585,7 @@ async function initLangVuDai() {
           message:
             localSurvivalFallback.sobriety >= 86
               ? 'Quá chén gục ngã! Hơi men sặc lên óc làm Chí Phèo đổ vật xuống đất...'
-              : `🍶 Nhấp ngụm rượu đế — Độ Rượu lên ${Math.round(localSurvivalFallback.sobriety)} (${getSobrietyZoneShortLabel(z)})!`,
+              : `Nhấp ngụm rượu đế — Độ Rượu lên ${Math.round(localSurvivalFallback.sobriety)} (${getSobrietyZoneShortLabel(z)})!`,
         };
       }
     }
@@ -3487,7 +3598,7 @@ async function initLangVuDai() {
       res?.message ||
       (res?.ok === false
         ? 'Bầu rượu đã cạn!'
-        : `🍶 Nhấp ngụm rượu đế — Độ Rượu: ${Math.round(stNow.survival.sobriety)} (${getSobrietyZoneShortLabel(stNow.survival.sobrietyZone)})`);
+        : `Nhấp ngụm rượu đế — Độ Rượu: ${Math.round(stNow.survival.sobriety)} (${getSobrietyZoneShortLabel(stNow.survival.sobrietyZone)})`);
 
     if (res?.triggeredBlackout || stNow.survival.sobriety >= 86) {
       applyAndPlaySoftFail('blackout', null, res?.softFailResult || null);
@@ -3517,7 +3628,7 @@ async function initLangVuDai() {
         ok: true,
         sobriety: 45,
         message:
-          '🥣 Hơi cháo hành nóng hổi của Thị Nở thấm tới đâu tỉnh người tới đó — hồi 100% Thể Lực & đưa Độ Rượu về đúng 45 (Tâm Vùng Vàng)!',
+          'Hơi cháo hành nóng hổi của Thị Nở thấm tới đâu tỉnh người tới đó — hồi 100% Thể Lực & đưa Độ Rượu về đúng 45 (Tâm Vùng Vàng)!',
       };
     }
     if (res?.ok !== false) {
@@ -3531,7 +3642,7 @@ async function initLangVuDai() {
     if (!notebookModal.classList.contains('hidden')) renderNotebook();
     const msg =
       res?.message ||
-      '🥣 Đã ăn Bát Cháo Hành nóng — hồi 100% Thể Lực & Độ Rượu về đúng 45 (Vùng Vàng Sáng Trí)!';
+      'Đã ăn Bát Cháo Hành nóng — hồi 100% Thể Lực & Độ Rượu về đúng 45 (Vùng Vàng Sáng Trí)!';
     if (isInspectorOpen() && inspectorCheckpointToast) {
       inspectorCheckpointToast.textContent = msg;
       inspectorCheckpointToast.classList.remove('hidden');
@@ -3580,7 +3691,7 @@ async function initLangVuDai() {
         ecoSystem?.throwDogBait?.(baitX, baitZ, 24.0);
         syncStealthHudDirty();
         showNpcWhisper(
-          '🍙 Ném nắm cơm nguội ra bụi cỏ — đàn chó dữ chúi mũi ăn im thin thít suốt 24 giây!',
+          'Ném nắm cơm nguội ra bụi cỏ — đàn chó dữ chúi mũi ăn im thin thít suốt 24 giây!',
           'ally',
           'act:bait',
           0.5
@@ -3649,7 +3760,7 @@ async function initLangVuDai() {
         res = {
           ok: true,
           message:
-            '🤥 Chí Phèo lăn kềnh ra vệ đường lè nhè hát nhảm — đám tuần đinh nhổ nước bọt chửi "Đồ rách việc!" rồi quay lưng bỏ đi!',
+            'Chí Phèo lăn kềnh ra vệ đường lè nhè hát nhảm — đám tuần đinh nhổ nước bọt chửi "Đồ rách việc!" rồi quay lưng bỏ đi!',
         };
       }
     }
@@ -3661,7 +3772,7 @@ async function initLangVuDai() {
     const msg =
       res?.message ||
       (res?.ok
-        ? '🤥 Giả say lăn vệ đường thành công — tuần đinh mất cảnh giác bỏ đi!'
+        ? 'Giả say lăn vệ đường thành công — tuần đinh mất cảnh giác bỏ đi!'
         : 'Không thể giả say ở vị trí hiện tại!');
     showNpcWhisper(msg, res?.ok ? 'ally' : 'fear', 'act:feign', 0.6);
     return res;
@@ -3799,6 +3910,12 @@ async function initLangVuDai() {
     syncClueProgressUi();
     updateCompassAndRadar();
     syncStealthHudDirty();
+    saveProgress();
+    const needsChoice = () => mysteryCtrl.storyState().step === 'priority' && mysteryCtrl.getTrialState().phase === 'idle';
+    if (needsChoice()) queueMicrotask(() => {
+      if (!storyDialog.open && needsChoice())
+        resolveLedgerChoice(() => { if (isBrickWallOpen()) renderBrickWallModal(); else enterFirstPerson(); });
+    });
     return res || { ok: true, pinnedClueIds: getMysteryStateSnapshot().pinnedClueIds };
   }
 
@@ -3814,8 +3931,8 @@ async function initLangVuDai() {
         taskKey,
         message:
           taskKey === 'scout_kitchen_ash'
-            ? '🤝 Thị Nở gật đầu: sẽ lén ra rào bếp sau Dinh Bá Kiến bới đống tro mang về khi Chí ngủ dậy!'
-            : '🤝 Thị Nở gật đầu: sẽ vét nồi cơm nguội & xương ống đem tới Lò Gạch khi Chí ngủ dậy!',
+            ? 'Thị Nở gật đầu: sẽ lén ra rào bếp sau Dinh Bá Kiến bới đống tro mang về khi Chí ngủ dậy!'
+            : 'Thị Nở gật đầu: sẽ vét nồi cơm nguội & xương ống đem tới Lò Gạch khi Chí ngủ dậy!',
       };
     }
     if (isInspectorOpen() && inspectorCheckpointToast) {
@@ -3853,7 +3970,7 @@ async function initLangVuDai() {
         trueGameOver: nextH <= 0,
         endingId: nextH <= 0 ? 'ending-3-bad' : null,
         hoursRemaining: nextH,
-        message: `🛏️ Ngả lưng trên ổ rơm Lò Gạch qua ${hours} tiếng — nồi Cháo Hành mới đã sôi, còn ${nextH.toFixed(1)}h!${taskNote}`,
+        message: `Ngả lưng trên ổ rơm Lò Gạch qua ${hours} tiếng — nồi Cháo Hành mới đã sôi, còn ${nextH.toFixed(1)}h!${taskNote}`,
       };
     }
     playerPhysics.stamina = 1.0;
@@ -3869,13 +3986,12 @@ async function initLangVuDai() {
     }
     if (isInspectorOpen() && inspectorCheckpointToast) {
       inspectorCheckpointToast.textContent =
-        res?.message || `🛏️ Đã nghỉ +${hours}h trên ổ rơm Lò Gạch — Thị Nở vừa nấu nồi Cháo Hành mới!`;
+        res?.message || `Đã nghỉ +${hours}h trên ổ rơm Lò Gạch — Thị Nở vừa nấu nồi Cháo Hành mới!`;
       inspectorCheckpointToast.classList.remove('hidden');
     }
     return res;
   }
 
-  throwShardImpl = triggerThrowDogBaitAction;
   btnBeltWine?.addEventListener(
     'click',
     (e) => {
@@ -3913,7 +4029,7 @@ async function initLangVuDai() {
     playerPhysics.syncFromCamera(camera);
     zoneCodeEl.textContent = zone.code;
     zoneNameEl.textContent = zone.name;
-    zoneDescEl.textContent = zone.desc;
+    zoneDescEl.textContent = '';
   }
 
   const _initLookDir = new THREE.Vector3();
@@ -4529,6 +4645,12 @@ async function initLangVuDai() {
   // Unified 0% -> 100% map & actor loading bar before revealing centered "Vào Game" button
   await runStage2WorldStream(true);
   if (isSessionDisposed) return;
+  const saveTimer = setInterval(() => { if (isExploringVillage) saveProgress(); }, 8000);
+  sessionSignal.addEventListener('abort', () => clearInterval(saveTimer), { once: true });
+  window.addEventListener('pagehide', saveProgress, { signal: sessionSignal });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) saveProgress();
+  }, { signal: sessionSignal });
   isWorldReady = true;
   isBackgroundStreamComplete = true;
   backgroundStreamPromise = Promise.resolve();
@@ -4544,7 +4666,7 @@ async function initLangVuDai() {
     setLoadingProgress(100, 'Đã sẵn sàng');
     loadingBlock?.classList.add('hidden');
     if (btnEnter) {
-      btnEnter.textContent = 'Vào Game';
+      btnEnter.textContent = initial?.game.trial.ended ? 'Xem kết cục' : initial ? 'Tiếp tục điều tra' : 'Vào Game';
       btnEnter.classList.remove('hidden');
     }
     startOverlay.classList.add('is-boot-ready');
@@ -4554,11 +4676,16 @@ async function initLangVuDai() {
 
   function syncTacticalMapZoneSelection(preferredZone = null) {
     if (!zoneGrid) return;
+    const nearWake =
+      Math.hypot(camera.position.x - NHA_NGANG_WAKE_POSE.x, camera.position.z - NHA_NGANG_WAKE_POSE.z) < 5;
     const activeWorldZone = registry.getActiveZone(camera.position.x, camera.position.z);
-    const currentWorldId = activeWorldZone?.id || null;
+    const currentWorldId =
+      nearWake || isPlayerInsideBaKienCompound(camera.position.x, camera.position.z)
+        ? 'ba-kien'
+        : activeWorldZone?.id || null;
     const focusZone =
       preferredZone ||
-      ZONES.find((z) => z.id === (selectedMapZoneId || currentWorldId)) ||
+      ZONES.find((z) => z.id === (currentWorldId || selectedMapZoneId)) ||
       ZONES[0] ||
       null;
     if (focusZone) selectedMapZoneId = focusZone.id;
@@ -4573,25 +4700,13 @@ async function initLangVuDai() {
     });
 
     if (mapTacticalHintEl && focusZone) {
-      const st = getMysteryStateSnapshot();
-      const zonePrefix = String(focusZone.code || '').trim().toLowerCase();
-      const cluesInZone = CANONICAL_15_CLUES.filter((c) =>
-        lookupClueRecord(c.id).zone.toLowerCase().startsWith(zonePrefix)
-      );
-      const foundInZone = cluesInZone.filter(
-        (c) => discoveredClues.has(c.id) || st.pinnedClueIdsSet.has(c.id)
-      ).length;
-      const clueNote =
-        cluesInZone.length > 0
-          ? ` · Đã thu thập ${foundInZone}/${cluesInZone.length} manh mối khu này`
-          : ' · Khu vực cảnh giới / di chuyển';
-      const hereBadge = focusZone.id === currentWorldId ? '📍 ĐANG ĐỨNG TẠI ĐÂY — ' : '🧭 ĐỊA THẾ — ';
-      mapTacticalHintEl.textContent = `${hereBadge}${focusZone.code} (${focusZone.name}): ${focusZone.desc}${clueNote} (tự đi bộ / lẩn trốn tới hiện trường).`;
+      mapTacticalHintEl.textContent = (focusZone.id === currentWorldId ? 'Đang ở · ' : '') + focusZone.name;
     }
   }
 
   function bindZoneGrid() {
     if (!zoneGrid) return;
+    zoneGrid.querySelectorAll('.zone-tile-desc').forEach(el => el.remove());
     const existingTiles = zoneGrid.querySelectorAll('.zone-tile[data-zone-id]');
     if (existingTiles.length > 0) {
       existingTiles.forEach((btn) => {
@@ -4620,7 +4735,7 @@ async function initLangVuDai() {
       btn.innerHTML = `
         <div class="zone-tile-code">${z.code}</div>
         <div class="zone-tile-title">${z.name}</div>
-        <div class="zone-tile-desc">${z.desc}</div>
+
       `;
       btn.addEventListener(
         'click',
@@ -4749,13 +4864,13 @@ async function initLangVuDai() {
     if (sob < 26) {
       return {
         allowed: false,
-        reason: `Tay Chí Phèo đang run bần bật vì vật rượu (Độ Rượu ${Math.round(sob)} < 26) — không thể cầm ghim căng dây! Hãy nhấn "🍶 Nhấp Rượu" hoặc "🥣 Ăn Cháo Hành" để vào Vùng Vàng (26–65).`,
+        reason: 'Tay Chí run bần bật, ghim cứ tuột khỏi tay.',
       };
     }
     if (sob > 65) {
       return {
         allowed: false,
-        reason: `Đầu óc quay cuồng hơi men (Độ Rượu ${Math.round(sob)} > 65), nét than củi nhảy múa không nối nổi suy luận! Hãy ăn Bát Cháo Hành Thị Nở bên bếp tro để đưa Độ Rượu về đúng 45 (Vùng Vàng).`,
+        reason: 'Men rượu khiến những nét than nhòe đi trước mắt.',
       };
     }
     return { allowed: true, reason: '' };
@@ -4786,14 +4901,8 @@ async function initLangVuDai() {
       res = mysteryCtrl.solveGate(gateId, cleanIds);
     }
     const solved = Boolean(res?.ok ?? res?.solved ?? res?.passed);
-    const feedbackTxt =
-      res?.conclusion ||
-      res?.rebuttal ||
-      res?.message ||
-      res?.feedback ||
-      (solved
-        ? '✓ Sợi dây gai đỏ đã căng chặt nối 3 tờ ký họa than củi trên vách Lò Gạch!'
-        : 'Ba tờ ký họa chưa khớp mắt xích pháp y hoặc sợi chỉ máu chưa được nhỏ rượu trắng rửa sạch!');
+    const feedbackTxt = solved ? 'Đã nối các ghi chép.' :
+      cleanIds.length < 3 ? 'Còn ô trống.' : 'Các dấu vết chưa khớp nhau.';
     gateFeedbackMap.set(gateId, { ok: solved, text: feedbackTxt });
     audio.playPaperRustle();
     syncDeductionDrumUnlock();
@@ -4875,7 +4984,12 @@ async function initLangVuDai() {
   }
 
   function renderBrickWallModal() {
+    saveProgress();
     if (!brickWallModal) return;
+    const phone = mobileControls.isTouchActive();
+    const heading = brickWallModal.querySelector('#brick-wall-heading');
+    heading.dataset.fullTitle ??= heading.textContent;
+    heading.textContent = phone ? 'Hồ sơ vụ án' : heading.dataset.fullTitle;
     const st = getMysteryStateSnapshot();
     const surv = st.survival;
     const wallCheck = checkBrickWallDeductionAllowed();
@@ -4885,15 +4999,15 @@ async function initLangVuDai() {
       brickWallSobrietyBanner.classList.toggle('is-golden', wallCheck.allowed);
       brickWallSobrietyBanner.classList.toggle('is-locked', !wallCheck.allowed);
       brickWallSobrietyBanner.textContent = wallCheck.allowed
-        ? `✓ Độ Rượu ${Math.round(surv.sobriety)}/100 (VÙNG VÀNG SÁNG TRÍ 26–65) · Tay đầm, trí sáng — có thể ghim giấy than củi & căng dây gai đỏ nối 4 Mắt xích! (⏳ Còn ${surv.hoursRemaining.toFixed(1)}h)`
-        : `🔒 KHÓA NỐI DÂY SUY LUẬN: ${wallCheck.reason}`;
+        ? 'Chí đặt tay lên vách gạch. Tay đã hết run.'
+        : wallCheck.reason;
     }
 
     if (btnWallEatChao) {
       btnWallEatChao.disabled = !surv.chaoHanhAvailableToday && surv.isGoldenZone;
       btnWallEatChao.textContent = surv.chaoHanhAvailableToday
-        ? '🥣 Ăn Cháo Hành Thị Nở (Về Vùng Vàng 45)'
-        : '🥣 Đã ăn Cháo Hành ca này (Ngủ ổ rơm để nấu mẻ mới)';
+        ? (phone ? 'Ăn cháo' : 'Ăn Cháo Hành Thị Nở')
+        : (phone ? 'Hết cháo' : 'Nồi cháo đã cạn');
     }
 
     const linkedClues = new Set();
@@ -4907,7 +5021,8 @@ async function initLangVuDai() {
     }
 
     // 1. Render 9-Suspect Charcoal Portrait Strip & Wooden Stamps ([? Nghi vấn] / [✕ Loại trừ] / [☠ Chốt hung thủ])
-    if (brickWallSuspectsStrip) {
+    if (brickWallSuspectsStrip && !phone) {
+      brickWallSuspectsStrip.classList.remove('ms-gallery');
       const suspects = mysteryCtrl?.getSuspects?.() || [];
       const clearedCnt = suspects.filter((s) => st.suspectStamps?.[s.id] === 'cleared').length;
       const accusedObj = suspects.find((s) => s.id === st.accusedSuspectId);
@@ -4937,11 +5052,11 @@ async function initLangVuDai() {
               ? '☠ CHỐT HUNG THỦ'
               : '? DIỆN NGHI VẤN';
         cardEl.innerHTML = `
-          <div class="suspect-portrait-img-wrap" title="${susp.motive}">
+          <div class="suspect-portrait-img-wrap" title="${susp.name}">
             <img class="suspect-portrait-img" src="${portUrl}" alt="${susp.name}" />
           </div>
           <div class="suspect-portrait-name">${susp.shortName}</div>
-          ${isBusted ? '<div class="suspect-busted-tag">✓ Đã bóc mẽ lời khai</div>' : ''}
+          ${isBusted ? '<div class="suspect-busted-tag">Đã đổi lời khai</div>' : ''}
           <button type="button" class="suspect-stamp-btn" data-stamp-suspect="${susp.id}">${stampLbl}</button>
         `;
         cardEl.querySelector('.suspect-stamp-btn')?.addEventListener('click', () => {
@@ -4964,7 +5079,7 @@ async function initLangVuDai() {
       const ind = st.indictment || {};
       const mkOpts = (arr, curVal, placeholder) =>
         `<option value="">${placeholder}</option>` +
-        (arr || [])
+        [...(arr || [])].sort((a, b) => a.label.localeCompare(b.label, 'vi'))
           .map(
             (o) =>
               `<option value="${o.id}" ${curVal === o.id ? 'selected' : ''}>${o.label}</option>`
@@ -4972,8 +5087,8 @@ async function initLangVuDai() {
           .join('');
 
       brickWallIndictmentBox.innerHTML = `
-        <div class="indictment-scroll-title">📜 Bản Cáo Trạng Điền Khuyết (Có Thể Chốt Đúng Hoặc Chốt Liều Kết Tội Sai!)</div>
-        <div class="indictment-scroll-sub">Tự lắp ghép 4 mảnh kết luận vụ án. Lưu ý: Nếu chốt sai hung thủ, sai hung khí hoặc mang Dây Đay Xám ra sân Bá Kiến, bạn sẽ dẫn tới <strong>Kết Cục Án Oan</strong> tương ứng!</div>
+        <div class="indictment-scroll-title">Bản cáo trạng</div>
+        <div class="indictment-scroll-sub">Chí sẽ nói gì trước dân làng?</div>
         <div class="indictment-sentence-grid">
           <div class="indictment-field">
             <label for="indict-sel-culprit">1. Hung thủ thực sự</label>
@@ -5005,7 +5120,7 @@ async function initLangVuDai() {
         }>
           ${
             st.drumUnlocked
-              ? `🥁 Cầm Cáo Trạng Ra Sân Bá Kiến Đối Chất Ngay! ${
+              ? `Cầm Cáo Trạng Ra Sân Bá Kiến Đối Chất Ngay! ${
                   ind.culpritLabel ? `(Buộc tội: ${ind.culpritLabel})` : ''
                 }`
               : '🔒 Khóa ít nhất 2 Mắt xích (hoặc đóng dấu Chốt Hung Thủ) để mở Đối Chất'
@@ -5032,7 +5147,7 @@ async function initLangVuDai() {
       (c) => pinnedSet.has(c.id) || discoveredClues.has(c.id)
     ).length;
     if (brickWallPinnedSummary) {
-      brickWallPinnedSummary.textContent = `Đã ghim an toàn lên vách lò: ${pinnedCanonCount} / ${CANONICAL_15_CLUES.length} tờ ký họa than củi`;
+      brickWallPinnedSummary.textContent = `Đã ghim an toàn lên vách lò: ${pinnedCanonCount} tờ ký họa than củi`;
     }
     if (brickWallGatesSummary) {
       const hypCnt = st.hypothesisGates?.length || 0;
@@ -5042,12 +5157,14 @@ async function initLangVuDai() {
           : `Căng dây gai đỏ: ${st.solvedGates.length} / ${gates.length} Mắt xích`;
     }
 
+    const wallClues = [];
     if (brickWallCardsGrid) {
       brickWallCardsGrid.innerHTML = '';
       const washedSilk = st.completedExperimentsSet.has('wash_silk_thread');
       CANONICAL_15_CLUES.forEach((canon, idx) => {
         const rec = lookupClueRecord(canon.id);
         const isPinned = pinnedSet.has(rec.id) || discoveredClues.has(rec.id);
+        if (!isPinned) return;
         const card = document.createElement('button');
         card.type = 'button';
         card.className = `brick-pin-card ${isPinned ? '' : 'is-unpinned'} ${
@@ -5055,8 +5172,9 @@ async function initLangVuDai() {
         }`.trim();
         card.dataset.wallClueId = rec.id;
         const plateUrl = isPinned
-          ? getForensicPlateDataUrl(rec.id, { washedSilk, highRes: false })
+          ? getForensicPlateDataUrl(rec.id, { washedSilk, highRes: false, unmarked:phone })
           : '';
+        wallClues.push({id:rec.id, title:rec.title, img:plateUrl});
         card.innerHTML = `
           <span class="brick-pin-tack" aria-hidden="true"></span>
           <div class="brick-sketch-frame">${
@@ -5074,6 +5192,7 @@ async function initLangVuDai() {
         if (isPinned) {
           card.addEventListener('click', () => {
             closeBrickWallModal();
+            returnToWall = phone;
             openForensicClueInspector(rec, false, '');
           });
         }
@@ -5099,8 +5218,9 @@ async function initLangVuDai() {
         }`.trim();
         card.dataset.gateId = gId;
         const actTag = g.actLabel || g.code || g.act || gId.toUpperCase();
-        const gTitle = g.title || g.name || gId;
-        const gQuestion = g.question || g.prompt || '';
+        const [subject, question] = questions[gId] || ['Ghi chép', ''];
+        const gTitle = isSolved ? g.title : subject;
+        const gQuestion = isSolved ? '' : question;
         const statusBadge = isSolved
           ? '· ✓ DÂY GAI ĐỎ (CHÂN TƯỚNG)'
           : isHypothesis
@@ -5131,7 +5251,7 @@ async function initLangVuDai() {
             sel.setAttribute('aria-label', `Ghim tờ ký họa ${sIdx + 1} cho ${gTitle}`);
             const blankOpt = document.createElement('option');
             blankOpt.value = '';
-            blankOpt.textContent = `-- Chọn tờ ký họa #${sIdx + 1} --`;
+            blankOpt.textContent = phone ? `Ký họa ${sIdx + 1}` : `-- Chọn tờ ký họa #${sIdx + 1} --`;
             sel.appendChild(blankOpt);
 
             for (const optRec of pinnedOptions) {
@@ -5159,10 +5279,10 @@ async function initLangVuDai() {
           verifyBtn.dataset.solveGate = gId;
           verifyBtn.disabled = !wallCheck.allowed;
           verifyBtn.textContent = !wallCheck.allowed
-            ? '🔒 Cần Độ Rượu Vùng Vàng (26–65)'
+            ? 'Chưa thể nối dây'
             : isHypothesis
-              ? '🧶 Đổi Ký Họa & Buộc Lại Dây Kiểm Chứng'
-              : '🧶 Căng Dây Nối 3 Ký Họa (Cho Phép Cả Giả Thuyết Sai)';
+              ? 'Nối lại ký họa'
+              : 'Nối ba ký họa';
           verifyBtn.addEventListener('click', () => {
             const chosen = selects.map((s) => s.value);
             gateDraftSelections.set(gId, chosen);
@@ -5187,7 +5307,7 @@ async function initLangVuDai() {
         } else if (isHypothesis && hypObj) {
           const fbDiv = document.createElement('div');
           fbDiv.className = 'deduction-feedback is-hypothesis-doubt';
-          fbDiv.textContent = `⚠ ${hypObj.speaker}: ${hypObj.doubtText}`;
+          fbDiv.textContent = 'Giả thuyết chưa được kiểm chứng.';
           card.appendChild(fbDiv);
         } else if (!isSolved && fbRec && fbRec.text) {
           const fbDiv = document.createElement('div');
@@ -5198,15 +5318,23 @@ async function initLangVuDai() {
         brickWallGatesGrid.appendChild(card);
       }
 
-      if (st.solvedGates.length >= 4) {
-        const readyBanner = document.createElement('div');
-        readyBanner.className = 'deduction-feedback is-conclusion';
-        readyBanner.innerHTML =
-          '<strong>🔥 ĐÃ KHÉP KÍN 4/4 MẮT XÍCH PHÁ ÁN!</strong> Hãy tiến ra Cổng Tam Quan Dinh Cơ Bá Kiến (hoặc nhấn nút bên dưới khi tới sân gạch) để mở màn Đối Chất 4 Hiệp!';
-        brickWallGatesGrid.appendChild(readyBanner);
-      }
     }
 
+    if (phone) {
+      mobileWall ??= createMobileWall(brickWallModal, audio, sessionSignal);
+      mobileWall.render({
+        st, clues:wallClues, notes:witnessNotesMap, boardState,
+        saveBoard(data) { boardState = data; saveProgress(); },
+        suspects:mysteryCtrl.getSuspects().map(s => ({...s, img:getSuspectPortraitDataUrl(s.id)})),
+        setStamp(id, stamp) {
+          audio.playWallSound(true);
+          mysteryCtrl.setSuspectStamp(id, stamp);
+          renderBrickWallModal();
+        },
+      });
+      if (!wallClues.length) brickWallCardsGrid.textContent = 'Chưa có ký họa nào trên vách lò.';
+      return;
+    }
     drawBrickWallTwineSvg();
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => {
@@ -5239,8 +5367,8 @@ async function initLangVuDai() {
     notebookModal?.classList.add('hidden');
     mapModal?.classList.add('hidden');
     startOverlay?.classList.add('hidden');
-    renderBrickWallModal();
     brickWallModal.classList.remove('hidden');
+    renderBrickWallModal();
     isExploringVillage = false;
     mobileControls?.setVisible?.(false);
     if (controls.isLocked) controls.unlock();
@@ -5264,15 +5392,15 @@ async function initLangVuDai() {
   function renderNotebook() {
     const st = getMysteryStateSnapshot();
     const surv = st.survival;
-    const totalStory = getTotalStoryClues();
+
     const foundCount = getFoundStoryClueCount();
     const gates = getNormalizedLogicGates();
 
     if (tabBtnEvidence) {
-      tabBtnEvidence.textContent = `Vạt Áo & Ký Ức (${foundCount} / ${totalStory})`;
+      tabBtnEvidence.textContent = `Vạt Áo & Ký Ức (${foundCount})`;
     }
     if (tabBtnDeduction) {
-      tabBtnDeduction.textContent = `4 Mắt Xích Tường Lò Gạch (${st.solvedGates.length} / ${gates.length})`;
+      tabBtnDeduction.textContent = `Suy luận (${st.solvedGates.length} / ${gates.length})`;
     }
 
     if (notebookStatusBar) {
@@ -5284,19 +5412,19 @@ async function initLangVuDai() {
         notebookStatusBar.appendChild(span);
       };
       addBadge(
-        `⏳ Còn ${surv.hoursRemaining.toFixed(1)}h · Đêm ${surv.dayNumber} (${surv.watchName})`,
+        `Còn ${surv.hoursRemaining.toFixed(1).replace('.', ',')} giờ · Đêm ${surv.dayNumber} (${surv.watchName})`,
         surv.hoursRemaining <= 16 ? 'is-warn' : 'is-unlocked'
       );
       addBadge(
-        `🍶 Độ Rượu: ${Math.round(surv.sobriety)} (${getSobrietyZoneShortLabel(surv.sobrietyZone)})`,
+        `Độ Rượu: ${Math.round(surv.sobriety)} (${getSobrietyZoneShortLabel(surv.sobrietyZone)})`,
         surv.isGoldenZone ? 'is-unlocked' : 'is-warn'
       );
       addBadge(
-        `⚠️ Tang vật giấu vạt áo: ${st.carriedTangibles.length} · Đã ghim Tường Lò Gạch: ${st.pinnedClueIds.length}`,
+        `Trong áo: ${st.carriedTangibles.length} · Đã ghim: ${st.pinnedClueIds.length}`,
         st.carriedTangibles.length > 0 ? 'is-warn' : 'is-unlocked'
       );
-      addBadge(
-        st.hasBrassKey ? '🗝️ Đã có Chìa Khóa Đồng' : '🔒 Chưa có Chìa Khóa Đồng',
+      if (st.raw.story?.metTao || st.hasBrassKey) addBadge(
+        st.raw.story?.metTao ? 'Đội Tảo đã chỉ cách mở then' : 'Chìa khóa đồng',
         st.hasBrassKey ? 'is-unlocked' : ''
       );
 
@@ -5304,7 +5432,7 @@ async function initLangVuDai() {
         const wineBtn = document.createElement('button');
         wineBtn.type = 'button';
         wineBtn.className = 'forensic-exp-btn';
-        wineBtn.textContent = `🍶 Nhấp Rượu [1] (Còn ${surv.inventory.wineSips})`;
+        wineBtn.textContent = `Nhấp rượu (còn ${surv.inventory.wineSips})`;
         wineBtn.addEventListener('click', () => drinkWineAction(false));
         notebookStatusBar.appendChild(wineBtn);
       }
@@ -5313,46 +5441,19 @@ async function initLangVuDai() {
         const wallBtn = document.createElement('button');
         wallBtn.type = 'button';
         wallBtn.className = 'forensic-exp-btn';
-        wallBtn.textContent = '🧱 Mở Bức Tường Phá Án Lò Gạch & Ghim Tang Vật';
+        wallBtn.textContent = 'Mở tường ký họa';
         wallBtn.addEventListener('click', () => openBrickWallModal(true));
         notebookStatusBar.appendChild(wallBtn);
       }
 
-      if (st.hasOriginalLedger && st.solvedGates.length >= 4) {
-        const pactBtn = document.createElement('button');
-        pactBtn.type = 'button';
-        pactBtn.className = 'forensic-exp-btn is-secret-pact';
-        pactBtn.textContent = '🛶 Dùng Sổ Nợ Gốc Tống Tiền Ngược (Kết Cục Ẩn)';
-        pactBtn.addEventListener('click', () => {
-          notebookModal?.classList.add('hidden');
-          handleTrialFinaleChoice('blackmail_bargain');
-        });
-        notebookStatusBar.appendChild(pactBtn);
-      }
     }
 
     if (notebookList) {
       notebookList.innerHTML = '';
-      const reminder = document.createElement('div');
-      reminder.className = 'vat-ao-reminder-banner';
-      reminder.textContent =
-        st.carriedTangibles.length > 0
-          ? `⚠️ BẠN ĐANG GIẤU ${st.carriedTangibles.length} TANG VẬT CẦM TAY TRONG VẠT ÁO! Nếu bị Tuần Đinh quật gậy bắt giữ lúc này, chúng sẽ bị tịch thu mất (trừ 6 Giờ). Hãy luồn qua bụi chuối về căn cứ Lò Gạch Cũ nhấn [E] ghim ngay lên Bức Tường Gạch!`
-          : '🧱 Mẹo sinh tồn 72h: Các quan sát hiện trường được Chí ghi nhớ tạm trong đầu, còn tang vật trộm cầm tay phải đem về căn cứ Lò Gạch Cũ ghim giấy than củi lên Bức Tường Gạch để nối dây suy luận 4 Mắt xích!';
-      notebookList.appendChild(reminder);
-
-      const allClueEntries = [];
-      const seenIds = new Set();
-      for (const canon of CANONICAL_15_CLUES) {
-        seenIds.add(canon.id);
-        allClueEntries.push(lookupClueRecord(canon.id));
-      }
-      for (const c of registry.clues) {
-        if (isNonStoryLocalEntry(c) || seenIds.has(c.id)) continue;
-        seenIds.add(c.id);
-        allClueEntries.push(lookupClueRecord(c.id));
-      }
-
+      const preface = document.createElement('p');
+      preface.textContent = '“Ba ngày. Tìm ra đứa giết con tao và cuốn sổ.” — Bá Kiến';
+      notebookList.appendChild(preface);
+      const allClueEntries = [...discoveredClues].map(lookupClueRecord);
       const zoneGroups = new Map();
       allClueEntries.forEach((rec, idx) => {
         const zKey = rec.zone || 'Khu vực khảo sát Làng Vũ Đại';
@@ -5381,13 +5482,13 @@ async function initLangVuDai() {
           if (found) {
             const chips = [];
             if (st.pinnedClueIdsSet.has(rec.id)) {
-              chips.push(`<span class="clue-chip is-pinned-safe">🧱 Đã ghim Tường Lò Gạch</span>`);
+              chips.push(`<span class="clue-chip is-pinned-safe">Đã ghim</span>`);
             } else if (st.carriedTangiblesSet.has(rec.id) || rec.isStolenTangible) {
               chips.push(
-                `<span class="clue-chip is-carried-risk">⚠️ Giấu trong vạt áo (Chưa ghim)</span>`
+                `<span class="clue-chip is-carried-risk">⚠️ Giấu trong vạt áo</span>`
               );
             } else {
-              chips.push(`<span class="clue-chip">🧠 Trí nhớ tạm (Chờ phác than)</span>`);
+              chips.push(`<span class="clue-chip">Ghi nhớ</span>`);
             }
             for (const exp of Object.values(EXPERIMENT_UI_CATALOG)) {
               if (exp.clueId === rec.id) {
@@ -5407,22 +5508,23 @@ async function initLangVuDai() {
                 {
                   washedSilk: st.completedExperimentsSet.has('wash_silk_thread'),
                   highRes: false,
+                  unmarked: mobileControls.isTouchActive(),
                 }
               )}" alt="Tiêu bản ký họa" loading="lazy" /></div>`
             : '';
           art.innerHTML = `
             ${plateHtml}
-            <h4>${found ? rec.title : `Manh mối #${globalIdx} — Chưa phát hiện`}</h4>
-            <p>${
-              found
-                ? rec.body
-                : rec.isMicro
-                  ? 'Chi tiết vi mô: cần khêu Đèn Dầu nấc Sáng Rực [F] và giữ Độ Rượu đầm tay (>= 26) để soi rõ.'
-                  : 'Khảo sát hiện trường khu vực này hoặc thẩm vấn nhân chứng để thu thập.'
-            }</p>
+            <h4>${rec.title}</h4>
+            <p>${rec.body}</p>
             ${chipsHtml}
           `;
           if (found) {
+            art.dataset.notedClue = rec.id;
+            for (const observation of fieldNotes.get(rec.id) || []) {
+              const line = document.createElement('p');
+              line.textContent = '✎ ' + observation;
+              art.append(line);
+            }
             art.addEventListener('click', () => {
               notebookModal?.classList.add('hidden');
               if (startOverlay.classList.contains('hidden')) {
@@ -5441,12 +5543,12 @@ async function initLangVuDai() {
 
       const witnessSec = document.createElement('section');
       witnessSec.className = 'notebook-witness-section';
-      witnessSec.innerHTML = `<div class="notebook-zone-title">Lời Khai Nhân Chứng Đã Ghi Nhớ (${witnessNotesMap.size} / 13)</div>`;
+      witnessSec.innerHTML = `<div class="notebook-zone-title">Lời khai (${witnessNotesMap.size})</div>`;
       if (witnessNotesMap.size === 0) {
         const emptyP = document.createElement('p');
         emptyP.className = 'modal-hint';
         emptyP.textContent =
-          'Chưa hỏi chuyện nhân chứng nào. Hãy gặp Thị Nở, Ông Giáo, Thầy Lang Ký (khi Nghi Ngờ < 60%), Tự Lãng (Miếu Cổ) và Đội Tảo (Xóm Bắc).';
+          'Chưa ghi lời kể nào.';
         witnessSec.appendChild(emptyP);
       } else {
         const wGrid = document.createElement('div');
@@ -5454,10 +5556,16 @@ async function initLangVuDai() {
         for (const note of witnessNotesMap.values()) {
           const wCard = document.createElement('div');
           wCard.className = 'witness-note-card';
-          wCard.innerHTML = `
-            <div class="witness-note-name">${note.speaker} · <span style="font-weight:400;font-size:0.75rem;color:var(--text-muted)">${note.role}</span></div>
-            <div class="witness-note-line">“${note.line}”</div>
-          `;
+          const name = document.createElement('div');
+          name.className = 'witness-note-name';
+          name.textContent = [note.speaker, note.role].filter(Boolean).join(' · ');
+          wCard.appendChild(name);
+          for (const line of note.lines || [note.line]) {
+            const quote = document.createElement('p');
+            quote.className = 'witness-note-line';
+            quote.textContent = '“' + line + '”';
+            wCard.appendChild(quote);
+          }
           wGrid.appendChild(wCard);
         }
         witnessSec.appendChild(wGrid);
@@ -5467,21 +5575,15 @@ async function initLangVuDai() {
 
     if (notebookDeductionBoard) {
       notebookDeductionBoard.innerHTML = '';
-      const wallNotice = document.createElement('div');
-      wallNotice.className = 'vat-ao-reminder-banner';
-      wallNotice.innerHTML = isPlayerInsideKilnSafeHouse()
-        ? '🧱 Bạn đang ở trong căn cứ <strong>Lò Gạch Cũ</strong>! Hãy nhấn nút <strong>"Mở Bức Tường Phá Án Lò Gạch"</strong> phía trên (hoặc nhấn <code>[E]</code> trực tiếp vào vách gạch) để ghim ký họa than củi và căng dây gai đỏ!'
-        : '🧱 <strong>BẢN NHÁP TRÍ NHỚ NGOÀI HIỆN TRƯỜNG:</strong> Muốn ghim giấy than củi và căng dây gai đỏ giải khóa 4 Mắt xích, hãy quay về căn cứ <strong>Lò Gạch Cũ (-61.6, -7.3)</strong> nhấn <code>[E]</code> vào <strong>Bức Tường Phá Án Lò Gạch</strong> khi Độ Rượu nằm trong <strong>Vùng Vàng (26–65)</strong>!';
-      notebookDeductionBoard.appendChild(wallNotice);
-
       for (const g of gates) {
         const gId = g.id || g.gateId;
         const isSolved = st.solvedGatesSet.has(gId);
         const card = document.createElement('article');
         card.className = `deduction-gate-card ${isSolved ? 'is-solved' : ''}`;
         const actTag = g.actLabel || g.code || gId.toUpperCase();
-        const gTitle = g.title || g.name || gId;
-        const gQuestion = g.question || g.prompt || '';
+        const [subject, question] = questions[gId] || ['Ghi chép', ''];
+        const gTitle = isSolved ? g.title : subject;
+        const gQuestion = isSolved ? '' : question;
         const solvedConclusion =
           (g.conclusionTitle && g.conclusionText
             ? `${g.conclusionTitle} — ${g.conclusionText}`
@@ -5511,6 +5613,7 @@ async function initLangVuDai() {
   }
 
   function showSimpleInspector(tag, title, body, lockMessage = '') {
+    resetWitnessPanel();
     hideNpcWhisperImmediate();
     dismissMoAlarmBannerImmediate();
     hideInteractPromptImmediate();
@@ -5539,7 +5642,7 @@ async function initLangVuDai() {
     inspectorCheckpointToast?.classList.add('hidden');
     if (inspectorFooterEl) {
       inspectorFooterEl.innerHTML =
-        'Nhấn <kbd>Q</kbd> / <kbd>Esc</kbd> hoặc click ra ngoài để đóng · <kbd>1</kbd> nhấp rượu · <kbd>F</kbd> đèn dầu';
+        '<kbd>Q</kbd> / <kbd>Esc</kbd> Đóng';
     }
     hud?.classList.add('is-inspector-open');
     inspectorPanel.classList.remove('hidden');
@@ -5551,6 +5654,7 @@ async function initLangVuDai() {
   }
 
   function openForensicClueInspector(clueObj, keepCurrentTab = false, checkpointSavedLabel = '') {
+    resetWitnessPanel();
     hideNpcWhisperImmediate();
     dismissMoAlarmBannerImmediate();
     hideInteractPromptImmediate();
@@ -5565,29 +5669,30 @@ async function initLangVuDai() {
     activeInspectorClueRef = clueObj;
     activeInspectorTabCount = tabs.length;
 
-    inspectorTag.textContent = `${
-      isStandaloneStaticMode ? 'HỒ SƠ PHÁP Y HIỆN TRƯỜNG' : 'HỒ SƠ PHÁP Y HIỆN TRƯỜNG (C# MVC)'
-    } · ${rec.zone.toUpperCase()}`;
-    inspectorTitle.textContent = clueObj.title || rec.title;
+    inspectorTag.textContent = 'KÝ HỌA · ' + rec.zone.toUpperCase();
+    inspectorTitle.textContent = rec.title;
     inspectorLockNotice?.classList.add('hidden');
 
     const stForPlate = getMysteryStateSnapshot();
     const washedSilk = stForPlate.completedExperimentsSet.has('wash_silk_thread');
     if (inspectorSpecimenFrame && inspectorSpecimenImg) {
       if (!keepCurrentTab) {
+        inspectorDossierMain.scrollTop = 0;
+        inspectorSpecimenFrame.setAttribute('aria-pressed', 'false');
         inspectorSpecimenFrame.classList.remove('is-zoomed');
         inspectorPanel?.classList.remove('is-specimen-zoomed');
       }
       inspectorSpecimenImg.src = getForensicPlateDataUrl(clueId, {
         washedSilk,
         highRes: true,
+        unmarked: mobileControls.isTouchActive(),
       });
       const isRevealedSilk = clueId === 'clue-chi-to-hoa-hien' && washedSilk;
       inspectorSpecimenFrame.classList.toggle('is-washed-silk', isRevealedSilk);
       if (inspectorSpecimenCaption) {
         inspectorSpecimenCaption.textContent = isRevealedSilk
           ? '✓ Đã rửa rượu lộ tơ Hoa Hiên · Click phóng to'
-          : '🔍 Ký họa 1938 · Click phóng cận cảnh';
+          : 'Ký họa · Nhấn để xem gần';
       }
       inspectorSpecimenFrame.classList.remove('hidden');
       inspectorPanel?.classList.add('has-specimen');
@@ -5637,7 +5742,7 @@ async function initLangVuDai() {
         btn.className = `forensic-exp-btn ${isDone ? 'is-done' : ''}`;
         btn.dataset.experimentId = exp.id;
         btn.disabled = isDone;
-        btn.textContent = isDone ? exp.doneLabel : `🔬 ${exp.buttonLabel}`;
+        btn.textContent = isDone ? exp.doneLabel : `${exp.buttonLabel}`;
         if (!isDone) {
           btn.addEventListener('click', () => {
             activeInspectorTabIdx = Math.min(1, tabs.length - 1);
@@ -5651,25 +5756,9 @@ async function initLangVuDai() {
         const pinBtn = document.createElement('button');
         pinBtn.type = 'button';
         pinBtn.className = 'forensic-exp-btn';
-        pinBtn.textContent = '🧱 Ghim Ngay Tang Vật Lên Bức Tường Gạch Lò Gạch';
+        pinBtn.textContent = 'Ghim lên tường';
         pinBtn.addEventListener('click', () => openBrickWallModal(true));
         inspectorActionsEl.appendChild(pinBtn);
-      }
-
-      const canOfferSecretPact =
-        st.hasOriginalLedger &&
-        st.solvedGates.length >= 4 &&
-        clueId === 'clue-ao-lua-so-no-buong';
-      if (canOfferSecretPact) {
-        const pactBtn = document.createElement('button');
-        pactBtn.type = 'button';
-        pactBtn.className = 'forensic-exp-btn is-secret-pact';
-        pactBtn.textContent = '🛶 Dùng Sổ Nợ Gốc Tống Tiền Đưa Thị Nở Trốn Đi (Kết Cục Ẩn)';
-        pactBtn.addEventListener('click', () => {
-          closeInspectorPanel(false);
-          handleTrialFinaleChoice('blackmail_bargain');
-        });
-        inspectorActionsEl.appendChild(pactBtn);
       }
 
       inspectorActionsEl.classList.toggle('hidden', inspectorActionsEl.children.length === 0);
@@ -5681,7 +5770,7 @@ async function initLangVuDai() {
         inspectorCheckpointToast.classList.remove('hidden');
       } else if (rec.isStolenTangible && !getMysteryStateSnapshot().pinnedClueIdsSet.has(clueId)) {
         inspectorCheckpointToast.textContent =
-          '⚠️ Đã giấu tang vật vào vạt áo! Hãy chạy về Lò Gạch Cũ ghim lên Tường Gạch kẻo bị Tuần Đinh tịch thu!';
+          'Đã cất trong vạt áo.';
         inspectorCheckpointToast.classList.remove('hidden');
       } else {
         inspectorCheckpointToast.classList.add('hidden');
@@ -5691,12 +5780,15 @@ async function initLangVuDai() {
     if (inspectorFooterEl) {
       inspectorFooterEl.innerHTML =
         tabs.length > 1
-          ? 'Click chuột hoặc <kbd>←</kbd><kbd>→</kbd> chuyển mục · <kbd>Q</kbd> / <kbd>Esc</kbd> đóng · <kbd>1</kbd> rượu · <kbd>F</kbd> đèn · <kbd>Tab</kbd> Vạt Áo'
+          ? '<kbd>←</kbd> <kbd>→</kbd> Chuyển mục · <kbd>Esc</kbd> Đóng'
           : defaultInspectorFooterHtml ||
             'Nhấn <kbd>Q</kbd> / <kbd>Esc</kbd> đóng · <kbd>1</kbd> rượu · <kbd>F</kbd> đèn · <kbd>Tab</kbd> Vạt Áo';
     }
     hud?.classList.add('is-inspector-open');
     inspectorPanel.classList.remove('hidden');
+    if (mobileControls.isTouchActive()) {
+      updateMobilePlate({clueId, title:rec.title, body:activeTab.body, washedSilk, keepCurrentTab});
+    }
     releasePointerLockForInspector();
   }
 
@@ -5705,15 +5797,15 @@ async function initLangVuDai() {
     const surv = st.survival;
     if (mode === 'chao_hanh') {
       showSimpleInspector(
-        'CĂN CỨ LÒ GẠCH CŨ · HƠI ẤM THỊ NỞ',
-        'Nồi Cháo Hành Nóng Hổi Bên Bếp Tro Lò Gạch',
-        'Giữa đáy lò gạch ẩm lạnh sương đêm, nồi đất cháo hành Thị Nở mang sang vẫn còn bốc khói thơm nồng mùi hành hoa. Húp một bát cháo nóng sẽ hồi phục 100% Thể Lực và kéo Độ Rượu của Chí Phèo về đúng 45 (Tâm Vùng Vàng Sáng Trí 26–65) để căng dây phá án.'
+        'Lò gạch cũ · Bếp tro',
+        'Nồi cháo hành',
+        'Dưới đáy lò ẩm lạnh, nồi đất Thị Nở mang sang vẫn còn bốc khói. Mùi hành hoa thơm nồng.'
       );
     } else {
       showSimpleInspector(
-        `CĂN CỨ LÒ GẠCH CŨ · QUỸ THỜI GIAN CÒN ${surv.hoursRemaining.toFixed(1)} GIỜ`,
-        'Ổ Rơm Nghỉ Đêm & Giao Việc Bí Mật Cho Thị Nở',
-        'Trước khi ngả lưng ngủ qua 6 tiếng trên ổ rơm (hồi đầy Thể Lực, nấu mẻ Cháo Hành mới & tự động ghim mọi tang vật trong vạt áo lên Tường Gạch), bạn có thể dặn Thị Nở đi làm giúp 1 việc mà đám tuần đinh không mảy may nghi ngờ.'
+        `Lò gạch cũ · Còn ${surv.hoursRemaining.toFixed(1).replace('.', ',')} giờ`,
+        'Ổ rơm bên vách lò',
+        'Chí giũ lại ổ rơm. Ngoài cửa lò, trời còn tối. Ngủ một giấc cũng mất sáu tiếng.'
       );
     }
     if (!inspectorActionsEl) return;
@@ -5722,17 +5814,31 @@ async function initLangVuDai() {
     const chaoBtn = document.createElement('button');
     chaoBtn.type = 'button';
     chaoBtn.className = 'forensic-exp-btn';
-    chaoBtn.textContent = '🥣 Húp Bát Cháo Hành (100% Thể Lực · Rượu Về Vùng Vàng 45)';
-    chaoBtn.addEventListener('click', () => eatChaoHanhAction());
+    chaoBtn.textContent = surv.chaoHanhAvailableToday ? 'Ăn cháo hành' : 'Nồi cháo đã cạn';
+    chaoBtn.disabled = !surv.chaoHanhAvailableToday;
+    chaoBtn.addEventListener('click', () => {
+      if (eatChaoHanhAction().ok) {
+        chaoBtn.textContent = 'Nồi cháo đã cạn';
+        chaoBtn.disabled = true;
+      }
+    });
     inspectorActionsEl.appendChild(chaoBtn);
+    if (mobileControls.isTouchActive()) {
+      const drink = document.createElement('button');
+      drink.type = 'button';
+      drink.className = 'forensic-exp-btn';
+      drink.textContent = 'Nhấp rượu';
+      drink.addEventListener('click', () => drinkWineAction(true));
+      inspectorActionsEl.appendChild(drink);
+    }
 
     const taskBaitBtn = document.createElement('button');
     taskBaitBtn.type = 'button';
     taskBaitBtn.className = `forensic-exp-btn ${surv.thiNoTaskToday === 'fetch_dog_bait' ? 'is-done' : ''}`;
     taskBaitBtn.textContent =
       surv.thiNoTaskToday === 'fetch_dog_bait'
-        ? '✓ Đã dặn Thị Nở vét Cơm Nguội (+3 khi ngủ dậy)'
-        : '🍙 Nhờ Thị Nở mang Cơm Nguội & Xương dụ chó (+3 khi ngủ dậy)';
+        ? '✓ Đã nhờ Thị mang cơm'
+        : 'Nhờ Thị mang cơm';
     taskBaitBtn.addEventListener('click', () => {
       assignThiNoTaskAction('fetch_dog_bait');
       openKilnSafeHouseInspector(mode);
@@ -5744,27 +5850,30 @@ async function initLangVuDai() {
     taskAshBtn.className = `forensic-exp-btn ${surv.thiNoTaskToday === 'scout_kitchen_ash' ? 'is-done' : ''}`;
     taskAshBtn.textContent =
       surv.thiNoTaskToday === 'scout_kitchen_ash'
-        ? '✓ Đã dặn Thị Nở bới tro bếp sau nhà Bá Kiến'
-        : '🔥 Nhờ Thị Nở mò đống tro bếp sau nhà Bá Kiến tìm vật lạ';
+        ? 'Thị đã nhận lời ghé bếp'
+        : 'Nhờ Thị ghé qua bếp nhà cụ Bá';
     taskAshBtn.addEventListener('click', () => {
       assignThiNoTaskAction('scout_kitchen_ash');
       openKilnSafeHouseInspector(mode);
     });
-    inspectorActionsEl.appendChild(taskAshBtn);
+    if (witnessNotesMap.has('npc-thi-no') && !discoveredClues.has('clue-ba-la-ngon-bep')) {
+      inspectorActionsEl.appendChild(taskAshBtn);
+    }
 
     const sleepBtn = document.createElement('button');
     sleepBtn.type = 'button';
     sleepBtn.className = 'forensic-exp-btn';
-    sleepBtn.textContent = '🛏️ Ngủ Trên Ổ Rơm (+6 Giờ · Hồi sức & nhận đồ Thị Nở)';
+    sleepBtn.textContent = 'Ngủ 6 giờ';
     sleepBtn.addEventListener('click', () => restAtKilnAction(6));
     inspectorActionsEl.appendChild(sleepBtn);
 
     const wallBtn = document.createElement('button');
     wallBtn.type = 'button';
     wallBtn.className = 'forensic-exp-btn';
-    wallBtn.textContent = '🧱 Mở Bức Tường Gạch Ký Họa Than Củi';
+    wallBtn.textContent = 'Xem tường ký họa';
     wallBtn.addEventListener('click', () => openBrickWallModal(true));
     inspectorActionsEl.appendChild(wallBtn);
+    wallBtn.dataset.kiln = "true";
 
     inspectorActionsEl.classList.remove('hidden');
   }
@@ -5776,111 +5885,157 @@ async function initLangVuDai() {
     const suspectMeta = mysteryCtrl?.getSuspectById?.(npcId) || null;
     const alreadyBusted = st.bustedNpcIdsSet.has(npcId);
     let lockMsg = '';
+    const pursued = stealthSystem?.getUiState?.()?.alertLevel === 'chase';
+    const branchLine = pursued ? '' : mysteryCtrl.storyTalk(npcId);
+    _npcBrainContext.mysteryState = getMysteryStateSnapshot();
+    if (branchLine) line = branchLine;
     let bodyLine = line;
 
     if (npcId === 'npc-lang-ky' && surv.suspicion >= 60) {
-      lockMsg = `⚠️ Độ Nghi Ngờ quá cao (${Math.round(surv.suspicion)}% >= 60%) — Thầy Lang Ký sợ vạ lây nhà Bá Kiến nên khép chặt cửa hiệu thuốc, từ chối cho xem đơn thuốc gốc!`;
+      lockMsg = 'Thầy Lang Ký khép cửa hiệu thuốc.';
       bodyLine =
         'Ấy chết, bác Chí đi ngay cho! Khắp chợ đang đồn ầm bác bị tuần đinh truy lùng chuyện cậu Lý Cường, tôi làm nghề bốc thuốc hiền lành không dám dây vào đâu!';
-    } else if (suspectMeta) {
+    } else if (suspectMeta && !pursued && !branchLine) {
       bodyLine = alreadyBusted
         ? `${suspectMeta.bustedConfession}`
-        : `${line}\n\n🤥 Lời khai có dấu hiệu che giấu: ${suspectMeta.lieStatement}`;
+        : line;
     }
 
+    function rememberStatement(statement) {
+      const previous = witnessNotesMap.get(npcId);
+      const lines = previous?.lines || (previous?.line ? [previous.line] : []);
+      if (statement && !lines.includes(statement)) {
+        witnessNotesMap.set(npcId, { id: npcId, speaker, role, lines: [...lines, statement] });
+      }
+      saveProgress();
+    }
+    if (!pursued) {
+      if (!branchLine && !alreadyBusted && !lockMsg) {
+        talkTurns.set(npcObj.id, (talkTurns.get(npcObj.id) || 0) + 1);
+      }
+      rememberStatement(bodyLine);
+    }
     showSimpleInspector(
-      suspectMeta
-        ? `NGHI PHẠM #${suspectMeta.order}/9 · ${String(role || 'LÀNG VŨ ĐẠI').toUpperCase()}`
-        : `LỜI KỂ NHÂN CHỨNG · ${String(role || 'LÀNG VŨ ĐẠI').toUpperCase()}`,
+      String(role || 'Làng Vũ Đại').toUpperCase(),
       speaker || 'Người dân Vũ Đại',
       bodyLine,
       lockMsg
     );
+    if (mobileControls.isTouchActive()) {
+      inspectorPanel.dataset.npcId = npcId;
+      inspectorPanel.classList.add('is-npc-dialogue');
+    }
 
     if (!inspectorActionsEl) return;
     inspectorActionsEl.innerHTML = '';
 
-    // Present Evidence ("Rút Tang Vật Bóc Mẽ Nói Dối") for all 9 Suspects!
-    if (suspectMeta && !alreadyBusted && !(npcId === 'npc-lang-ky' && surv.suspicion >= 60)) {
-      const togglePresentBtn = document.createElement('button');
-      togglePresentBtn.type = 'button';
-      togglePresentBtn.id = 'btn-open-present-evidence';
-      togglePresentBtn.className = 'forensic-exp-btn';
-      togglePresentBtn.textContent = `📜 Rút Tang Vật Bóc Mẽ Lời Nói Dối Của ${suspectMeta.shortName}...`;
-
+    if (suspectMeta && !alreadyBusted && !pursued && !lockMsg) {
+      const challenge = mysteryCtrl.witnessChallenge(npcId);
+      const onPhone = inspectorPanel.classList.contains('is-npc-dialogue');
+      const canQuestion = !challenge.blocked && st.discoveredClueIds.length >= 2;
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.id = 'btn-open-present-evidence';
+      toggle.className = 'forensic-exp-btn';
+      toggle.textContent = challenge.blocked ? 'Chưa muốn nói thêm' : 'Chất vấn lời khai';
+      toggle.disabled = challenge.blocked;
       const drawer = document.createElement('div');
       drawer.id = 'present-evidence-drawer';
       drawer.className = 'present-evidence-drawer hidden';
-
-      const availIds = st.discoveredClueIds;
-      if (availIds.length === 0) {
-        drawer.innerHTML =
-          '<div style="font-size:0.77rem;color:#e8cfa2;">Bạn chưa thu thập tờ ký họa / tang vật nào trong Vạt Áo để đưa ra bóc mẽ!</div>';
+      toggle.setAttribute('aria-controls', drawer.id);
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.addEventListener('click', () => {
+        audio.playPaperRustle();
+        const hidden = drawer.classList.toggle('hidden');
+        toggle.setAttribute('aria-expanded', String(!hidden));
+        if (onPhone && canQuestion) {
+          inspectorPanel.classList.toggle('is-questioning', !hidden);
+          inspectorPanel.scrollTop = 0;
+          inspectorActionsEl.scrollTop = 0;
+          if (hidden) toggle.focus({preventScroll:true});
+        } else if (!hidden) drawer.scrollIntoView({block:'nearest'});
+      });
+      inspectorActionsEl.append(toggle, drawer);
+      if (challenge.blocked) {
+        drawer.classList.remove('hidden');
+        toggle.setAttribute('aria-expanded','true');
+        drawer.textContent = onPhone ? '“Có gì mới thì hãy quay lại. Giờ để tôi yên.”'
+          : 'Người này đã mất kiên nhẫn. Cần một tình tiết mới hoặc chờ 6 giờ kể từ lần chất vấn.';
+      } else if (st.discoveredClueIds.length < 2) {
+        drawer.textContent = 'Chưa đủ hai ký họa để đối chiếu lời kể.';
       } else {
-        const optsHtml = availIds
-          .map((cid) => {
-            const rec = lookupClueRecord(cid);
-            return `<option value="${cid}">${rec.title}</option>`;
-          })
-          .join('');
-        drawer.innerHTML = `
-          <div class="present-evidence-row">
-            <select id="sel-present-evidence-clue" class="present-evidence-select" aria-label="Chọn tang vật bóc mẽ">
-              ${optsHtml}
-            </select>
-            <button type="button" id="btn-confirm-present-evidence" class="primary-btn">
-              ⚡ Dí Tang Vật Bóc Mẽ!
-            </button>
-          </div>
-        `;
-        drawer.querySelector('#btn-confirm-present-evidence')?.addEventListener('click', () => {
-          const chosenClue = drawer.querySelector('#sel-present-evidence-clue')?.value || '';
-          audio.unlockFromGesture?.();
-          audio.ensureStarted();
+        const makeSelect = (id, prompt, options) => {
+          const select = document.createElement('select');
+          select.className = 'present-evidence-select';
+          select.id = id;
+          select.setAttribute('aria-label', prompt);
+          select.add(new Option(prompt, ''));
+          for (const [value, title] of options) select.add(new Option(title, value));
+          drawer.appendChild(select);
+          return select;
+        };
+        const choices = st.discoveredClueIds.map(id => [id,lookupClueRecord(id).title])
+          .sort((a,b) => a[1].localeCompare(b[1],'vi'));
+        const subject = makeSelect('sel-witness-topic','Hỏi về…',challenge.topics.entries());
+        const first = makeSelect('sel-present-evidence-clue','Ký họa thứ nhất',choices);
+        const second = makeSelect('sel-witness-support','Ký họa đối chiếu',choices);
+        const submit = document.createElement('button');
+        submit.type = 'button';
+        submit.className = 'forensic-exp-btn';
+        submit.id = 'btn-confirm-present-evidence';
+        submit.disabled = true;
+        submit.textContent = 'Chất vấn';
+        const risk = document.createElement('small');
+        risk.textContent = 'Nếu suy luận sai, nghi ngờ tăng 12 điểm và nhân chứng sẽ tạm im lặng.';
+        if (onPhone) {
+          const back = document.createElement('button');
+          back.type = 'button';
+          back.id = 'btn-back-testimony';
+          back.className = 'forensic-exp-btn';
+          back.textContent = 'Quay lại';
+          back.addEventListener('click', () => toggle.click());
+          drawer.appendChild(back);
+        } else drawer.appendChild(risk);
+        drawer.appendChild(submit);
+        drawer.addEventListener('change', () => {
+          for (const option of second.options) option.disabled = !!option.value && option.value === first.value;
+          if (first.value === second.value) second.value = '';
+          submit.disabled = !(subject.value && first.value && second.value);
+        });
+        submit.addEventListener('click', () => {
           audio.playPaperRustle();
-          const bustRes = mysteryCtrl?.presentEvidenceToNpc?.(npcId, chosenClue);
-          syncClueProgressUi();
-          syncStealthHudDirty();
-          updateCompassAndRadar();
-          if (bustRes?.trueGameOver) {
-            applyAndPlaySoftFail('suspicion_max');
+          const result = mysteryCtrl.presentEvidenceToNpc(npcId,first.value,second.value,Number(subject.value));
+          inspectorPanel.classList.remove('is-questioning');
+          if (result.trueGameOver) {
+            applyAndPlaySoftFail('suspicion_100', null, result);
             return;
           }
-          if (bustRes?.busted) {
-            npcObj?.onTalk?.();
-            if (inspectorBody) {
-              inspectorBody.textContent = bustRes.message;
-            }
-            if (inspectorCheckpointToast) {
-              inspectorCheckpointToast.textContent = bustRes.autoCleared
-                ? `✓ ĐÃ BÓC MẼ LỜI NÓI DỐI! (-4% Nghi Ngờ · Đã đóng dấu [✕ Loại trừ ${suspectMeta.shortName}] trên Tường Lò Gạch!)`
-                : `✓ ĐÃ ĐÁNH TRÚNG TỬ HUYỆT CỦA ${suspectMeta.name.toUpperCase()}! (-4% Nghi Ngờ)`;
-              inspectorCheckpointToast.classList.remove('hidden');
-            }
-            togglePresentBtn.remove();
-            drawer.remove();
-            inspectorActionsEl.classList.toggle('hidden', inspectorActionsEl.children.length === 0);
-          } else if (inspectorCheckpointToast) {
-            inspectorCheckpointToast.textContent =
-              bustRes?.message || 'Tang vật không ăn nhập — bị chửi đuổi (+12% Nghi Ngờ)!';
+          syncStealthHudDirty();
+          updateCompassAndRadar();
+          npcObj?.onTalk?.();
+          inspectorBody.textContent = result.message;
+          if (onPhone) inspectorPanel.dataset.reaction = result.busted ? 'admit' : 'avoid';
+          inspectorBody.scrollTop = 0;
+          toggle.remove();
+          drawer.remove();
+          if (result.busted) rememberStatement(result.message);
+          else saveProgress();
+          if (inspectorCheckpointToast) {
+            inspectorCheckpointToast.textContent = result.busted
+              ? 'Đã ghi thêm lời khai vào sổ tay.'
+              : onPhone ? 'Người đối diện quay đi, dè chừng.' : 'Nhân chứng ngừng trả lời. Nghi ngờ tăng 12 điểm.';
             inspectorCheckpointToast.classList.remove('hidden');
           }
+          inspectorActionsEl.classList.toggle('hidden', !inspectorActionsEl.children.length);
         });
       }
-
-      togglePresentBtn.addEventListener('click', () => {
-        audio.playPaperRustle();
-        drawer.classList.toggle('hidden');
-      });
-      inspectorActionsEl.appendChild(togglePresentBtn);
-      inspectorActionsEl.appendChild(drawer);
     }
 
     if (npcId === 'npc-lang-ky' && surv.suspicion < 60 && !discoveredClues.has('clue-don-thuoc-lang-ky')) {
       const rxBtn = document.createElement('button');
       rxBtn.type = 'button';
       rxBtn.className = 'forensic-exp-btn';
-      rxBtn.textContent = '📜 Đối chiếu Sổ Đơn Thuốc Bổ Thận Gốc của Lý Cường';
+      rxBtn.textContent = 'Xin xem sổ thuốc';
       rxBtn.addEventListener('click', () => {
         discoveredClues.add('clue-don-thuoc-lang-ky');
         mysteryCtrl?.discoverClue?.('clue-don-thuoc-lang-ky', getCurrentPlayerWakePose());
@@ -5895,19 +6050,31 @@ async function initLangVuDai() {
       const sipBtn = document.createElement('button');
       sipBtn.type = 'button';
       sipBtn.className = 'forensic-exp-btn';
-      sipBtn.textContent = '🍶 Xin Tự Lãng nhấp ké một ngụm rượu đầm tay (+24 Độ Rượu)';
+      sipBtn.textContent = 'Xin Tự Lãng một ngụm rượu';
       sipBtn.addEventListener('click', () => drinkWineAction(true));
       inspectorActionsEl.appendChild(sipBtn);
 
-      if (surv.inventory.silverCoins > 0 || surv.inventory.wineSips > 0) {
+      if (!st.raw.bribedNpcIds?.includes('npc-tu-lang') &&
+          (surv.inventory.silverCoins > 0 || surv.inventory.wineSips > 0)) {
         const bribeBtn = document.createElement('button');
         bribeBtn.type = 'button';
         bribeBtn.className = 'forensic-exp-btn';
-        bribeBtn.textContent = '🪙 Chuốc rượu / Đút 1 hào bạc hỏi người thuê truyền lời nhắn ma';
+        bribeBtn.textContent = 'Biếu một hào hoặc mời rượu để hỏi thêm';
         bribeBtn.addEventListener('click', () => {
           audio.playPaperRustle();
           if (typeof mysteryCtrl?.bribeWitness === 'function') {
-            mysteryCtrl.bribeWitness('npc-tu-lang');
+            const response = mysteryCtrl.bribeWitness('npc-tu-lang');
+            if (!response.ok) {
+              inspectorBody.textContent = response.reason;
+              return;
+            }
+            inspectorBody.textContent = response.confession;
+            bribeBtn.remove();
+            getMysteryStateSnapshot();
+            rememberStatement(response.confession);
+            syncClueProgressUi();
+            syncStealthHudDirty();
+            return;
           } else if (localSurvivalFallback.silverCoins > 0) {
             localSurvivalFallback.silverCoins--;
           } else if (localSurvivalFallback.wineSips > 0) {
@@ -5926,7 +6093,7 @@ async function initLangVuDai() {
       extortBtn.type = 'button';
       extortBtn.className = 'forensic-exp-btn';
       extortBtn.textContent =
-        '🔪 Chửi đổng & Ăn vạ ép Tự Lãng khai (+2 Hào bạc, +1 Rượu · -22 Thể Lực, +18 Nghi Ngờ)';
+        'Ép Tự Lãng khai · −22 thể lực, +18 nghi ngờ';
       extortBtn.addEventListener('click', () =>
         executeSlashFaceExtort('npc-tu-lang', { playCutscene: true })
       );
@@ -5938,7 +6105,7 @@ async function initLangVuDai() {
       extortBtn.type = 'button';
       extortBtn.className = 'forensic-exp-btn';
       extortBtn.textContent =
-        '🔪 Rạch mặt ăn vạ trấn lột Đội Tảo (+2 Hào bạc, +1 Bầu rượu · -22 Thể Lực, +18 Nghi Ngờ)';
+        'Ăn vạ Đội Tảo · −22 thể lực, +18 nghi ngờ';
       extortBtn.addEventListener('click', () =>
         executeSlashFaceExtort('npc-doi-tao', { playCutscene: true })
       );
@@ -5949,7 +6116,7 @@ async function initLangVuDai() {
       const safeBtn = document.createElement('button');
       safeBtn.type = 'button';
       safeBtn.className = 'forensic-exp-btn';
-      safeBtn.textContent = '🥣 Húp Cháo Hành & Nhờ Thị Nở Đi Dò La';
+      safeBtn.textContent = 'Ghé bếp cùng Thị Nở';
       safeBtn.addEventListener('click', () => openKilnSafeHouseInspector('chao_hanh'));
       inspectorActionsEl.appendChild(safeBtn);
     }
@@ -5960,8 +6127,8 @@ async function initLangVuDai() {
       confrontBtn.className = 'forensic-exp-btn';
       const accObj = st.accusedSuspectId ? mysteryCtrl?.getSuspectById?.(st.accusedSuspectId) : null;
       confrontBtn.textContent = accObj
-        ? `🔥 Đánh Trống Đối Chất Cụ Bá — Chỉ Mặt Buộc Tội ${accObj.name}!`
-        : '🔥 Vạch Mặt Hung Thủ — Mở Đối Chất Ngay Tại Sân Bá Kiến!';
+        ? `Đối chất · Buộc tội ${accObj.name}!`
+        : 'Đối chất tại sân Bá Kiến';
       confrontBtn.addEventListener('click', () => {
         closeInspectorPanel(false);
         launchCourtroomOrEarlyEnding();
@@ -5969,6 +6136,21 @@ async function initLangVuDai() {
       inspectorActionsEl.appendChild(confrontBtn);
     }
 
+    if (npcId === 'npc-lao-lai-do' && !pursued) {
+      const leave = document.createElement('button');
+      leave.className = 'forensic-exp-btn';
+      leave.textContent = 'Thuê đò rời Vũ Đại';
+      leave.onclick = () => presentStory(['Rời làng ngay?', 'Chí sẽ mang tiếng oan. Ván này kết thúc khi đò rời bến.',
+        [['stay', 'Ở lại điều tra'], ['go', 'Xuống đò']]], action => {
+        closeInspectorPanel(false);
+        if (action === 'go') {
+          const result = mysteryCtrl.escapeVillage();
+          if (result.ok) return openEndingVictoryModal(result.endingId, result.ending);
+        }
+        enterFirstPerson();
+      });
+      inspectorActionsEl.append(leave);
+    }
     inspectorActionsEl.classList.toggle('hidden', inspectorActionsEl.children.length === 0);
   }
 
@@ -6005,6 +6187,29 @@ async function initLangVuDai() {
     label: 'Neo đò bước xuống (WASD chèo đò · Space nhảy rời đò)',
   };
 
+  // Name only what can be seen from a step away. Keep deductions in the notebook.
+  const nearbyObjects = {
+    'clue-vet-dao-nguc': 'chuôi dao',
+    'clue-vet-mau-ao-chi': 'vạt áo',
+    'clue-sac-mat-tu-thi': 'khuôn mặt',
+    'clue-de-giay-kho': 'đôi giày',
+    'clue-vet-hoen-tu-thi': 'lưng áo',
+    'clue-tu-the-co-cung': 'cánh tay',
+    'clue-chi-to-hoa-hien': 'chân phản',
+    'clue-ao-lua-so-no-buong': 'rương gỗ',
+    'clue-ba-la-ngon-bep': 'đống tro',
+    'clue-khay-thuoc-phien': 'khay đèn',
+    'clue-guoc-moc-ba-ba': 'đôi guốc',
+    'clue-dan-cho-ba-kien': 'đàn chó',
+    'clue-don-thuoc-lang-ky': 'gói thuốc',
+    'clue-dong-bac-tu-lang': 'đồng bạc',
+    'clue-dau-chan-doi-tao': 'mặt đất',
+    'clue-goi-ba-lao-hac': 'gói giấy',
+    'clue-sach-duoc-ong-giao': 'quyển sách',
+    'clue-vet-keo-ben-do': 'bờ đất',
+    'clue-vo-dao-hau-cung': 'giá gỗ',
+  };
+
   function findBestInteraction() {
     if (playerPhysics.rowingBoat) {
       _rowingBoatCandidate.item = playerPhysics.rowingBoat;
@@ -6032,9 +6237,12 @@ async function initLangVuDai() {
       const invDist = 1 / dist;
       _interactToTarget.set(dx * invDist, dy * invDist, dz * invDist);
       const align = _interactCamDir.dot(_interactToTarget);
-      if (align < 0.42 && dist > 1.85) return;
+      // Several details on the body are within arm's reach at once.
+      // Let the gaze select each one instead of always taking the nearest.
+      const detail = type === 'clue' && Object.hasOwn(observations, item.id);
+      if (detail ? align < 0.78 : align < 0.42 && dist > 1.85) return;
 
-      const score = dist * (1.35 - align * 0.5);
+      const score = detail ? 5 * (1 - align) + 0.12 * dist : dist * (1.35 - align * 0.5);
       if (score < bestScore) {
         bestScore = score;
         hasBest = true;
@@ -6046,17 +6254,20 @@ async function initLangVuDai() {
 
     for (let i = 0; i < registry.doors.length; i++) {
       const d = registry.doors[i];
-      consider('door', d, d.pos, 3.6, d.isOpen ? d.labelClose : d.labelOpen);
+      consider('door', d, d.pos, 3.6, d.isOpen ? 'Đóng cửa' : 'Mở cửa');
     }
     for (let i = 0; i < registry.clues.length; i++) {
       const c = registry.clues[i];
       if (c.disabled) continue;
-      consider('clue', c, c.pos, c.radius, c.prompt);
+      const known = Object.hasOwn(observations, c.id);
+      const label = known ? (discoveredClues.has(c.id) ? 'Xem lại ' : 'Quan sát ') + (nearbyObjects[c.id] || 'vật lạ') :
+        c.isKilnCrimeWall ? 'Xem tường gạch' : c.isCourtyardConfrontation ? 'Đánh trống' : c.prompt;
+      consider('clue', c, c.pos, known ? Math.min(c.radius, 2.35) : c.radius, label);
     }
     for (let i = 0; i < registry.npcs.length; i++) {
       const n = registry.npcs[i];
       if (n.disabled) continue;
-      consider('npc', n, n.pos, n.radius, n.prompt);
+      consider('npc', n, n.pos, n.radius, isVictoryDrumEntry(n) ? 'Đánh trống' : 'Trò chuyện');
     }
     for (let i = 0; i < registry.boats.length; i++) {
       const b = registry.boats[i];
@@ -6095,7 +6306,6 @@ async function initLangVuDai() {
     } else if (activeCandidate.type === 'clue') {
       const c = activeCandidate.item;
       const cid = String(c.id || '');
-
       // Diegetic Lò Gạch Safe House & Courtyard Confrontation & Forageable World Hotspots
       if (/crime-wall|brick-wall|tuong-pha-an|tuong-lo-gach|kiln-wall/i.test(cid) || c.isKilnCrimeWall) {
         openBrickWallModal(true);
@@ -6126,7 +6336,7 @@ async function initLangVuDai() {
           localSurvivalFallback.wineSips += 2;
         }
         syncStealthHudDirty();
-        showNpcWhisper('🍶 Nhặt được vò rượu đế giấu góc bếp (+2 ngụm rượu)!', 'ally', `forage:${cid}`, 0.5);
+        showNpcWhisper('Nhặt được vò rượu đế giấu góc bếp (+2 ngụm rượu)!', 'ally', `forage:${cid}`, 0.5);
         return;
       }
       if (/rice-bait-bowl|com-nguoi-bo/i.test(cid)) {
@@ -6138,7 +6348,7 @@ async function initLangVuDai() {
           localSurvivalFallback.dogBaits += 2;
         }
         syncStealthHudDirty();
-        showNpcWhisper('🍙 Vét được hai nắm cơm nguội & xương ống (+2 mồi dụ chó)!', 'ally', `forage:${cid}`, 0.5);
+        showNpcWhisper('Vét được hai nắm cơm nguội & xương ống (+2 mồi dụ chó)!', 'ally', `forage:${cid}`, 0.5);
         return;
       }
 
@@ -6154,7 +6364,7 @@ async function initLangVuDai() {
         audio.playPaperRustle();
         showSimpleInspector(
           'CHƯA ĐỦ ĐIỀU KIỆN KHÁM XÉT PHÁP Y',
-          c.title || lookupClueRecord(c.id).title,
+          'Khám xét',
           'Chí Phèo chưa thể thu thập hoặc soi rõ vật chứng này ở trạng thái hiện tại.',
           gateCheck.reason
         );
@@ -6168,12 +6378,17 @@ async function initLangVuDai() {
       } else if (isPlayerInsideKilnSafeHouse()) {
         localSurvivalFallback.pinnedClueIds.add(c.id);
       }
-      if (c.id === 'clue-ao-lua-so-no-buong') {
+      if (!mysteryCtrl && c.id === 'clue-ao-lua-so-no-buong') {
         localSurvivalFallback.hasOriginalLedger = true;
       }
       if (mysteryCtrl) {
         if (typeof mysteryCtrl.discoverClue === 'function') {
-          mysteryCtrl.discoverClue(c.id, { lanternMode: currentLanternMode });
+          const result = mysteryCtrl.discoverClue(c.id, { lanternMode: currentLanternMode });
+          if (result.ended) {
+            discoveredClues.delete(c.id);
+            openEndingVictoryModal(result.endingId, mysteryCtrl.getTrialState().ending);
+            return;
+          }
         } else if (typeof mysteryCtrl.onClueDiscovered === 'function') {
           mysteryCtrl.onClueDiscovered(c.id, { lanternMode: currentLanternMode });
         }
@@ -6190,21 +6405,7 @@ async function initLangVuDai() {
 
       openForensicClueInspector(c, false, '');
 
-      if (!isStandaloneStaticMode && !c.localOnly) {
-        try {
-          const res = await fetch('/api/world/clues/discover', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clueId: c.id }),
-          });
-          if (res.ok) {
-            const dto = await res.json();
-            syncClueProgressUi(getFoundStoryClueCount(), dto.state?.totalClues ?? getTotalStoryClues());
-          }
-        } catch (err) {
-          console.warn('[MVC Sync] Clue sync warning:', err);
-        }
-      }
+      saveProgress();
     } else if (activeCandidate.type === 'npc') {
       const n = activeCandidate.item;
       if (isVictoryDrumEntry(n)) {
@@ -6217,6 +6418,7 @@ async function initLangVuDai() {
       const mState = getMysteryStateSnapshot();
       mysteryCtrl?.recordWitnessTalk?.(n.id);
       mysteryCtrl?.onWitnessTalked?.(n.id);
+      mState.talkTurn = talkTurns.get(n.id) || 0;
       const dynamicLine =
         ecoSystem?.npcSystem?.resolveNpcDialogue?.(
           n.id,
@@ -6225,42 +6427,8 @@ async function initLangVuDai() {
           stealthSystem?.getUiState?.(),
           mState
         ) || null;
-      if (!isStandaloneStaticMode && !n.localOnly) {
-        try {
-          const res = await fetch(`/api/world/npcs/${encodeURIComponent(n.id)}/talk`, {
-            method: 'POST',
-          });
-          if (res.ok) {
-            const reply = await res.json();
-            const lineToShow = dynamicLine || reply.line;
-            if (!(n.id === 'npc-lang-ky' && mState.survival.suspicion >= 60)) {
-              witnessNotesMap.set(n.id, {
-                id: n.id,
-                speaker: reply.speaker || n.speaker,
-                role: reply.role || n.role,
-                line: lineToShow,
-              });
-            }
-            openWitnessInspector(n, reply.speaker || n.speaker, reply.role || n.role, lineToShow);
-            return;
-          }
-        } catch (err) {
-          console.warn('[MVC Sync] Witness sync fallback:', err);
-        }
-      }
-      let fallbackLine = dynamicLine;
-      if (!fallbackLine) {
-        fallbackLine = n.lines[n.lineIdx % n.lines.length];
-        n.lineIdx++;
-      }
-      if (!(n.id === 'npc-lang-ky' && mState.survival.suspicion >= 60)) {
-        witnessNotesMap.set(n.id, {
-          id: n.id,
-          speaker: n.speaker,
-          role: n.role,
-          line: fallbackLine,
-        });
-      }
+      const turn = talkTurns.get(n.id) || 0;
+      const fallbackLine = dynamicLine || n.lines?.[turn % n.lines.length] || '…';
       openWitnessInspector(n, n.speaker, n.role, fallbackLine);
     }
   }
@@ -6428,6 +6596,14 @@ async function initLangVuDai() {
   window.addEventListener('contextmenu', (e) => e.preventDefault(), { signal: sessionSignal });
 
   window.addEventListener('keydown', (e) => {
+    if (endingDirector.active) {
+      if (['Escape','Enter','Space'].includes(e.code) && !e.repeat) {
+        e.preventDefault();
+        endingDirector.stop();
+      }
+      return;
+    }
+    if (storyDialog.open) return;
     const activeTag = document.activeElement?.tagName;
     const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
 
@@ -6679,28 +6855,10 @@ async function initLangVuDai() {
       compassEl.textContent = nextCompass;
     }
 
-    // Concise Scientific 1-Line Detective Objective (No-GPS, zero multi-line clutter!)
     const st = getMysteryStateSnapshot();
-    let nextRadar = '';
-    if (st.carriedTangibles.length > 0) {
-      nextRadar = `⚠️ Mang ${st.carriedTangibles.length} tang vật — Rút về Lò Gạch ghim Tường Gạch [E]`;
-    } else if (st.solvedGates.length >= 4) {
-      nextRadar = '✓ Đã khép 4/4 Mắt xích — Tới Cổng Dinh Cơ Bá Kiến đối chất!';
-    } else if (st.pinnedClueIds.length === 0 && st.discoveredClueIds.length === 0) {
-      nextRadar = 'Mắt xích 1 (0/4): Khêu đèn [F] khám Nhà Ngang → rút về Lò Gạch';
-    } else if (!st.survival.isGoldenZone) {
-      nextRadar =
-        st.survival.sobriety > 65
-          ? `Rượu ${Math.round(st.survival.sobriety)} (Say) — Về Lò Gạch ăn Cháo Hành vào Vùng Vàng`
-          : `Rượu ${Math.round(st.survival.sobriety)} (Run tay) — Nhấn [1] uống rượu vào Vùng Vàng 26–65`;
-    } else {
-      const badge = st.hasOriginalLedger
-        ? ' · 📕 Sổ nợ gốc'
-        : st.hasBrassKey
-          ? ' · 🗝️ Chìa đồng'
-          : ' · ✨ Vùng Vàng';
-      nextRadar = `Mắt xích ${st.solvedGates.length + 1}/4 · Đã ghim ${st.pinnedClueIds.length}/${CANONICAL_15_CLUES.length} ký họa${badge}`;
-    }
+    const nextRadar = st.carriedTangibles.length ? 'Trong vạt áo · ' + st.carriedTangibles.length : '';
+    radarEl.hidden = !nextRadar;
+    radarEl.style.display = nextRadar ? '' : 'none';
 
     if (nextRadar !== lastRadarText) {
       lastRadarText = nextRadar;
@@ -6710,6 +6868,7 @@ async function initLangVuDai() {
 
   function disposeSession() {
     if (isSessionDisposed) return { alreadyDisposed: true };
+    saveProgress();
     isSessionDisposed = true;
     qaPaused = true;
     if (rafId) {
@@ -6908,14 +7067,83 @@ async function initLangVuDai() {
     stealthAlertLevel: 'calm',
     registry,
     audio,
-    onWhisper: showNpcWhisper,
+    onWhisper: (line, tone, key, cooldown) => {
+      if (!/\[|\d+%|hãy |mắt xích|bằng chứng|manh mối|tang vật|độ rượu|phím|điểm nghi ngờ|khêu đèn|Cổng Suy Luận/i.test(line))
+        showNpcWhisper(line, tone, key, cooldown);
+    },
     onSoundAlarm: triggerNpcSoundAlarm,
   };
   let latestSoftBumpOwnerId = null;
 
+  // Dialogue is a render-only shot. Preserve physics, saved pose and touch look.
+  const shot = {
+    player: new THREE.Quaternion(), view: new THREE.Quaternion(),
+    target: new THREE.Quaternion(), head: new THREE.Quaternion(),
+    face: new THREE.Vector3(), angles: new THREE.Euler(0, 0, 0, 'YXZ'),
+    motion: window.matchMedia('(prefers-reduced-motion: reduce)'),
+    active: false, actor: null, line: '', time: 0
+  };
+
+  function frameMobileSpeaker(dt) {
+    const id = mobileControls?.isTouchActive?.() && isInspectorOpen() &&
+      inspectorPanel.classList.contains('is-npc-dialogue') && inspectorPanel.dataset.npcId;
+    const actor = id && ecoSystem?.npcSystem?.riggedStoryNpcs?.find(
+      n => n.npcRef?.id === id || n.entityId === id || n.entityId === 'eco:' + id
+    );
+    if (!actor && !shot.active) return;
+    if (!actor) {
+      // Follow fresh look input immediately while the dialogue offset fades.
+      shot.view.premultiply(shot.player.invert()).premultiply(camera.quaternion);
+    }
+    shot.player.copy(camera.quaternion);
+    if (!shot.active) shot.view.copy(shot.player);
+    shot.active = true;
+    shot.target.copy(shot.player);
+    if (actor) {
+      const asking = inspectorPanel.classList.contains('is-questioning');
+      const line = inspectorBody.textContent;
+      if (actor !== shot.actor || line !== shot.line) {
+        shot.time = 0;
+        shot.line = line;
+        actor.npcRef?.onTalk?.();
+        actor.talkTimer = THREE.MathUtils.clamp(line.length / 17, 1.6, 6);
+      }
+      shot.time += dt;
+      actor.holder.getWorldPosition(shot.face);
+      shot.face.y += (actor.targetHeight || 1.65) * 0.91;
+      shot.face.sub(camera.position);
+      const {x, y, z} = shot.face;
+      const tan = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV() / 2));
+      const pitch = Math.atan2(y, Math.hypot(x,z)) - Math.atan(tan * (asking ? 0.28 : 0.48));
+      const yaw = Math.atan2(-x, -z) - (asking ? Math.atan(tan * camera.aspect * 0.54) : 0);
+      shot.target.setFromEuler(shot.angles.set(pitch, yaw, 0));
+      if (actor.headBone && !shot.motion.matches) {
+        shot.head.copy(actor.headBone.quaternion);
+        const t = shot.time;
+        const reaction = inspectorPanel.dataset.reaction;
+        const nod = asking ? 0.035 : 0.09 * Math.sin(6 * t) * Math.exp(-1.4 * t);
+        actor.headBone.rotateX(nod);
+        if (reaction === 'avoid') actor.headBone.rotateY(0.45 * (1 - Math.exp(-5 * t)));
+        if (reaction === 'admit') actor.headBone.rotateX(0.13 * Math.sin(Math.min(Math.PI, t * 1.6)));
+        if (asking) actor.headBone.rotateZ(-0.055);
+      }
+    }
+    shot.actor = actor || null;
+    shot.view.slerp(shot.target, shot.motion.matches ? 1 : 1 - Math.exp(-12 * dt));
+    if (!actor && shot.view.angleTo(shot.player) < 0.002) shot.active = false;
+    else camera.quaternion.copy(shot.view);
+  }
+
   function animate(rafTimestamp) {
     if (isSessionDisposed) return;
     rafId = requestAnimationFrame(animate);
+    if (endingDirector.active) {
+      lastRafNow = 0;
+      clock.getDelta();
+      frameMeter.tick(0, false);
+      endingDirector.render(rafTimestamp ?? performance.now());
+      return;
+    }
     if (qaPaused) {
       lastRafNow = 0;
       return;
@@ -6931,7 +7159,9 @@ async function initLangVuDai() {
       isVictoryOpen();
 
     // Mandatory Mobile Landscape Blocker: pause physics/gameplay & throttle background render <= 4Hz in Portrait!
-    if (mobileControls?.isPortraitBlocked?.()) {
+    const portrait = mobileControls?.isPortraitBlocked?.();
+    frameMeter.tick(nowTs, isExploringVillage && !portrait && !anyModalVisible && !isInspectorOpen() && !storyDialog.open);
+    if (portrait) {
       lastRafNow = 0;
       clock.getDelta();
       syncMobileHudDirty(anyModalVisible);
@@ -6971,15 +7201,23 @@ async function initLangVuDai() {
       lastModalRenderTs = nowTs;
     }
 
-    if (lastRafNow > 0 && !isModalCovering) {
-      const gapMs = nowTs - lastRafNow;
-      if (gapMs > 0.5 && gapMs < 500) {
+    const measuring = isExploringVillage && !isPrologueActive && !anyModalVisible &&
+      !isInspectorOpen() && document.visibilityState === 'visible';
+    if (!measuring || !lastRafNow) {
+      rafSampleCount = rafWriteIdx = 0;
+      drsAccumSec = 0;
+      drsHighHeadroomStreak = drsLowStreak = 0;
+    }
+    const frameInterval = measuring && lastRafNow > 0 ? nowTs - lastRafNow : 0;
+    if (frameInterval > 0) {
+      const gapMs = frameInterval;
+      if (gapMs > 0.5) {
         rafDeltaRing[rafWriteIdx] = gapMs;
         rafWriteIdx = (rafWriteIdx + 1) % RAF_RING_SIZE;
         if (rafSampleCount < RAF_RING_SIZE) rafSampleCount++;
       }
     }
-    if (!isModalCovering) lastRafNow = nowTs;
+    lastRafNow = measuring ? nowTs : 0;
 
     const dt = Math.min(clock.getDelta(), 0.05);
     const elapsed = clock.elapsedTime;
@@ -6989,31 +7227,28 @@ async function initLangVuDai() {
     if (
       PERF_LOD_CONFIG.dynamicResScaler !== false &&
       isBackgroundStreamComplete &&
-      !isModalCovering &&
-      isExploringVillage &&
-      document.visibilityState === 'visible' &&
-      rafSampleCount >= 60
+      measuring && rafSampleCount >= 12
     ) {
-      drsAccumSec += dt;
+      drsAccumSec += Math.min(.25, frameInterval / 1000);
       if (drsAccumSec >= 2.0) {
         drsAccumSec = 0;
         const { p50, p85, p90 } = getRealRafPercentiles();
         if (p85 > 18.0) {
           drsHighHeadroomStreak = 0;
           if (dynamicResScale > 0.72) {
-            dynamicResScale = Math.max(0.72, +(dynamicResScale - 0.08).toFixed(2));
+            const step = p50 > 33 ? 0.14 : 0.08;
+            dynamicResScale = Math.max(0.72, +(dynamicResScale - step).toFixed(2));
             applyRenderResolution();
           } else if (!manualQualityChosen && highQualityPost && p50 > 21.0) {
             drsLowStreak++;
             if (drsLowStreak >= 2) {
               drsLowStreak = 0;
-              dynamicResScale = 1.0;
               applyQualityTier(false, false);
             }
           }
         } else {
           drsLowStreak = 0;
-          if (p90 < 12.0 && dynamicResScale < 1.0) {
+          if (p90 < 17.5 && dynamicResScale < 1.0) {
             drsHighHeadroomStreak++;
             if (drsHighHeadroomStreak >= 2) {
               drsHighHeadroomStreak = 0;
@@ -7133,13 +7368,15 @@ async function initLangVuDai() {
       }
 
       if (runPeriodicCheck) {
-        const activeZone = registry.getActiveZone(camera.position.x, camera.position.z);
+        const nearWake = Math.hypot(camera.position.x - NHA_NGANG_WAKE_POSE.x, camera.position.z - NHA_NGANG_WAKE_POSE.z) < 5;
+        const activeZone = nearWake ? {id: 'wake', name: 'DINH BÁ KIẾN — Nhà Ngang'} :
+          registry.getActiveZone(camera.position.x, camera.position.z);
         if (activeZone && activeZone.id !== lastZoneId) {
           lastZoneId = activeZone.id;
           const parts = activeZone.name.split(' — ');
           zoneCodeEl.textContent = parts[0] || 'LÀNG VŨ ĐẠI';
           zoneNameEl.textContent = parts[1] || activeZone.name;
-          zoneDescEl.textContent = activeZone.desc;
+          zoneDescEl.textContent = '';
         }
         updateCompassAndRadar();
       }
@@ -7162,18 +7399,6 @@ async function initLangVuDai() {
       }
       const inspectorOpenNow = isInspectorOpen();
       let hudHintLabel = !inspectorOpenNow && activeCandidate ? activeCandidate.label : '';
-      if (!hudHintLabel && !inspectorOpenNow && !playerPhysics.isCrouched) {
-        const dxK = camera.position.x - -57.57;
-        const dzK = camera.position.z - -4.57;
-        if (dxK * dxK + dzK * dzK < 3.45 * 3.45) {
-          const dxIn = camera.position.x - -61.56;
-          const dzIn = camera.position.z - -7.30;
-          hudHintLabel =
-            dxIn * dxIn + dzIn * dzIn < 4.9 * 4.9
-              ? 'Nhấn phím [C] (hoặc nút Cúi) hạ thấp người chui qua vòm cửa Lò Gạch thoát ra ngoài'
-              : 'Nhấn phím [C] cúi người chui qua vòm cửa thấp vào lòng Lò Gạch Cũ';
-        }
-      }
       if (hudHintLabel) {
         if (!lastInteractShown) {
           lastInteractShown = true;
@@ -7261,6 +7486,11 @@ async function initLangVuDai() {
     }
 
     if (patinaPass) {
+      const lens = patinaPass.uniforms;
+      const focus = isPrologueActive && camera.userData.focusDistance;
+      lens.tLensDepth.value = msaaSceneRt?.depthTexture || null;
+      lens.uLens.value.set(camera.near, camera.far, focus || 3,
+        focus && screenSpaceFogActive && !isMobileTouchGpu() ? 4.5 : 0);
       patinaPass.uniforms.uDread.value = Math.max(
         clueProximityDread,
         chaseAlertDread,
@@ -7276,8 +7506,9 @@ async function initLangVuDai() {
     terrainSystem.update(elapsed);
     archSystem.update(elapsed);
 
+    const reading = isInspectorOpen();
     const isStealthPaused =
-      !isExploringVillage ||
+      !isExploringVillage || reading ||
       isPrologueActive ||
       anyModalVisible ||
       Boolean(mobileControls?.isPortraitBlocked?.());
@@ -7308,6 +7539,9 @@ async function initLangVuDai() {
 
     let activeSobriety = localSurvivalFallback.sobriety;
     if (!isStealthPaused) {
+      // Leaving Nhà Ngang before examining it counts as flight. Never move the player.
+      if (savingEnabled && Math.hypot(px - NHA_NGANG_WAKE_POSE.x, pz - NHA_NGANG_WAKE_POSE.z) > 9 &&
+          mysteryCtrl.leaveScene()) saveProgress();
       const insideTrespass = isPlayerInsideBaKienCompound(px, pz);
       const hiddenInBanana = isPlayerInBananaBushZone(px, pz);
       let tickRes = null;
@@ -7316,13 +7550,13 @@ async function initLangVuDai() {
           isSprinting: playerIsSprintingNow,
           isInTrespassZone: insideTrespass,
           isHiddenInBanana: hiddenInBanana,
-          stamina: playerPhysics.stamina,
+          playerStamina01: playerPhysics.stamina,
           lanternMode: currentLanternMode,
         });
       } else {
         localSurvivalFallback.hoursRemaining = Math.max(
           0,
-          localSurvivalFallback.hoursRemaining - dt / 50.0
+          localSurvivalFallback.hoursRemaining - dt / MysteryModule.SECONDS_PER_CASE_HOUR
         );
         localSurvivalFallback.sobriety = Math.max(
           0,
@@ -7339,6 +7573,8 @@ async function initLangVuDai() {
         );
       } else if (tickRes?.triggeredBlackout || activeSobriety >= 86) {
         applyAndPlaySoftFail('blackout');
+      } else if (mSnap.trial?.ended) {
+        openEndingVictoryModal(mSnap.trial.endingId, mSnap.trial.ending);
       } else if (tickRes?.trueGameOver || mSnap.survival.hoursRemaining <= 0) {
         openEndingVictoryModal('ending-3-bad');
       }
@@ -7379,7 +7615,8 @@ async function initLangVuDai() {
       elapsed,
       dt,
       camera.position,
-      isStealthPaused ? null : _npcBrainContext
+      (!isStealthPaused || (reading && isExploringVillage && !isPrologueActive && !anyModalVisible))
+        ? _npcBrainContext : null
     );
 
     _stealthPlayerState.x = px;
@@ -7411,7 +7648,7 @@ async function initLangVuDai() {
     _stealthPlayerState.isPaused = isStealthPaused;
     stealthSystem?.update?.(dt, _stealthPlayerState);
     if (!isStealthPaused) {
-      syncStealthHudDirty();
+      syncStealthHudDirty(null, _npcBrainContext.mysteryState);
     }
 
     atmosphere.update(elapsed, dt, camera.position);
@@ -7431,7 +7668,7 @@ async function initLangVuDai() {
         }
       }
     }
-    syncMobileHudDirty(anyModalVisible, false);
+    syncMobileHudDirty(anyModalVisible || isInspectorOpen());
     lantern.update(
       elapsed,
       Math.min(1.2, actualSpeed / PLAYER_CONFIG.walkSpeed),
@@ -7441,12 +7678,18 @@ async function initLangVuDai() {
     audio.syncListener?.(camera.position, forwardVec, camera.up);
     audio.update(elapsed, dt, actualSpeed, cachedOnHardSurface, isWadingStep);
 
+    frameMobileSpeaker(dt);
     // Always route both `cinematic` and `light` tiers through `composer.render()` so scene materials
     // never toggle `TONE_MAPPING` #defines (eliminating the 11.65s [G] shader-recompile freeze!).
-    if (composer) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
+    try {
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
+    } finally {
+      if (shot.active) {
+        camera.quaternion.copy(shot.player);
+        camera.updateMatrixWorld();
+        if (shot.actor?.headBone && !shot.motion.matches) shot.actor.headBone.quaternion.copy(shot.head);
+      }
     }
   }
 
@@ -7622,7 +7865,7 @@ async function initLangVuDai() {
       throwDogBait: () => triggerThrowDogBaitAction(),
       feignDrunk: () => triggerFeignDrunkAction(),
       slashFaceExtort: (npcId = 'npc-doi-tao') => executeSlashFaceExtort(npcId),
-      presentEvidence: (npcId, clueId) => mysteryCtrl?.presentEvidenceToNpc?.(npcId, clueId),
+      presentEvidence: (...args) => mysteryCtrl?.presentEvidenceToNpc?.(...args),
       setSuspectStamp: (npcId, stamp) => mysteryCtrl?.setSuspectStamp?.(npcId, stamp),
       setIndictmentSlot: (slotKey, val) => mysteryCtrl?.setIndictmentSlot?.(slotKey, val),
       getSuspects: () => mysteryCtrl?.getSuspects?.() || [],
@@ -7680,7 +7923,7 @@ async function initLangVuDai() {
         } else if (isPlayerInsideKilnSafeHouse()) {
           localSurvivalFallback.pinnedClueIds.add(clueId);
         }
-        if (clueId === 'clue-ao-lua-so-no-buong') {
+        if (!mysteryCtrl && clueId === 'clue-ao-lua-so-no-buong') {
           localSurvivalFallback.hasOriginalLedger = true;
         }
         const effLamp = bypassGate ? 2 : currentLanternMode;
@@ -7696,13 +7939,7 @@ async function initLangVuDai() {
         updateCompassAndRadar();
         syncStealthHudDirty();
         openForensicClueInspector(rec, false, '');
-        if (!isStandaloneStaticMode) {
-          fetch('/api/world/clues/discover', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clueId }),
-          }).catch(() => null);
-        }
+        saveProgress();
         return { ok: true, allowed: true, clueId, ...res };
       },
       runExperiment: (experimentId) => executeMysteryExperiment(experimentId),
@@ -7777,6 +8014,7 @@ async function initLangVuDai() {
     },
     restartHardcore: (replayPrologue = false) => restartHardcoreFromBeginning(replayPrologue),
     stepGameplay(steps = 20, dtStep = 0.05, inputOverride = null) {
+      if (endingDirector.active) return { paused: true, reason: 'ending' };
       let lastMove = null;
       const inp = inputOverride || {
         forward: false,
@@ -7866,7 +8104,7 @@ async function initLangVuDai() {
           isSprinting: stepSprinting,
           isInTrespassZone: isPlayerInsideBaKienCompound(camera.position.x, camera.position.z),
           isHiddenInBanana: isPlayerInBananaBushZone(camera.position.x, camera.position.z),
-          stamina: playerPhysics.stamina,
+          playerStamina01: playerPhysics.stamina,
           lanternMode: currentLanternMode,
         });
         if (stepTickRes?.blackoutResult) {
@@ -7993,6 +8231,11 @@ async function initLangVuDai() {
         standaloneMode: isStandaloneStaticMode,
       };
     },
+    getFrameStats: () => ({
+      fps: frameMeter.fps, ...getRealRafPercentiles(), samples: rafSampleCount,
+      tier: highQualityPost ? 'cinematic' : 'light', scale: dynamicResScale,
+      width: canvas.width, height: canvas.height,
+    }),
     getPerfStats() {
       // Measure real scene drawCalls & triangles into offscreen scene target (avoids null-target TONE_MAPPING recompile!)
       let sceneCalls = 0;

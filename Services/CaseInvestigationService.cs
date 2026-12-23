@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Caching.Memory;
 using LangVuDai.Mvc.Models;
 
 namespace LangVuDai.Mvc.Services;
@@ -6,12 +7,24 @@ namespace LangVuDai.Mvc.Services;
 public sealed class CaseInvestigationService : ICaseInvestigationService
 {
     private readonly IVillageWorldService _worldService;
-    private readonly ConcurrentDictionary<string, byte> _discoveredClues = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, int> _npcTalkCounters = new(StringComparer.OrdinalIgnoreCase);
+    private sealed class LegacyProgress
+    {
+        public readonly ConcurrentDictionary<string, byte> Clues = new(StringComparer.OrdinalIgnoreCase);
+        public readonly ConcurrentDictionary<string, int> Talks = new(StringComparer.OrdinalIgnoreCase);
+    }
+    private readonly Lazy<LegacyProgress> _lazy;
+    private LegacyProgress _progress => _lazy.Value;
+    private ConcurrentDictionary<string, byte> _discoveredClues => _progress.Clues;
+    private ConcurrentDictionary<string, int> _npcTalkCounters => _progress.Talks;
 
-    public CaseInvestigationService(IVillageWorldService worldService)
+    public CaseInvestigationService(IVillageWorldService worldService, Lazy<InvestigationStore> store, IMemoryCache cache)
     {
         _worldService = worldService;
+        _lazy = new(() => cache.GetOrCreate(store.Value.Read().RunId, entry =>
+        {
+            entry.SlidingExpiration = TimeSpan.FromHours(6);
+            return new LegacyProgress();
+        })!);
     }
 
     public InvestigationStateDto GetState()

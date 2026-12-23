@@ -8,7 +8,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews();
 builder.Services.AddSingleton<IVillageWorldService, VillageWorldService>();
-builder.Services.AddSingleton<ICaseInvestigationService, CaseInvestigationService>();
+builder.Services.AddDataProtection();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<ICaseInvestigationService, CaseInvestigationService>();
+builder.Services.AddScoped<InvestigationStore>();
+builder.Services.AddScoped(sp => new Lazy<InvestigationStore>(sp.GetRequiredService<InvestigationStore>));
 builder.Services.AddSingleton<IVillageLayoutService, VillageLayoutService>();
 
 builder.Services.AddResponseCompression(options =>

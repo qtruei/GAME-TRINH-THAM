@@ -1,12 +1,34 @@
 import { PERF_LOD_CONFIG } from '../config/villageArtConfig.js';
 
 const CORE_STYLE_ID = 'mobile-controls-core-css';
-const JOY_MAX_RADIUS_PX = 52;
-const JOY_DEADZONE = 0.08;
-const JOY_SPRINT_THRESHOLD = 0.86;
-const LOOK_RAD_PER_PX = 0.0042;
-const AERIAL_ORBIT_RAD_PER_PX = 0.0052;
-const AERIAL_ZOOM_M_PER_PX = 0.34;
+const JOY_MAX_RADIUS_PX = 48;
+const JOY_KNOB_TRAVEL_PX = 28;
+const JOY_DEADZONE = 0.10;
+const JOY_SPRINT_THRESHOLD = 0.80;
+const LOOK_YAW_RAD_PER_PX = 0.0058;
+const LOOK_PITCH_RAD_PER_PX = 0.0044;
+const TOUCH_SENS_STORAGE_KEY = 'vu-dai-touch-sens';
+const TOUCH_SENS_DEFAULT = 1.35;
+const TOUCH_SENS_MIN = 0.5;
+const TOUCH_SENS_MAX = 3.0;
+const AERIAL_ORBIT_RAD_PER_PX = 0.0062;
+const AERIAL_ZOOM_M_PER_PX = 0.36;
+
+function readSavedTouchSens() {
+  try {
+    const raw = Number(localStorage.getItem(TOUCH_SENS_STORAGE_KEY));
+    if (Number.isFinite(raw) && raw >= TOUCH_SENS_MIN && raw <= TOUCH_SENS_MAX) {
+      return Math.round(raw * 20) / 20;
+    }
+  } catch { /* ignore storage restrictions */ }
+  return TOUCH_SENS_DEFAULT;
+}
+
+function writeSavedTouchSens(val) {
+  try {
+    localStorage.setItem(TOUCH_SENS_STORAGE_KEY, String(val));
+  } catch { /* ignore storage restrictions */ }
+}
 
 function injectCoreFallbackStyles() {
   if (typeof document === 'undefined' || document.getElementById(CORE_STYLE_ID)) return;
@@ -76,7 +98,7 @@ function injectCoreFallbackStyles() {
     .mobile-joy-zone {
       position: fixed;
       left: 0;
-      top: calc(56px + env(safe-area-inset-top, 0px));
+      top: calc(98px + env(safe-area-inset-top, 0px));
       bottom: 0;
       width: 44vw;
       pointer-events: auto;
@@ -85,7 +107,7 @@ function injectCoreFallbackStyles() {
     .mobile-look-zone {
       position: fixed;
       right: 0;
-      top: calc(56px + env(safe-area-inset-top, 0px));
+      top: calc(98px + env(safe-area-inset-top, 0px));
       bottom: 0;
       width: 56vw;
       pointer-events: auto;
@@ -99,6 +121,8 @@ function injectCoreFallbackStyles() {
       width: 100vw;
     }
     .mobile-joy-base {
+      --joy-edge-left: calc(62px + env(safe-area-inset-left, 0px));
+      --joy-edge-bottom: calc(62px + env(safe-area-inset-bottom, 0px));
       position: fixed;
       left: calc(28px + env(safe-area-inset-left, 0px));
       bottom: calc(26px + env(safe-area-inset-bottom, 0px));
@@ -179,6 +203,81 @@ function injectCoreFallbackStyles() {
       opacity: 0.44;
       filter: saturate(0.45);
     }
+    html.is-mobile-touch .mobile-action-cluster .is-interact {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 10px);
+      width: max-content;
+      max-width: min(42vw, 224px);
+      flex-direction: row;
+      gap: 7px;
+      padding: 9px 14px;
+      border-radius: 24px;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .mobile-interact-text {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      white-space: normal;
+    }
+    .mobile-seal-btn.is-interact svg { flex: none; }
+    @media (max-height: 430px) {
+      html.is-mobile-touch .mobile-joy-base {
+        width: 96px;
+        height: 96px;
+        left: calc(18px + env(safe-area-inset-left, 0px));
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+      }
+      html.is-mobile-touch .mobile-joy-knob {
+        width: 40px;
+        height: 40px;
+        margin-left: -20px;
+        margin-top: -20px;
+      }
+      html.is-mobile-touch .mobile-action-cluster {
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        right: calc(12px + env(safe-area-inset-right, 0px));
+        gap: 7px;
+      }
+      html.is-mobile-touch .mobile-seal-btn {
+        min-width: 46px;
+        min-height: 46px;
+        font-size: 0.62rem;
+      }
+    }
+    .mobile-sens-control {
+      display: none;
+      margin: 10px 0 6px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      background: rgba(24, 18, 12, 0.9);
+      border: 1px solid rgba(196, 154, 82, 0.45);
+      color: #f3e4c8;
+      font-size: 13px;
+    }
+    html.is-mobile-touch #start-overlay:not(.is-boot-mode) .mobile-sens-control {
+      display: block;
+    }
+    .mobile-sens-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    .mobile-sens-val {
+      color: #f2c572;
+      font-variant-numeric: tabular-nums;
+    }
+    .mobile-sens-slider {
+      width: 100%;
+      height: 28px;
+      accent-color: #dfb05b;
+      cursor: pointer;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -193,7 +292,6 @@ export function createMobileControls({
   onToggleCrouch = null,
   onJump = null,
   onToggleLantern = null,
-  onThrowShard = null,
   onToggleAerial = null,
   onOpenMap = null,
   onOpenClues = null,
@@ -214,7 +312,6 @@ export function createMobileControls({
       getAnalogMove: () => analogOut,
       consumeLookDelta: () => lookOut,
       consumeAerialGesture: () => aerialOut,
-      setShardCooldown() {},
       syncHudState() {},
       setVisible() {},
       dispose() {},
@@ -242,10 +339,7 @@ export function createMobileControls({
     isEditorOpen: false,
     audioOn: true,
     qualityLabel: '',
-    shardCooldown: 0,
   };
-  let localShardCooldownUntil = 0;
-  let shardCooldownTimer = 0;
 
   // 1. Build Mandatory Portrait Rotate Blocker (`#mobile-rotate-overlay`)
   let rotateOverlay = document.getElementById('mobile-rotate-overlay');
@@ -301,12 +395,6 @@ export function createMobileControls({
           <span>1:1</span>
           <span>Đi bộ</span>
         </button>
-        <button type="button" class="mobile-seal-btn" data-mobile-action="shard" aria-label="Ném mảnh sành đánh lạc hướng">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="14 4 20 9 13 15 8 11 14 4"/><path d="M4 20c2-3.5 5-6 8-7.5"/>
-          </svg>
-          <span>Ném</span>
-        </button>
         <button type="button" class="mobile-seal-btn" data-mobile-action="crouch" aria-label="Cúi bò">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="6" r="2.2"/><path d="M7 15c1.5-2.5 3.5-3.5 5-3.5s3.5 1 5 3.5M8 20h8"/>
@@ -337,7 +425,6 @@ export function createMobileControls({
   const btnInteract = touchLayer.querySelector('[data-mobile-action="interact"]');
   const interactTextEl = touchLayer.querySelector('.mobile-interact-text');
   const btnAerialExit = touchLayer.querySelector('[data-mobile-action="aerial-exit"]');
-  const btnShard = touchLayer.querySelector('[data-mobile-action="shard"]');
   const btnCrouch = touchLayer.querySelector('[data-mobile-action="crouch"]');
   const btnJump = touchLayer.querySelector('[data-mobile-action="jump"]');
   const btnLantern = touchLayer.querySelector('[data-mobile-action="lantern"]');
@@ -349,11 +436,39 @@ export function createMobileControls({
   let lookTouchId = null;
   let lastLookX = 0;
   let lastLookY = 0;
+  let lastLookTs = 0;
   let accumLookDX = 0;
   let accumLookDY = 0;
   let inertiaVelX = 0;
   let inertiaVelY = 0;
   let lastConsumeTs = 0;
+  let touchSensitivity = readSavedTouchSens();
+
+  // Mount mobile-only touch sensitivity slider in Pause Menu (hidden on desktop PC)
+  const pauseDialog = document.querySelector('#start-overlay .parchment-dialog');
+  const pauseActions = pauseDialog?.querySelector('.dialog-actions');
+  let sensControlEl = document.getElementById('mobile-sens-control');
+  if (pauseDialog && pauseActions && !sensControlEl) {
+    sensControlEl = document.createElement('div');
+    sensControlEl.id = 'mobile-sens-control';
+    sensControlEl.className = 'mobile-sens-control';
+    sensControlEl.innerHTML = `
+      <div class="mobile-sens-head">
+        <label for="mobile-sens-slider">Độ nhạy cảm ứng xoay góc nhìn</label>
+        <span id="mobile-sens-val" class="mobile-sens-val">${touchSensitivity.toFixed(2).replace('.', ',')}×</span>
+      </div>
+      <input id="mobile-sens-slider" class="mobile-sens-slider" type="range" min="${TOUCH_SENS_MIN}" max="${TOUCH_SENS_MAX}" step="0.05" value="${touchSensitivity}" />
+    `;
+    pauseDialog.insertBefore(sensControlEl, pauseActions);
+    const sliderEl = sensControlEl.querySelector('#mobile-sens-slider');
+    const valEl = sensControlEl.querySelector('#mobile-sens-val');
+    sliderEl?.addEventListener('input', () => {
+      const next = Math.max(TOUCH_SENS_MIN, Math.min(TOUCH_SENS_MAX, Number(sliderEl.value) || TOUCH_SENS_DEFAULT));
+      touchSensitivity = Math.round(next * 20) / 20;
+      writeSavedTouchSens(touchSensitivity);
+      if (valEl) valEl.textContent = `${touchSensitivity.toFixed(2).replace('.', ',')}×`;
+    }, { signal });
+  }
 
   // Aerial 1-finger orbit + 2-finger pinch zoom state
   const aerialTouches = new Map();
@@ -362,6 +477,7 @@ export function createMobileControls({
   let accumAerialZoom = 0;
 
   function resetActiveTouches() {
+    lastConsumeTs = 0;
     moveTouchId = null;
     lookTouchId = null;
     aerialTouches.clear();
@@ -385,7 +501,52 @@ export function createMobileControls({
     }
   }
 
+  // Move the original controls, keeping their listeners and live inventory counts.
+  const belt = document.getElementById('survival-belt');
+  const mapButton = document.getElementById('btn-map');
+  const menuButton = document.getElementById('btn-pause-menu');
+  const beltParent = belt?.parentElement;
+  const bagButton = document.createElement('button');
+  bagButton.type = 'button';
+  bagButton.id = 'btn-quick-bag';
+  bagButton.className = 'status-pill interactive-pill';
+  bagButton.textContent = 'Túi';
+  bagButton.setAttribute('aria-controls', 'survival-belt');
+  bagButton.setAttribute('aria-expanded', 'false');
+  let bagMobile = false;
+  function closeBag() {
+    if (!belt?.classList.contains('is-open')) return;
+    belt.classList.remove('is-open');
+    bagButton.setAttribute('aria-expanded', 'false');
+  }
+  function quickBag(mobile) {
+    if (mobile === bagMobile || !beltParent || !menuButton || !mapButton) return;
+    closeBag();
+    bagMobile = mobile;
+    if (mobile) {
+      mapButton.before(bagButton);
+      menuButton.after(belt);
+      belt.prepend(mapButton);
+    } else {
+      bagButton.replaceWith(mapButton);
+      beltParent.append(belt);
+    }
+  }
+  bagButton.addEventListener('click', () => {
+    const open = belt.classList.toggle('is-open');
+    bagButton.setAttribute('aria-expanded', String(open));
+  }, {signal});
+  document.addEventListener('pointerdown', event => {
+    if (bagMobile && !bagButton.contains(event.target) && !belt.contains(event.target)) closeBag();
+  }, {capture:true,signal});
+  belt?.addEventListener('click', event => {
+    if (bagMobile && event.target.closest('button')) closeBag();
+  }, {capture:true,signal});
+  window.addEventListener('blur', closeBag, {signal});
+
   function refreshDomVisibility() {
+    quickBag(touchActive);
+    if (!layerVisible || hudState.isModalOpen || window.innerHeight > window.innerWidth) closeBag();
     const htmlEl = document.documentElement;
     if (!touchActive) {
       portraitBlocked = false;
@@ -409,16 +570,15 @@ export function createMobileControls({
       !portraitBlocked &&
       !hudState.isModalOpen &&
       !hudState.isEditorOpen;
+    if ((!shouldShowControls && !touchLayer.classList.contains('is-hidden')) ||
+        touchLayer.classList.contains('is-aerial') !== Boolean(hudState.isAerial)) {
+      resetActiveTouches();
+    }
+    touchLayer.setAttribute('aria-hidden', String(!shouldShowControls));
     touchLayer.classList.toggle('is-hidden', !shouldShowControls);
     touchLayer.classList.toggle('is-aerial', Boolean(hudState.isAerial));
 
     if (btnAerialExit) btnAerialExit.classList.toggle('hidden', !hudState.isAerial);
-    if (btnShard) {
-      btnShard.classList.toggle('hidden', Boolean(hudState.isAerial));
-      const inCd =
-        (hudState.shardCooldown || 0) > 0.02 || performance.now() < localShardCooldownUntil;
-      btnShard.classList.toggle('is-cooldown', inCd);
-    }
     if (btnCrouch) {
       btnCrouch.classList.toggle('hidden', Boolean(hudState.isAerial));
       btnCrouch.classList.toggle('is-active', Boolean(hudState.isCrouched));
@@ -433,7 +593,10 @@ export function createMobileControls({
       btnInteract.classList.toggle('hidden', !showInteract);
       if (showInteract && interactTextEl) {
         const raw = (hudState.promptText || 'Khám xét').trim();
-        interactTextEl.textContent = raw.length > 14 ? `${raw.slice(0, 13)}…` : raw;
+        if (interactTextEl.textContent !== raw) {
+          interactTextEl.textContent = raw;
+          btnInteract.setAttribute('aria-label', raw);
+        }
       }
     }
   }
@@ -458,7 +621,7 @@ export function createMobileControls({
     }
     try {
       if (screen.orientation && typeof screen.orientation.lock === 'function') {
-        await screen.orientation.lock('landscape').catch(() => {});
+        await screen.orientation.lock('landscape');
         locked = true;
       }
     } catch {
@@ -474,8 +637,9 @@ export function createMobileControls({
     const dist = Math.hypot(dx, dy);
     const clamped = Math.min(JOY_MAX_RADIUS_PX, dist);
     const inv = dist > 1e-4 ? 1 / dist : 0;
-    const kx = dx * inv * clamped;
-    const ky = dy * inv * clamped;
+    const travel = clamped * JOY_KNOB_TRAVEL_PX / JOY_MAX_RADIUS_PX;
+    const kx = dx * inv * travel;
+    const ky = dy * inv * travel;
     if (joyKnob) {
       joyKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
     }
@@ -496,7 +660,7 @@ export function createMobileControls({
     analogOut.right = +(ux * remapped).toFixed(4);
     analogOut.forward = +(uy * remapped).toFixed(4);
     analogOut.magnitude = +remapped.toFixed(4);
-    analogOut.sprinting = norm >= JOY_SPRINT_THRESHOLD && uy > 0.35;
+    analogOut.sprinting = norm >= JOY_SPRINT_THRESHOLD && uy > 0.25;
     joyBase?.classList.toggle('is-sprinting', analogOut.sprinting);
   }
 
@@ -506,17 +670,17 @@ export function createMobileControls({
     (e) => {
       enableTouchMode();
       onUserGesture?.();
-      if (portraitBlocked || hudState.isAerial || moveTouchId !== null) return;
+      if (touchLayer.classList.contains('is-hidden') || hudState.isAerial || moveTouchId !== null) return;
       const t = e.changedTouches[0];
       if (!t) return;
       e.preventDefault();
       moveTouchId = t.identifier;
-      const pad = 68;
-      joyOriginX = Math.max(pad, Math.min(window.innerWidth * 0.38, t.clientX));
-      joyOriginY = Math.max(115, Math.min(window.innerHeight - pad, t.clientY));
+      // Clamp only the drawing: a tap near a screen edge must never start a sprint.
+      joyOriginX = t.clientX;
+      joyOriginY = t.clientY;
       if (joyBase) {
-        joyBase.style.left = `${(joyOriginX - 56).toFixed(0)}px`;
-        joyBase.style.top = `${(joyOriginY - 56).toFixed(0)}px`;
+        joyBase.style.left = `calc(clamp(var(--joy-edge-left), ${joyOriginX}px, 38vw) - 56px)`;
+        joyBase.style.top = `calc(clamp(115px, ${joyOriginY}px, 100dvh - var(--joy-edge-bottom)) - 56px)`;
         joyBase.style.bottom = 'auto';
       }
       updateThumbstickFromPoint(t.clientX, t.clientY);
@@ -567,7 +731,7 @@ export function createMobileControls({
   function handleLookTouchStart(e) {
     enableTouchMode();
     onUserGesture?.();
-    if (portraitBlocked || hudState.isModalOpen || hudState.isEditorOpen) return;
+    if (touchLayer.classList.contains('is-hidden') || portraitBlocked || hudState.isModalOpen || hudState.isEditorOpen) return;
 
     if (hudState.isAerial) {
       e.preventDefault();
@@ -594,6 +758,7 @@ export function createMobileControls({
       lookTouchId = t.identifier;
       lastLookX = t.clientX;
       lastLookY = t.clientY;
+      lastLookTs = performance.now();
       inertiaVelX = 0;
       inertiaVelY = 0;
       break;
@@ -639,14 +804,24 @@ export function createMobileControls({
       const t = e.changedTouches[i];
       if (t.identifier === lookTouchId) {
         e.preventDefault();
+        const nowTs = performance.now();
+        const moveDtMs = Math.max(4, Math.min(48, nowTs - (lastLookTs || nowTs - 16)));
         const dx = t.clientX - lastLookX;
         const dy = t.clientY - lastLookY;
         lastLookX = t.clientX;
         lastLookY = t.clientY;
-        accumLookDX += dx;
-        accumLookDY += dy;
-        inertiaVelX = dx;
-        inertiaVelY = dy;
+        lastLookTs = nowTs;
+        // Subtle velocity-based flick acceleration: precise slow aim, snappy 180° turns
+        const speedPxPerMs = Math.hypot(dx, dy) / moveDtMs;
+        const flickBoost = 1.0 + Math.min(0.85, speedPxPerMs * 0.42);
+        const scaledDX = dx * flickBoost;
+        const scaledDY = dy * flickBoost;
+        accumLookDX += scaledDX;
+        accumLookDY += scaledDY;
+        // Store normalized px/frame (16ms baseline) so release inertia is identical on 60Hz & 120Hz phones
+        const normScale = 16 / moveDtMs;
+        inertiaVelX = Math.max(-42, Math.min(42, scaledDX * normScale));
+        inertiaVelY = Math.max(-42, Math.min(42, scaledDY * normScale));
         break;
       }
     }
@@ -657,12 +832,15 @@ export function createMobileControls({
       for (let i = 0; i < e.changedTouches.length; i++) {
         aerialTouches.delete(e.changedTouches[i].identifier);
       }
-      if (aerialTouches.size < 2) prevPinchDist = 0;
+      prevPinchDist = 0;
     }
     if (lookTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier === lookTouchId) {
         lookTouchId = null;
+        if (e.type === 'touchcancel') {
+          accumLookDX = accumLookDY = inertiaVelX = inertiaVelY = 0;
+        }
         break;
       }
     }
@@ -703,20 +881,6 @@ export function createMobileControls({
   });
   bindActionBtn(btnInteract, () => onInteract?.());
   bindActionBtn(btnAerialExit, () => onToggleAerial?.());
-  bindActionBtn(btnShard, () => {
-    const now = performance.now();
-    if ((hudState.shardCooldown || 0) > 0.02 || now < localShardCooldownUntil) return;
-    const res = onThrowShard?.();
-    if (res !== false) {
-      localShardCooldownUntil = now + 4500;
-      refreshDomVisibility();
-      if (shardCooldownTimer) clearTimeout(shardCooldownTimer);
-      shardCooldownTimer = setTimeout(() => {
-        shardCooldownTimer = 0;
-        refreshDomVisibility();
-      }, 4550);
-    }
-  });
   bindActionBtn(btnCrouch, () => onToggleCrouch?.());
   bindActionBtn(btnJump, () => onJump?.());
   bindActionBtn(btnLantern, () => onToggleLantern?.());
@@ -750,7 +914,12 @@ export function createMobileControls({
   }
 
   window.addEventListener('resize', refreshDomVisibility, { passive: true, signal });
-  window.addEventListener('orientationchange', refreshDomVisibility, { passive: true, signal });
+  window.addEventListener('orientationchange', () => {
+    resetActiveTouches();
+    refreshDomVisibility();
+  }, { passive: true, signal });
+  window.addEventListener('blur', resetActiveTouches, { signal });
+  window.addEventListener('pagehide', resetActiveTouches, { signal });
   document.addEventListener(
     'visibilitychange',
     () => {
@@ -804,20 +973,21 @@ export function createMobileControls({
       accumLookDX = 0;
       accumLookDY = 0;
 
-      // Short critically-damped 38ms release micro-inertia when thumb lifts mid-flick
+      // Short critically-damped 52ms release micro-inertia when thumb lifts mid-flick
       if (lookTouchId === null && (Math.abs(inertiaVelX) > 0.08 || Math.abs(inertiaVelY) > 0.08)) {
-        const decay = Math.exp(-dtSec / 0.038);
+        const decay = Math.exp(-dtSec / 0.052);
         inertiaVelX *= decay;
         inertiaVelY *= decay;
-        dx += inertiaVelX * 0.55;
-        dy += inertiaVelY * 0.55;
+        const stepRatio = Math.min(1.5, dtSec / 0.016);
+        dx += inertiaVelX * 0.48 * stepRatio;
+        dy += inertiaVelY * 0.48 * stepRatio;
         if (Math.abs(inertiaVelX) <= 0.08) inertiaVelX = 0;
         if (Math.abs(inertiaVelY) <= 0.08) inertiaVelY = 0;
       }
 
-      // Signed Three.js YXZ Euler radian deltas: swipe right (dx > 0) -> negative euler.y (turn right); swipe up (dy < 0) -> positive euler.x (look up)
-      lookOut.yawDelta = -dx * LOOK_RAD_PER_PX;
-      lookOut.pitchDelta = -dy * LOOK_RAD_PER_PX;
+      // Signed Three.js YXZ Euler radian deltas with user-adjustable sensitivity multiplier
+      lookOut.yawDelta = -dx * LOOK_YAW_RAD_PER_PX * touchSensitivity;
+      lookOut.pitchDelta = -dy * LOOK_PITCH_RAD_PER_PX * touchSensitivity;
       return lookOut;
     },
     consumeAerialGesture() {
@@ -834,14 +1004,6 @@ export function createMobileControls({
       accumAerialZoom = 0;
       return aerialOut;
     },
-    setShardCooldown(ratio = 0) {
-      const nextRatio = Math.max(0, Math.min(1, Number(ratio) || 0));
-      if (Math.abs((hudState.shardCooldown || 0) - nextRatio) > 0.015 || nextRatio === 0) {
-        hudState.shardCooldown = nextRatio;
-        if (nextRatio <= 0.01) localShardCooldownUntil = 0;
-        refreshDomVisibility();
-      }
-    },
     syncHudState(next = {}) {
       if (next.hasCandidate !== undefined) hudState.hasCandidate = Boolean(next.hasCandidate);
       if (next.promptText !== undefined) hudState.promptText = String(next.promptText || '');
@@ -852,9 +1014,6 @@ export function createMobileControls({
       if (next.isEditorOpen !== undefined) hudState.isEditorOpen = Boolean(next.isEditorOpen);
       if (next.audioOn !== undefined) hudState.audioOn = Boolean(next.audioOn);
       if (next.qualityLabel !== undefined) hudState.qualityLabel = String(next.qualityLabel || '');
-      if (next.shardCooldown !== undefined) {
-        hudState.shardCooldown = Math.max(0, Math.min(1, Number(next.shardCooldown) || 0));
-      }
       refreshDomVisibility();
     },
     setVisible(vis) {
@@ -863,10 +1022,8 @@ export function createMobileControls({
       refreshDomVisibility();
     },
     dispose() {
-      if (shardCooldownTimer) {
-        clearTimeout(shardCooldownTimer);
-        shardCooldownTimer = 0;
-      }
+      quickBag(false);
+      bagButton.remove();
       resetActiveTouches();
       abortCtrl.abort();
       document.documentElement.classList.remove('is-mobile-touch', 'is-mobile-portrait');

@@ -1,3 +1,6 @@
+@import url('./mobilePlate.css');
+@import url('./mobileSuspects.css');
+@import url('./mobileBoard.css');
 /* Self-Hosted Local WOFF2 Fonts (Zero External LAN/WAN Latency) */
 @font-face {
   font-family: 'Be Vietnam Pro';
@@ -1643,6 +1646,25 @@ html.is-mobile-touch .intro-alarm-banner {
   display: none !important;
 }
 
+#start-overlay.is-boot-mode.is-boot-ready .eyebrow,
+#start-overlay.is-boot-mode.is-boot-ready .hero-title {
+  display: block !important;
+  text-align: center;
+}
+
+#start-overlay.is-boot-mode.is-boot-ready .eyebrow {
+  margin: 0 0 10px;
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+  color: rgba(242, 197, 114, 0.88);
+}
+
+#start-overlay.is-boot-mode.is-boot-ready .hero-title {
+  margin: 0 0 28px;
+  font-size: clamp(2.1rem, 4.6vw, 3.2rem);
+  text-shadow: 0 8px 28px rgba(0, 0, 0, 0.88);
+}
+
 #start-overlay.is-boot-mode #error-banner:not(.hidden) {
   width: min(460px, 88vw);
   margin-top: 14px;
@@ -2170,18 +2192,21 @@ html.is-mobile-touch .victory-actions {
 
 html.is-mobile-touch #npc-whisper-strip,
 html.is-mobile-touch .npc-whisper-strip {
-  top: calc(max(6px, env(safe-area-inset-top)) + 110px);
+  top: calc(var(--edge-t) + 47px);
   bottom: auto;
-  left: 50%;
-  transform: translateX(-50%) translateY(-4px);
+  left: var(--edge-l);
+  transform: translateY(-4px);
   max-width: min(460px, 68vw);
-  padding: 4px 11px;
-  font-size: 0.72rem;
+  padding: 2px 8px;
+  font:600 11px/15px var(--font-sans);
+  letter-spacing:0;
+  border-radius:4px;
+  box-shadow:none;
 }
 
 html.is-mobile-touch #npc-whisper-strip.is-visible,
 html.is-mobile-touch .npc-whisper-strip.is-visible {
-  transform: translateX(-50%) translateY(0);
+  transform: none;
 }
 
 /* =========================================================================
@@ -3764,12 +3789,15 @@ html:not(.is-mobile-touch) .zone-code {
 }
 
 html:not(.is-mobile-touch) .zone-name {
-  font-size: 0.9rem;
-  line-height: 1.28;
+  font-size: 0.84rem;
+  line-height: 1.24;
   margin-top: 1px;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .zone-desc {
@@ -3813,7 +3841,7 @@ html:not(.is-mobile-touch) .clue-radar {
 /* Top-Left Unified Survival & Stealth Stack */
 html:not(.is-mobile-touch) .stealth-hud-bar {
   position: fixed;
-  top: 68px;
+  top: 90px;
   left: 16px;
   width: 238px;
   transform: none;
@@ -3838,6 +3866,13 @@ html:not(.is-mobile-touch) .banana-stealth-badge {
   line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+html:not(.is-mobile-touch) .stealth-alert-pill {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
 }
 
 html:not(.is-mobile-touch) .survival-meters-card {
@@ -4263,3 +4298,390 @@ html.is-mobile-touch .inspector-tab-btn {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Use the shipped Vietnamese weights, including on native controls. */
+html { font-synthesis: none; }
+button, input, select, textarea, kbd { font-family: var(--font-sans); }
+#inspector-panel:not(.has-specimen) {
+  width: min(520px, calc(100vw - 28px));
+  max-height: calc(100dvh - 54px);
+  padding: clamp(14px, 2.2vw, 22px);
+  background: linear-gradient(145deg, #271f17fa, #141310f7);
+  border: 1px solid #a78049;
+  border-radius: 8px;
+  box-shadow: 0 12px 42px #09040180;
+  scrollbar-width: thin;
+}
+#inspector-panel .inspector-head { gap: 12px; align-items: center; }
+#inspector-panel .inspector-tag { font: 600 12px/1.55 var(--font-sans); letter-spacing: .07em; }
+#inspector-panel .inspector-title { font: 700 clamp(18px, 2vw, 22px)/1.45 var(--font-serif); margin: 5px 0; }
+#inspector-panel .inspector-body { font: 400 14px/1.65 var(--font-sans); text-wrap: pretty; }
+#inspector-panel .inspector-close-btn { white-space: nowrap; padding: 6px 10px; border-radius: 4px; }
+#inspector-actions:not(.hidden) { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-top: 14px; }
+#inspector-actions:has([data-kiln]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#inspector-actions:has([data-kiln]) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+#inspector-actions > button {
+  width: 100%; min-height: 42px; margin: 0; padding: 9px 12px; text-align: left;
+  font: 600 14px/1.45 var(--font-sans); text-transform: none; letter-spacing: normal;
+  white-space: normal; border-radius: 5px; color: #f4ddb6; background: #392d20;
+  border: 1px solid #745837; box-shadow: none;
+}
+#inspector-actions > button:is(:hover,:focus-visible):enabled { background: #543d26; border-color:#e6bb78; }
+#inspector-actions > button:disabled { color: #b7aa96; background: #24201b; }
+#inspector-actions > button.is-done { color: #c3ddb6; border-color: #738469; }
+#inspector-panel .inspector-footer { margin-top: 12px; color: #c5b79e; }
+html.is-mobile-touch #inspector-panel .inspector-footer { display:none; }
+@media (max-width: 390px) {
+  #inspector-actions:has([data-kiln]) { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-height: 500px) {
+  #inspector-panel:not(.has-specimen) { bottom: 10px; max-height: calc(100dvh - 20px); padding:12px 16px; }
+  #inspector-actions:not(.hidden) { margin-top:8px; gap:6px; }
+}
+
+#pill-silver-coins svg { flex: none; vertical-align: middle; color: var(--accent-amber); }
+html.is-mobile-touch body:has(#inspector-panel:not(.hidden)) #mobile-touch-controls {
+  visibility: hidden;
+  pointer-events: none;
+}
+.intro-subtitle-text, #ending-film p { text-wrap: balance; }
+@media (max-height: 480px) {
+  #ending-film footer { width: 92%; left: 4%; }
+  .intro-subtitle-wrap { padding-block: 6px; }
+}
+
+#present-evidence-drawer:not(.hidden) {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center;
+  gap:8px; padding:12px; margin:0; font:400 13px/1.55 var(--font-sans);
+}
+#sel-witness-topic, #present-evidence-drawer small { grid-column: 1 / -1; }
+#present-evidence-drawer small { font-size:12px; color:var(--text-muted); }
+#present-evidence-drawer select { width:100%; min-height:40px; font-size:14px; }
+#btn-confirm-present-evidence { grid-column:1 / -1; min-height:40px; margin:0; }
+#btn-confirm-present-evidence:disabled { opacity:.55; cursor:default; }
+@media (max-width: 440px) {
+  #present-evidence-drawer:not(.hidden) { grid-template-columns:minmax(0,1fr); }
+}
+
+
+.phone-detail, .frame-meter[hidden] { display:none; }
+.frame-meter {
+  position:fixed; top:max(106px,calc(env(safe-area-inset-top) + 106px)); right:max(16px,env(safe-area-inset-right));
+  bottom:auto; left:auto; z-index:26;
+  color:#f9dfaa; border:1px solid var(--border-brass); background:#18130de6;
+  padding:4px 8px; border-radius:5px; font:600 12px/1.4 var(--font-sans);
+  font-variant-numeric:tabular-nums; pointer-events:none;
+}
+#pill-fps[aria-pressed="true"] { color:#ffdc99; border-color:var(--accent-amber); }
+
+html.is-mobile-touch {
+  --edge-l:max(8px,env(safe-area-inset-left));
+  --edge-r:max(8px,env(safe-area-inset-right));
+  --edge-t:max(6px,env(safe-area-inset-top));
+  --edge-b:max(8px,env(safe-area-inset-bottom));
+}
+html.is-mobile-touch .desktop-detail,
+html.is-mobile-touch .dialog-actions kbd,
+html.is-mobile-touch #banana-stealth-badge,
+html.is-mobile-touch #hud.is-inspector-open .hud-top { display:none; }
+html.is-mobile-touch .phone-detail { display:inline; }
+html.is-mobile-touch .hud-top {
+  padding:var(--edge-t) var(--edge-r) 0 var(--edge-l);
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(276px, min(52vw,428px)) minmax(0,1fr);
+  grid-template-areas:'place vitals actions';
+  gap:6px;
+}
+html.is-mobile-touch .zone-card {
+  grid-area:place; min-width:0; max-width:100%; height:44px; padding:4px 7px;
+  display:grid; grid-template-rows:16px 18px; gap:0;
+}
+html.is-mobile-touch .zone-code {
+  font-size:10px; line-height:16px; margin:0; overflow:hidden; text-overflow:ellipsis;
+}
+html.is-mobile-touch .zone-name {
+  font-size:12px; line-height:18px; margin:0; padding-right:74px;
+}
+html.is-mobile-touch .hud-center-stack { display:contents; }
+html.is-mobile-touch .hud-top .compass-card {
+  grid-area:place; justify-self:end; align-self:end; padding:0 6px 5px 0;
+  background:none; border:none; box-shadow:none; backdrop-filter:none;
+}
+html.is-mobile-touch .compass-heading { font-size:10px; line-height:18px; letter-spacing:0; }
+html.is-mobile-touch .clue-radar { display:none; }
+html.is-mobile-touch .frame-meter {
+  left:auto; right:var(--edge-r); top:calc(var(--edge-t) + 54px); bottom:auto; width:max-content;
+}
+html.is-mobile-touch:has(#mobile-touch-controls:not(.is-hidden) .is-interact:not(.hidden)) #interact-prompt {
+  display:none;
+}
+@media (max-width: 740px) {
+  html.is-mobile-touch .frame-meter { top:calc(var(--edge-t) + 102px); }
+}
+html.is-mobile-touch .status-stack { grid-area:actions; gap:4px; flex-wrap:wrap; }
+html.is-mobile-touch .status-pill { min-width:44px; min-height:44px; font-size:12px; padding:5px 7px; }
+html.is-mobile-touch .status-pill, html.is-mobile-touch .survival-belt-btn,
+html.is-mobile-touch .survival-meters-card, html.is-mobile-touch .compass-card,
+html.is-mobile-touch .zone-card { border-radius:6px; background:rgba(24,18,12,.85); }
+html.is-mobile-touch #stealth-hud-bar {
+  grid-area:vitals; position:static; transform:none; width:100%; max-width:none; gap:2px;
+}
+html.is-mobile-touch .survival-top-row { width:100%; justify-content:center; gap:4px; }
+html.is-mobile-touch .survival-watch-pill, html.is-mobile-touch .stealth-alert-pill {
+  font:600 11px/15px var(--font-sans); padding:1px 6px; letter-spacing:0; border-radius:5px;
+}
+html.is-mobile-touch .survival-meters-card { width:100%; min-width:0; gap:10px; padding:2px 7px; }
+html.is-mobile-touch .survival-meter-head { font-size:11px; line-height:12px; }
+html.is-mobile-touch .survival-belt-row { width:100%; gap:4px; flex-wrap:wrap; justify-content:center; }
+html.is-mobile-touch .survival-belt-btn { min-height:44px; padding:4px 8px; font-size:11px; justify-content:center; }
+html.is-mobile-touch .survival-coin-pill { min-height:28px; font-size:11px; }
+html.is-mobile-touch .survival-belt-btn:active, html.is-mobile-touch .status-pill:active {
+  background:#60472b; border-color:#e4c17f;
+}
+html.is-mobile-touch .modal-backdrop, html.is-mobile-touch .overlay-backdrop {
+  padding:var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l);
+}
+html.is-mobile-touch .modal-backdrop .modal-sheet, html.is-mobile-touch .parchment-dialog {
+  max-height:calc(100dvh - var(--edge-t) - var(--edge-b));
+  overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y;
+}
+html.is-mobile-touch .modal-sheet :is(button,select), html.is-mobile-touch .inspector-tab-btn {
+  min-height:42px; font-size:13px; touch-action:manipulation;
+}
+html.is-mobile-touch .modal-sheet select, html.is-mobile-touch #present-evidence-drawer select {
+  font-size:16px; max-width:100%;
+}
+html.is-mobile-touch #start-overlay:not(.is-boot-mode) .parchment-dialog {
+  padding: 14px 18px !important;
+  max-width: min(680px, 96vw);
+}
+html.is-mobile-touch #start-overlay:not(.is-boot-mode) .hero-title {
+  font-size: 1.5rem;
+  margin: 2px 0 8px;
+}
+html.is-mobile-touch #start-overlay:not(.is-boot-mode) .hero-subtitle,
+html.is-mobile-touch #start-overlay:not(.is-boot-mode) .controls-grid {
+  display: none !important;
+}
+html.is-mobile-touch #start-overlay:not(.is-boot-mode) .dialog-actions {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin-top: 8px;
+}
+@media (max-height: 480px) {
+  #start-overlay:not(.is-boot-mode) .parchment-dialog {
+    padding: 14px 18px !important;
+    max-width: min(720px, 96vw);
+  }
+  #start-overlay:not(.is-boot-mode) .hero-title {
+    font-size: 1.55rem;
+    margin: 2px 0 6px;
+  }
+  #start-overlay:not(.is-boot-mode) .hero-subtitle,
+  #start-overlay:not(.is-boot-mode) .controls-grid {
+    display: none !important;
+  }
+  #start-overlay:not(.is-boot-mode) .dialog-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+}
+html.is-mobile-touch #start-overlay .dialog-actions button { padding:6px; white-space:normal; }
+@media (max-width: 740px), (max-height: 350px) {
+  html.is-mobile-touch .hud-top { grid-template-columns:minmax(0,1fr) 44vw minmax(0,1fr); }
+  html.is-mobile-touch .survival-meter-head { font-size:10px; }
+  html.is-mobile-touch .survival-belt-btn { padding:3px 6px; font-size:11px; }
+  html.is-mobile-touch .survival-watch-pill,html.is-mobile-touch .stealth-alert-pill { font-size:10px; }
+  html.is-mobile-touch .status-pill { padding:4px; font-size:11px; }
+  html.is-mobile-touch .survival-meters-card { gap:6px; padding:2px 5px; }
+  html.is-mobile-touch .survival-coin-pill { padding:3px; }
+}
+
+/* Phone inventory stays out of the camera view until requested. */
+html.is-mobile-touch #survival-belt { display:none; }
+html.is-mobile-touch #btn-quick-bag[aria-expanded="true"] {
+  border-color:var(--accent-amber); color:#ffdc99; background:#523821;
+}
+html.is-mobile-touch #survival-belt.is-open {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  position:fixed; top:calc(var(--edge-t) + 50px); right:var(--edge-r); z-index:30;
+  width:min(266px,calc(100vw - var(--edge-l) - var(--edge-r)));
+  padding:9px; gap:6px; border:1px solid #997448; border-radius:9px;
+  background:linear-gradient(145deg,#2e2319fa,#16120ffb); box-shadow:0 9px 25px #08050288;
+}
+html.is-mobile-touch #survival-belt.is-open button {
+  min-height:44px; font-size:13px; padding:5px; justify-content:center;
+}
+html.is-mobile-touch #survival-belt.is-open .survival-coin-pill {
+  grid-column:1/-1; justify-self:center; background:none; border:0; font-size:12px;
+}
+html.is-mobile-touch #hud:has(#survival-belt.is-open) .frame-meter { visibility:hidden; }
+html.is-mobile-touch .status-stack { flex-wrap:nowrap; }
+@media (max-width:610px) {
+  html.is-mobile-touch .sobriety-description { display:none; }
+  html.is-mobile-touch .hud-top { grid-template-columns:minmax(0,1fr) minmax(0,2fr) 140px; }
+  html.is-mobile-touch .status-stack { gap:2px; }
+  html.is-mobile-touch .status-stack > button { padding:2px; }
+}
+
+/* Mobile NPC speech stays below the actor. Only the testimony scrolls during questioning. */
+html.is-mobile-touch #inspector-panel.is-npc-dialogue {
+  inset:auto 0 0;
+  transform:none;
+  width:100%; max-height:72dvh;
+  padding:16px calc(var(--edge-r) + 12px) var(--edge-b) calc(var(--edge-l) + 12px);
+  border:none; border-radius:0; box-shadow:none;
+  background:linear-gradient(transparent, #100c08ed 24px, #100c08f7);
+  overscroll-behavior:contain;
+}
+html.is-mobile-touch .is-npc-dialogue .inspector-tag { display:none; }
+html.is-mobile-touch #inspector-panel[data-reaction="avoid"] #inspector-checkpoint-toast {
+  color:#ffdbac; background:#3d2518; border-color:#bb7847;
+}
+html.is-mobile-touch #inspector-panel.is-npc-dialogue .inspector-head {
+  position:absolute; top:10px; right:var(--edge-r);
+}
+html.is-mobile-touch #inspector-panel.is-npc-dialogue .inspector-close-btn {
+  min-height:44px; border:0; background:transparent; text-shadow:0 1px 3px black;
+}
+html.is-mobile-touch #inspector-panel.is-npc-dialogue .inspector-title {
+  margin:0; padding-right:74px; color:#ffdb91; text-shadow:0 1px 3px black;
+  font-size:16px; line-height:22px;
+}
+html.is-mobile-touch #inspector-panel.is-npc-dialogue .inspector-body {
+  margin:3px 0; padding-right:74px; font:400 14px/19px var(--font-sans);
+  text-wrap:pretty; color:#fff4dd;
+}
+html.is-mobile-touch .is-npc-dialogue #inspector-actions:not(.hidden) {
+  margin-top:3px; gap:5px; flex:none;
+}
+html.is-mobile-touch .is-npc-dialogue #inspector-actions > button:only-of-type {
+  width:auto; justify-self:end; padding:5px 14px; text-align:center;
+}
+html.is-mobile-touch #inspector-panel.is-npc-dialogue.is-questioning {
+  left:auto; top:0; width:min(100%,calc(clamp(310px,49vw,470px) + var(--edge-r)));
+  max-height:100dvh; padding:var(--edge-t) var(--edge-r) var(--edge-b) 12px;
+  background:linear-gradient(125deg,#281e14f5,#110f0dfc);
+  border-left:1px solid #947046; box-shadow:-8px 0 30px #0004;
+}
+html.is-mobile-touch #inspector-panel.is-questioning .inspector-head { top:var(--edge-t); }
+html.is-mobile-touch #inspector-panel.is-questioning .inspector-title {
+  display:flex; align-items:center; min-height:44px; flex:none;
+}
+html.is-mobile-touch #inspector-panel.is-npc-dialogue.is-questioning .inspector-body {
+  padding:0 6px 0 9px; border-left:2px solid #c89c5d; min-height:38px;
+  overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain;
+  margin:auto 0; flex:0 1 auto;
+}
+html.is-mobile-touch #inspector-panel.is-questioning #inspector-actions {
+  margin-top:8px;
+}
+html.is-mobile-touch .is-questioning #inspector-actions > :not(#present-evidence-drawer),
+html.is-mobile-touch .is-questioning #present-evidence-drawer small { display:none; }
+html.is-mobile-touch .is-questioning #present-evidence-drawer:not(.hidden) {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:5px;
+  padding:0; border:none; background:none;
+}
+html.is-mobile-touch .is-questioning #present-evidence-drawer select {
+  grid-column:1 / -1; height:42px; min-width:0; padding:4px 8px;
+}
+html.is-mobile-touch .is-questioning #present-evidence-drawer button {
+  grid-column:auto; margin:0; min-height:44px; padding:4px;
+  border-radius:5px; font:600 14px/1.2 var(--font-sans);
+}
+html.is-mobile-touch .is-questioning #btn-back-testimony {
+  color:#f4ddb6; background:#392d20; border:1px solid #745837;
+}
+@media (max-height:350px) {
+  html.is-mobile-touch #inspector-panel.is-npc-dialogue:not(.is-questioning):has(#btn-open-present-evidence:only-of-type + .hidden) {
+    padding-right:calc(var(--edge-r) + 154px);
+    min-height:100px;
+  }
+  html.is-mobile-touch #inspector-panel.is-npc-dialogue:not(.is-questioning):has(#btn-open-present-evidence:only-of-type + .hidden) :is(.inspector-title,.inspector-body) {
+    padding-right:0;
+  }
+  html.is-mobile-touch #inspector-panel.is-npc-dialogue:not(.is-questioning) #btn-open-present-evidence:only-of-type:has(+ .hidden) {
+    position:absolute; bottom:var(--edge-b); right:var(--edge-r);
+  }
+  html.is-mobile-touch #inspector-panel.is-npc-dialogue:not(.is-questioning) {
+    padding-top:8px;
+    background:linear-gradient(#100c0899,#100c08ee 20px,#100c08f7);
+  }
+  html.is-mobile-touch #inspector-panel.is-npc-dialogue:not(.is-questioning) .inspector-head { top:0; }
+  html.is-mobile-touch #inspector-panel.is-npc-dialogue:not(.is-questioning) .inspector-body { margin:0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  html.is-mobile-touch #inspector-panel.is-npc-dialogue { animation:npc-speech-in .18s ease-out; }
+  html.is-mobile-touch #inspector-panel.is-questioning { animation-name:npc-question-in; }
+  @keyframes npc-speech-in { from { opacity:0; transform:translateY(10px); } }
+  @keyframes npc-question-in { from { opacity:0; transform:translateX(12px); } }
+}
+
+
+/* A single scroll region per casebook section, with persistent navigation. */
+html.is-mobile-touch #notebook-modal .modal-header {
+  position:sticky; top:-16px; z-index:5; background:#18120e;
+  padding:2px 0; align-items:center;
+}
+html.is-mobile-touch #notebook-modal .modal-header .eyebrow {display:none}
+html.is-mobile-touch #notebook-modal .clue-entry {scroll-margin-top:54px}
+.mw-nav, .mw-switch, .mw-board { display:none; }
+html.is-mobile-touch #brick-wall-modal .brick-wall-sheet[data-wall] {
+  width:min(100%,1120px); max-width:none; height:100%; padding:0 6px;
+  display:grid; grid-template-rows:44px minmax(0,1fr) 46px;
+  grid-template-columns:minmax(0,1fr); overflow:hidden; border:1px solid #9c693f;
+  background:radial-gradient(ellipse at top left,#553421,#25180f 56%,#100d0a);
+}
+html.is-mobile-touch [data-wall] .brick-wall-header {
+  grid-row:1; align-items:center; gap:5px; padding:0 0 2px; flex-wrap:nowrap;
+}
+html.is-mobile-touch [data-wall] .brick-wall-title { font-size:17px; margin:0; color:#ffdc94; }
+html.is-mobile-touch [data-wall] .brick-wall-eyebrow,
+html.is-mobile-touch [data-wall] .brick-wall-head-actions button:not(#btn-close-brick-wall),
+html.is-mobile-touch [data-wall] .brick-wall-sobriety-banner,
+html.is-mobile-touch [data-wall] #brick-wall-suspects-strip,
+html.is-mobile-touch [data-wall] .brick-wall-board-col,
+html.is-mobile-touch [data-wall] .brick-wall-gates-col > *,
+html.is-mobile-touch [data-wall] #brick-wall-twine-svg,
+html.is-mobile-touch [data-wall] .brick-wall-safe-note {display:none}
+html.is-mobile-touch [data-wall] .mw-nav {
+  grid-row:3; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px;
+  border-top:1px solid #795135; padding-top:2px;
+}
+html.is-mobile-touch [data-wall] :is(.mw-nav button,.mw-switch,.mw-fill,#btn-close-brick-wall) {
+  padding:2px 10px; background:#281c14; color:#ead4b1; border:1px solid #725032; border-radius:4px;
+}
+html.is-mobile-touch [data-wall] .mw-nav button[aria-pressed=true] {
+  color:#ffe0a8; border-color:#d9a160; background:#67341f; box-shadow:inset 0 -3px #de9d49;
+}
+html.is-mobile-touch [data-wall] .brick-wall-layout,
+html.is-mobile-touch [data-wall] .brick-wall-gates-col {display:contents}
+html.is-mobile-touch [data-wall] :is(.mw-board,#brick-wall-suspects-strip,.brick-wall-board-col,.brick-wall-gates-col > *) {
+  grid-area:2/1; min-height:0; min-width:0;
+}
+html.is-mobile-touch [data-wall=board] .mw-board,
+html.is-mobile-touch [data-wall=evidence] .brick-wall-board-col,
+html.is-mobile-touch [data-wall=charge] .brick-wall-gates-col > #brick-wall-indictment-box { display:block; }
+html.is-mobile-touch [data-wall] :is(.brick-wall-board-col,#brick-wall-gates-grid,#brick-wall-indictment-box) {
+  overflow:auto; overscroll-behavior:contain; touch-action:pan-y; margin:0; padding:6px;
+}
+html.is-mobile-touch [data-wall] .brick-wall-canvas-wrap {max-height:none; overflow:visible; min-height:0;}
+html.is-mobile-touch [data-wall] .brick-wall-cards-grid {grid-template-columns:repeat(auto-fit,minmax(150px,1fr));}
+html.is-mobile-touch [data-wall] .brick-sketch-frame {height:clamp(80px,32dvh,150px);}
+html.is-mobile-touch [data-wall] .brick-wall-section-head {margin:0 0 4px; font-size:12px;}
+html.is-mobile-touch [data-wall=charge] .indictment-sentence-grid {grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;}
+html.is-mobile-touch [data-wall=charge] .indictment-scroll-box {background:#eddbb7; color:#31211a;}
+html.is-mobile-touch [data-wall=charge] :is(.indictment-scroll-title,.indictment-scroll-sub){display:none}
+html.is-mobile-touch [data-wall=charge] .indictment-field label {color:#422719;}
+html.is-mobile-touch [data-wall=charge] select {min-width:0; width:100%;}
+html.is-mobile-touch :is([data-wall=board],[data-wall=gates]) .mw-switch {display:block; margin-left:auto; color:#ffdb96;}
+html.is-mobile-touch [data-wall=gates] .brick-wall-gates-col > #brick-wall-gates-grid {display:grid; grid-template-columns:minmax(0,1fr);}
+html.is-mobile-touch [data-wall=gates]:has(.is-locked.brick-wall-sobriety-banner) {
+  grid-template-rows:44px auto minmax(0,1fr) 46px !important;
+}
+html.is-mobile-touch [data-wall=gates] .brick-wall-sobriety-banner.is-locked {display:block;grid-row:2;margin:0;padding:3px;font-size:12px}
+html.is-mobile-touch [data-wall=gates]:has(.brick-wall-sobriety-banner.is-locked) #brick-wall-gates-grid {grid-row:3}
+html.is-mobile-touch [data-wall=gates]:has(.brick-wall-sobriety-banner.is-locked) .mw-nav {grid-row:4}
+html.is-mobile-touch [data-wall=gates] .deduction-slots-row {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px;}
+html.is-mobile-touch [data-wall=gates] .deduction-slot-select {min-width:0;}
+html.is-mobile-touch [data-wall=gates] .mw-fill {grid-column:1/-1;}

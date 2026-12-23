@@ -51,6 +51,12 @@ dotnet run --urls "http://0.0.0.0:5173"
 
 ---
 
+### Chơi trên điện thoại
+
+Xoay ngang máy, kéo cần bên trái để đi, vuốt vùng bên phải để nhìn. Nút tương tác hiện gần ngón cái phải khi Chí nhìn vào một vật hoặc người ở gần. Mở **Túi** để xem địa đồ, nhấp rượu, ném cơm dụ chó, giả say hoặc xem số hào bạc. Mở **Menu** để chỉnh độ nhạy, đổi đồ họa hoặc bật bộ đếm FPS.
+
+Thiết bị cảm ứng mặc định dùng chế độ **Nhẹ**. Khi bật FPS, góc màn hình hiển thị số khung hình trung bình mỗi giây trong lúc khám phá. Bộ đếm tạm ngừng khi mở bảng, xem phim hoặc chuyển sang ứng dụng khác. Để so sánh hai chế độ đồ họa, đứng cùng một chỗ và giữ nguyên góc nhìn.
+
 ## 3. Điều Khiển Cốt Lõi (Sinh Tồn 72 Giờ & Phá Án Lò Gạch)
 
 | Phím (PC) / Cảm ứng | Chức năng trong game |
@@ -64,3 +70,23 @@ dotnet run --urls "http://0.0.0.0:5173"
 | **`X`** | Giả say lăn vệ đường hát nhảm đánh lạc hướng Tuần Đinh ngoài đường làng |
 | **`Tab`** | Mở **Vạt Áo & Trí Nhớ Tạm Thời** (hoặc bảng **Tường Lò Gạch** khi ở trong Lò Gạch Cũ) |
 | **`M`** / **`P`** | Xem **Địa Đồ 11 Khu** (chỉ đọc) / Mở **Menu Tạm Dừng & Cài Đặt** (Âm thanh, Đồ họa) |
+
+## Cốt truyện phân nhánh và lưu ván
+
+Chí tự do khám phá ngay khi tỉnh dậy. Việc ở lại xem hiện trường hay rời đi, người Chí gặp trước giữa Thị Nở và Tự Lãng, và việc gặp Đội Tảo trước khi tìm thấy sổ đều ảnh hưởng đến câu chuyện. Khi ghim M13 ở Lò Gạch, quyết định giữ sổ hay cứu Thị. Có thể gặp Lão Lái Đò để rời làng trước phiên xử. Xem [luật bảy kết thúc](docs/Vu-Dai-Ky-An-Phan-Nhanh.md) nếu muốn xem trước nội dung.
+
+Bản MVC lưu một ván cho mỗi hồ sơ trình duyệt trong `App_Data/Investigations`. Máy chủ cần quyền ghi thư mục này. Cookie nhận diện có thời hạn 90 ngày. Xóa cookie hoặc dùng trình duyệt khác sẽ mở ván riêng. Chơi lại thay thế ván hiện tại. Không đưa bản lưu vào Git hoặc bản phát hành. Bản chạy tĩnh dùng bộ nhớ cục bộ của trình duyệt.
+
+Game lưu sau các quyết định, khi chuyển vòng đối chất và mỗi 8 giây khi khám phá. Nếu hai tab cùng ghi, máy chủ từ chối phiên bản cũ. Tải lại tab được cảnh báo để lấy trạng thái mới. Kho tệp dùng cho một tiến trình máy chủ. Vị trí tuần đinh và trạng thái cửa được dựng lại khi tải trang.
+
+### Kiểm thử
+
+- Chạy `node Tools/story.test.mjs` với Node.js 26 để kiểm tra nhánh truyện và phiên xử.
+- Khi máy chủ chạy, dùng PowerShell 7 chạy `./Tools/test-investigation.ps1 -BaseUrl http://127.0.0.1:5278`, thay địa chỉ theo cổng thực tế. Bài thử tạo hai phiên mới và không đọc cookie trình duyệt của người chơi.
+
+### Cảnh kết và nhịp chơi
+
+- Mỗi kết thúc có ba cảnh quay 3D với phụ đề và âm thanh môi trường, tổng thời lượng khoảng 16 giây. Nhấn **Bỏ qua**, phím cách hoặc Esc để xem kết quả ngay. **Xem lại cảnh kết** giữ nguyên ván.
+- Cảnh phim thay đổi theo người bị buộc tội, việc giao sổ cứu Thị và người đi cùng Chí. Nhân vật trong phim dùng bản sao bộ xương và chuyển động riêng.
+- Một phút khám phá tương ứng một giờ trong truyện. Thời gian dừng khi đọc thoại, xem vật chứng hoặc đối chất. Ngủ sáu giờ giảm 10 điểm nghi ngờ. Bị bắt mất sáu giờ, tăng 20 điểm và mất tang vật chưa ghim.
+- Độ rượu 26–65 cho phép cạy khóa trong 30 phút. Nếu chưa có chìa, có thể tìm Đội Tảo. Khi ngụm tiếp theo sẽ làm Chí ngất, game hỏi lại trước khi uống.
