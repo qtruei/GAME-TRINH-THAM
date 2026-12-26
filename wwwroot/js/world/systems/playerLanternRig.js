@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reducedMotion, wickIntensity } from '../shaders/weatherMotion.js';
 import { TRANSLUCENT_FX_LAYER, fogUniforms } from '../shaders/volumetricFogShader.js';
 
 export function makeSoftRadialTexture(innerRgba, midRgba, outerRgba, size = 64) {
@@ -95,6 +96,8 @@ export function ensureSpriteNormals(sp) {
  * attached to the first-person camera with shadow-casting SpotLight cutting through the night fog.
  */
 export function createPlayerLanternRig(camera, mats, assetManager = null) {
+  const wickLight = { value: 0.92 };
+  const flameMotion = { value: 1 };
   const rig = new THREE.Group();
   rig.userData.skipGTAO = true;
   rig.position.set(0.30, -0.285, -0.46);
@@ -144,7 +147,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
 
   // Charred woven cotton wick tip (`Bấc đèn sợi bông cháy đỏ mép`)
   const charredWickMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uWick: wickLight },
     vertexShader: /* glsl */ `
       precision highp float;
       varying vec2 vUv;
@@ -155,11 +158,10 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform float uTime;
+      uniform float uWick;
       varying vec2 vUv;
       void main() {
-        float wickT = mod(uTime, 628.31853);
-        float ember = smoothstep(0.55, 0.98, vUv.y) * (0.75 + 0.25 * sin(wickT * 11.0));
+        float ember = smoothstep(0.55, 0.98, vUv.y) * clamp(0.75 + 3.0 * (uWick - 0.92), 0.0, 1.0);
         vec3 col = mix(vec3(0.07, 0.05, 0.04), vec3(0.95, 0.28, 0.04), ember);
         gl_FragColor = vec4(col, 1.0);
       }
@@ -187,7 +189,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
     depthWrite: false,
     side: THREE.DoubleSide,
     uniforms: {
-      uTime: { value: 0 },
+      uWick: wickLight,
       uLit: { value: 1.0 },
     },
     vertexShader: /* glsl */ `
@@ -207,7 +209,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform float uTime;
+      uniform float uWick;
       uniform float uLit;
       varying vec2 vUv;
       varying vec3 vViewNorm;
@@ -226,8 +228,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
 
         // Crystal-clear blown glass center with crisp golden-amber Fresnel rim reflection & vertical specular glint
         float bellyProx = exp(-pow((hNorm - 0.26) * 3.2, 2.0));
-        float glT = mod(uTime, 628.31853);
-        float flick = 0.90 + 0.07 * sin(glT * 19.0) + 0.03 * cos(glT * 33.0);
+        float flick = 0.90 + (uWick - 0.92);
         vec3 warmGlassRim = vec3(1.0, 0.56, 0.16) * (bellyProx * (0.06 + 1.15 * fres3) * uLit * flick);
 
         float specStreakL = pow(max(0.0, -n.x * 0.82 + n.y * 0.16 + 0.18), 18.0) * 0.72;
@@ -301,11 +302,15 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
+      uWick: wickLight,
+      uMotion: flameMotion,
       uLean: { value: new THREE.Vector2(0, 0) },
     },
     vertexShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
+      uniform float uWick;
+      uniform float uMotion;
       uniform vec2 uLean;
       varying float vH;
       varying vec3 vViewN;
@@ -317,9 +322,9 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
         float flT = mod(uTime, 628.31853);
         float flutterX = sin(flT * 23.0 + vH * 5.5) * 0.0018 + cos(flT * 37.0) * 0.0009;
         float flutterZ = cos(flT * 19.0 + vH * 4.8) * 0.0014;
-        p.x += uLean.x * bend + flutterX * bend;
-        p.z += uLean.y * bend + flutterZ * bend;
-        p.y *= 0.92 + 0.14 * sin(flT * 21.0 + 0.6);
+        p.x += (uLean.x + flutterX * uMotion) * bend;
+        p.z += (uLean.y + flutterZ * uMotion) * bend;
+        p.y *= 0.92 + 1.65 * (uWick - 0.92);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vViewV = normalize(-mv.xyz);
         vViewN = normalize(normalMatrix * normal);
@@ -570,6 +575,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
     fillLight.visible = true;
     spotLight.castShadow = true;
     const effectivelyLit = isOn && rig.visible;
+    if (!effectivelyLit) wickLight.value = 0;
     if (!effectivelyLit) {
       spotLight.intensity = 0.0;
       fillLight.intensity = 0.0;
@@ -672,6 +678,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       flameMat.dispose();
     },
     update(elapsed, moveSpeedRatio, nearbyMotion = false) {
+      const motion = reducedMotion() ? 0.15 : 1;
       const dt = Math.max(0.001, Math.min(0.08, elapsed - prevTime || 0.016));
       prevTime = elapsed;
 
@@ -695,9 +702,9 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       wristLagX += (targetLagX - wristLagX) * damp;
       wristLagY += (targetLagY - wristLagY) * damp;
 
-      const bobX = Math.cos(elapsed * 6.8) * 0.011 * moveSpeedRatio;
-      const bobY = Math.abs(Math.sin(elapsed * 6.8)) * 0.014 * moveSpeedRatio;
-      const breathY = Math.sin(elapsed * 1.9) * 0.0028;
+      const bobX = Math.cos(elapsed * 6.8) * 0.011 * moveSpeedRatio * motion;
+      const bobY = Math.abs(Math.sin(elapsed * 6.8)) * 0.014 * moveSpeedRatio * motion;
+      const breathY = Math.sin(elapsed * 1.9) * 0.0028 * motion;
 
       // Alcohol-withdrawal hand tremor (`sobriety < 26` -> dual-sine organic hand jitter)
       let tremX = 0;
@@ -705,7 +712,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       let tremRotZ = 0;
       let tremRotX = 0;
       if (tremorIntensity > 0.001) {
-        const tr = tremorIntensity;
+        const tr = tremorIntensity * motion;
         tremX = (Math.sin(elapsed * 29.0) * 0.0085 + Math.cos(elapsed * 43.0) * 0.0055) * tr;
         tremY = (Math.cos(elapsed * 33.0) * 0.0075 + Math.sin(elapsed * 51.0) * 0.0045) * tr;
         tremRotZ = Math.sin(elapsed * 37.0) * 0.075 * tr;
@@ -721,7 +728,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       lightAnchor.position.copy(rig.position);
       lanternGroup.position.y = breathY;
       lanternGroup.rotation.z =
-        Math.sin(elapsed * 3.4) * 0.028 * (0.25 + moveSpeedRatio) - wristLagX * 2.4 + tremRotZ;
+        Math.sin(elapsed * 3.4) * 0.028 * (0.25 + moveSpeedRatio) * motion - wristLagX * 2.4 + tremRotZ;
       lanternGroup.rotation.x =
         wristLagY * 1.8 - moveSpeedRatio * 0.035 + (mode === 1 ? -0.18 : 0.0) + tremRotX;
 
@@ -741,7 +748,10 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       }
 
       syncShadowFrustumState(shadowAllowed);
-      const flick = 0.92 + 0.05 * Math.sin(elapsed * 18.0) + 0.03 * Math.cos(elapsed * 31.0);
+      const flick = wickIntensity(elapsed, motion);
+      wickLight.value = flick;
+      flameMotion.value = motion;
+      burnerGlow.material.opacity = flick;
       if (mode === 1) {
         spotLight.intensity = 2.9 * flick;
         fillLight.intensity = 0.52 * flick;
@@ -752,8 +762,6 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
         volBeamMat.uniforms.uOpacity.value = 0.036 * flick;
       }
       volBeamMat.uniforms.uTime.value = elapsed;
-      chimneyGlassMat.uniforms.uTime.value = elapsed;
-      charredWickMat.uniforms.uTime.value = elapsed;
       flameMat.uniforms.uTime.value = elapsed;
       flameMat.uniforms.uLean.value.set(flameLeanX, flameLeanZ);
       mothMat.uniforms.uTime.value = elapsed;

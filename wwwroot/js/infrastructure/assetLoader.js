@@ -76,6 +76,8 @@ function withAssetTimeout(promise, label, timeoutMs = 120000) {
 }
 
 const ASSET_OPT_REDIRECT_MAP = new Map([
+  // Byte-identical stools share a download and mesh. Placement and height belong to each prefab.
+  ['web_ghe_xep_go_moc.glb', '/models/web/web_ghe_dau_cho_que.glb'],
   ['mountain-ridge-v1-lod0.glb', '/models/custom/opt_mountain_ridge.glb'],
   ['harts-tongue-fern-v1-lod0.glb', '/models/custom/opt_harts_tongue_fern.glb'],
   ['bracken-fern-v1-lod0.glb', '/models/custom/opt_bracken_fern.glb'],
@@ -115,6 +117,7 @@ const ROOT_LANDMARK_MODELS = new Set([
 
 // Deterministic version tags for KTX2+Meshopt optimized writable GLBs under immutable HTTP caching
 const OPTIMIZED_GLB_VERSION_MAP = new Map([
+  ['/models/web/web_thung_may_sau.glb', 'deep-basket-1'],
   ['/models/nha_ba_kien_dai_hoang.glb', 'ktxopt1'],
   ['/models/lo_gach_cu_dai_hoang.glb', 'ktxopt1'],
   ['/models/lo_gach_dong_lua_cau_go.glb', 'ktxopt1'],
@@ -685,6 +688,8 @@ export class VillageAssetManager {
 
   _pickMaxTexDim(urlOrName) {
     const s = String(urlOrName || '').toLowerCase();
+    // Close inspection uses the same material as the world instance.
+    if (s.includes('web_case_')) return 1024;
     if (
       /web_(nai_chuoi|chum_vai|qua_chanh|cu_hanh|khoai_lang|gung_tuoi|qua_le|bat_go|khay_go|bo_am_tra|met_may|canh_cui|nam_ruou|riu_che|binh_tuoi|gau_go|chan_den|binh_dong)/.test(
         s

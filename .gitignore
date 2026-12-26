@@ -22,8 +22,20 @@ Assets/Models/trecon(nam).glb
 Thumbs.db
 desktop.ini
 
-# Node / temporary scratch
+# Node / Python / temporary scratch
 node_modules/
+__pycache__/
+*.pyc
 *.tmp
 
 App_Data/Investigations/
+
+# Cloudflare build output
+dist-cf/
+.cloudflare/
+
+# Python bytecode & local secrets
+__pycache__/
+*.pyc
+.env
+.env.*

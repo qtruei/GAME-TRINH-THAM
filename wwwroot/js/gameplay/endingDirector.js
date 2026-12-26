@@ -377,7 +377,17 @@ function makeStage(scene, script, mats, high, actors) {
   }};
 }
 
-export function createEndingDirector(renderer, audio, signal, mats, useHighQuality) {
+const ENDING_VOICE_LINE_MAP = {
+  'ending-1-true': 'narrator-ending-1',
+  'ending-2-secret': 'narrator-ending-2',
+  'ending-3-bad': 'narrator-ending-3',
+  'ending-4-muon-dao': 'narrator-ending-4',
+  'ending-5-xom-ngheo': 'narrator-ending-5',
+  'ending-6-the-mang': 'narrator-ending-6',
+  'ending-7-escape': 'narrator-ending-7',
+};
+
+export function createEndingDirector(renderer, audio, signal, mats, useHighQuality, voice = null) {
   let live = null;
   const overlay = document.createElement('section');
   overlay.id = 'ending-film';
@@ -408,6 +418,7 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
     if (!live) return;
     const film = live;
     live = null;
+    voice?.stop?.();
     overlay.hidden = true;
     // Remove the borrowed model resources before disposing the stage.
     for (const actor of film.actors) actor.dispose();
@@ -423,6 +434,14 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
     if (reveal) film.finish();
   }
   get('button').onclick = () => stop();
+  window.addEventListener('keydown', (e) => {
+    if (!live) return;
+    if (e.code === 'Space' || e.code === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      stop();
+    }
+  }, { capture: true, signal });
   signal.addEventListener('abort', () => {
     stop(false);
     overlay.remove();
@@ -430,14 +449,38 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
   }, {once:true});
   document.addEventListener('visibilitychange', () => { if (live) live.last = null; }, {signal});
 
+  function resolveEndingBeat2Duration(lineId, text) {
+    if (!lineId || !voice?.getLineTiming) return beatSeconds;
+    const timing = voice.getLineTiming(lineId, { speakerId: 'narrator', text });
+    if (!timing || !Number.isFinite(timing.durationSec) || timing.durationSec <= 0) {
+      return beatSeconds;
+    }
+    const pauseSec = Number.isFinite(timing.pauseAfterMs) ? timing.pauseAfterMs / 1000 : 0.65;
+    return Math.max(4.4, timing.durationSec + pauseSec);
+  }
+
   function play(id, run, npc, finish) {
     if (live) return;
     const script = endingScene(id, run.story, run.trial.accusedSuspectId || run.indictmentDraft.culprit);
     if (!script || !npc) return finish();
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36,1,0.05,60);
     const actors = [];
-    live = { scene, camera, actors, script, finish, time:0, beat:-1, last:null, locked:false,
+    const lineId = ENDING_VOICE_LINE_MAP[id] || null;
+    const beat2Dur = resolveEndingBeat2Duration(lineId, script.lines[2]?.[1] || '');
+    const film = { id, lineId, scene, camera, actors, script, finish, time:0, beat:-1, last:null, locked:false,
+      beat0Dur: beatSeconds, beat1Dur: beatSeconds, beat2Dur,
+      narratorVoicePending: false, voiceHoldCap: 5.5,
       reduced:matchMedia('(prefers-reduced-motion: reduce)').matches };
+    live = film;
+    if (lineId && typeof voice?.loadManifest === 'function') {
+      Promise.race([
+        voice.loadManifest().catch(() => null),
+        new Promise((resolve) => setTimeout(resolve, 350)),
+      ]).then((loaded) => {
+        if (!loaded || live !== film || film.beat >= 2) return;
+        film.beat2Dur = resolveEndingBeat2Duration(lineId, script.lines[2]?.[1] || '');
+      });
+    }
     try {
       const high = useHighQuality();
       live.set = makeStage(scene, script, mats, high, actors);
@@ -470,8 +513,20 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
       f.last = now;
       f.time += dt;
       const t = f.time;
-      const beat = Math.floor(t/beatSeconds);
-      if (beat >= 3) return stop();
+      const b0End = f.beat0Dur;
+      const b1End = b0End + f.beat1Dur;
+      if (
+        f.narratorVoicePending &&
+        !voice?.isMuted?.() &&
+        f.voiceHoldCap > 0 &&
+        t >= b1End + f.beat2Dur - 0.12
+      ) {
+        f.beat2Dur += dt;
+        f.voiceHoldCap = Math.max(0, f.voiceHoldCap - dt);
+      }
+      const totalDuration = b1End + f.beat2Dur;
+      if (t >= totalDuration) return stop();
+      const beat = t < b0End ? 0 : t < b1End ? 1 : 2;
       if (f.beat !== beat) {
         f.beat = beat;
         overlay.dataset.shot = String(beat);
@@ -483,15 +538,58 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
         else if (beat === 2 && script.prop === 'fire') audio.playVictoryCommunalDrum?.();
         else if (beat === 2 && script.prop === 'bowl') audio.playBambooMoAlarm?.();
         else audio.playPaperRustle?.();
+        if (beat === 2 && voice) {
+          const lineId = f.lineId || ENDING_VOICE_LINE_MAP[f.id];
+          if (lineId && typeof voice.speakLine === 'function') {
+            f.narratorVoicePending = true;
+            Promise.resolve(
+              voice.speakLine(lineId, {
+                speakerId: 'narrator',
+                text: script.lines[2]?.[1] || '',
+                priority: 2,
+                includePause: true,
+              })
+            )
+              .then((handle) => {
+                if (live !== f) return;
+                if (!handle || !handle.played) {
+                  f.narratorVoicePending = false;
+                  return;
+                }
+                const dur = Number.isFinite(handle.durationSec) ? handle.durationSec : 0;
+                const pauseSec = Number.isFinite(handle.pauseAfterMs) ? handle.pauseAfterMs / 1000 : 0.65;
+                if (dur > 0) {
+                  const syncedDur = Math.max(4.4, dur + pauseSec);
+                  const elapsedInBeat2 = Math.max(0, f.time - b1End);
+                  f.beat2Dur = Math.max(elapsedInBeat2 + 0.9, syncedDur);
+                }
+                if (handle.finished && typeof handle.finished.then === 'function') {
+                  handle.finished.then(() => {
+                    if (live === f) f.narratorVoicePending = false;
+                  });
+                } else {
+                  f.narratorVoicePending = false;
+                }
+              })
+              .catch(() => {
+                if (live === f) f.narratorVoicePending = false;
+              });
+          }
+        }
       }
       if (!f.locked && script.prop === 'stocks' && t>=2.66) {
         f.locked=true;
         audio.playCangueNeckLock?.();
       }
-      const u = t/beatSeconds - beat;
-      const fade = Math.max(1-ease(t/0.58),ease((t-14.7)/0.9));
+      const u =
+        beat === 0
+          ? t / Math.max(0.5, f.beat0Dur)
+          : beat === 1
+            ? (t - b0End) / Math.max(0.5, f.beat1Dur)
+            : (t - b1End) / Math.max(0.5, f.beat2Dur);
+      const fade = Math.max(1-ease(t/0.58),ease((t-(totalDuration-0.9))/0.9));
       overlay.style.setProperty('--fade',String(fade));
-      get('i').style.transform='scaleX('+t/(3*beatSeconds)+')';
+      get('i').style.transform='scaleX('+Math.min(1, t/Math.max(0.5, totalDuration))+')';
       for (let i=0;i<actors.length;i++) {
         const mood = ['ba-kien','truong-tuan','doi-tao'].includes(script.cast[i]) ? -0.23 :
           (script.prop === 'fire' || script.prop === 'coins') ? 0.21 : 0.91;

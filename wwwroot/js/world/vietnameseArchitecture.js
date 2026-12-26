@@ -117,6 +117,7 @@ import {
   createMetricUvNormalizer,
 } from './systems/archMaterialEnhancers.js';
 import { createArchitecturePrefabSpawner } from './systems/archPrefabSpawner.js';
+import { createEvidencePaper, addLandingTracks } from './systems/evidenceSurfaces.js';
 
 export { createVietnameseOilLamp };
 
@@ -227,6 +228,7 @@ export async function buildVietnameseArchitecture(
     roughness: 0.84,
     side: THREE.DoubleSide,
   });
+  const evidencePaper = createEvidencePaper(forensicParchmentMat);
   const forensicDarkBookMat = new THREE.MeshStandardMaterial({
     color: 0x1b1817,
     roughness: 0.56,
@@ -5551,10 +5553,7 @@ export async function buildVietnameseArchitecture(
           const apothecaryGrp = new THREE.Group();
           apothecaryGrp.name = 'Sap_Thuoc_Bac_Can_Tieu_Ly_Lang_Ky';
           apothecaryGrp.position.set(0.28, 0.565, 0.14);
-          const foldedHerbPack = new THREE.Mesh(
-            new THREE.BoxGeometry(0.15, 0.048, 0.15),
-            forensicParchmentMat
-          );
+          const foldedHerbPack = evidencePaper(new THREE.BoxGeometry(0.15, 0.048, 0.15), 'medicine');
           foldedHerbPack.position.set(0, 0.024, 0);
           foldedHerbPack.rotation.y = Math.PI * 0.25;
           apothecaryGrp.add(foldedHerbPack);
@@ -5567,10 +5566,7 @@ export async function buildVietnameseArchitecture(
             twineTie.rotation.y = twRot;
             apothecaryGrp.add(twineTie);
           }
-          const openHerbSheet = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.18, 0.16),
-            forensicParchmentMat
-          );
+          const openHerbSheet = evidencePaper(new THREE.PlaneGeometry(0.18, 0.16), 'wrapping');
           openHerbSheet.rotation.x = -Math.PI * 0.5;
           openHerbSheet.position.set(-0.22, 0.004, 0.02);
           apothecaryGrp.add(openHerbSheet);
@@ -6771,7 +6767,7 @@ export async function buildVietnameseArchitecture(
       const lowStool = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.46), mats.weatheredWoodMat || paperMat);
       lowStool.position.y = 0.14;
       lhGrp.add(lowStool);
-      const baitPack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.14), paperMat);
+      const baitPack = evidencePaper(new THREE.BoxGeometry(0.16, 0.045, 0.14), 'bait');
       baitPack.position.set(0.05, 0.03, 0.28);
       baitPack.rotation.y = 0.34;
       lhGrp.add(baitPack);
@@ -6796,11 +6792,11 @@ export async function buildVietnameseArchitecture(
       const lowTable = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.48), mats.darkLimWoodMat || paperMat);
       lowTable.position.y = 0.21;
       ogGrp.add(lowTable);
-      const openBook = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.028, 0.20), paperMat);
+      const openBook = evidencePaper(new THREE.BoxGeometry(0.28, 0.028, 0.20), 'book');
       openBook.position.set(-0.12, 0.435, 0.02);
       openBook.rotation.y = -0.15;
       ogGrp.add(openBook);
-      const tornDeed = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.21), paperMat);
+      const tornDeed = evidencePaper(new THREE.PlaneGeometry(0.16, 0.21), 'deed');
       tornDeed.rotation.x = -Math.PI * 0.5;
       tornDeed.rotation.z = 0.42;
       tornDeed.position.set(0.18, 0.426, 0.04);
@@ -6829,6 +6825,7 @@ export async function buildVietnameseArchitecture(
       oarBlade.rotation.y = 0.35;
       bdGrp.add(oarBlade);
       root.add(bdGrp);
+      addLandingTracks(scene, root, bdGrp.position, WATER_LEVEL_RIVER);
       placeClue(new THREE.Vector3(12.2, bdY + 0.34, 63.9), {
         id: 'clue-vet-keo-ben-do',
         radius: 3.8,
@@ -6851,7 +6848,7 @@ export async function buildVietnameseArchitecture(
       const rackPostR = rackPostL.clone();
       rackPostR.position.set(0.18, 0.48, 0);
       tdGrp.add(rackPostR);
-      const ledgerBook = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.24), paperMat);
+      const ledgerBook = evidencePaper(new THREE.BoxGeometry(0.18, 0.03, 0.24), 'ledger');
       ledgerBook.position.set(0.08, 0.376, 0.02);
       tdGrp.add(ledgerBook);
       root.add(tdGrp);

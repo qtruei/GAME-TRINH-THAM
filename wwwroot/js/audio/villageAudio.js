@@ -13,8 +13,11 @@ export function createVillageAudio() {
   /** @type {AudioContext | null} */
   let ctx = null;
   /** @type {GainNode | null} */
+  let outputGain = null;
+  /** @type {GainNode | null} */
   let masterGain = null;
   let isMuted = false;
+  let isVoiceDucked = false;
   let isStarted = false;
   let stepAccumulator = 0;
   let nextBambooClapAt = 5.5;
@@ -297,9 +300,13 @@ export function createVillageAudio() {
     if (!AudioCtx) return;
 
     ctx = new AudioCtx();
+    outputGain = ctx.createGain();
+    outputGain.gain.value = isMuted ? 0.0 : 1.0;
+    outputGain.connect(ctx.destination);
+
     masterGain = ctx.createGain();
-    masterGain.gain.value = isMuted ? 0.0 : 0.44;
-    masterGain.connect(ctx.destination);
+    masterGain.gain.value = isVoiceDucked ? 0.196 : 0.44;
+    masterGain.connect(outputGain);
     attachMobileLifecycleAutoResume();
     playSilentUnlockPulse();
     resumeIfSuspendedOrInterrupted();
@@ -2223,6 +2230,200 @@ export function createVillageAudio() {
     src.stop(now + 0.38);
   }
 
+  function playLockpickClick(worldPos = null) {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    const dest =
+      worldPos && Number.isFinite(worldPos.x)
+        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 1.0), worldPos.z, 2.0, 22.0, 1.2, 0.25)
+        : masterGain;
+
+    // Two-stage metallic latch/pin click (tumbler catch + spring tick)
+    [0, 0.068].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 2950 : 3780, t);
+      osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 1120 : 1680, t + 0.028);
+
+      bp.type = 'bandpass';
+      bp.frequency.value = idx === 0 ? 2400 : 3200;
+      bp.Q.value = 4.2;
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(idx === 0 ? 0.14 : 0.11, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.036);
+
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        osc.disconnect();
+        bp.disconnect();
+        g.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + 0.04);
+    });
+
+    if (paperRustleBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = paperRustleBuf;
+      src.playbackRate.value = 2.4;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2800;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.exponentialRampToValueAtTime(0.075, now + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+      src.connect(hp);
+      hp.connect(ng);
+      ng.connect(dest);
+      src.onended = () => {
+        src.disconnect();
+        hp.disconnect();
+        ng.disconnect();
+      };
+      src.start(now);
+      src.stop(now + 0.036);
+    }
+  }
+
+  function playWinePour(worldPos = null) {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    const dest =
+      worldPos && Number.isFinite(worldPos.x)
+        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 1.1), worldPos.z, 2.0, 20.0, 1.15, 0.72)
+        : masterGain;
+
+    // 5 rising ceramic-gourd glug/bubble chirps as the cup fills
+    const glugOffsets = [0, 0.11, 0.21, 0.32, 0.43];
+    glugOffsets.forEach((off, idx) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      const baseF = 330 + idx * 78;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseF, t);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 1.48, t + 0.072);
+
+      bp.type = 'bandpass';
+      bp.frequency.value = baseF * 1.25;
+      bp.Q.value = 3.6;
+
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.068, t + 0.016);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        osc.disconnect();
+        bp.disconnect();
+        g.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + 0.096);
+    });
+
+    // Soft liquid stream hiss bed
+    const streamBuf = waterSplashBufs[0] || paperRustleBuf;
+    if (streamBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = streamBuf;
+      src.loop = true;
+      src.playbackRate.value = 1.15;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(720, now);
+      bp.frequency.exponentialRampToValueAtTime(1450, now + 0.54);
+      bp.Q.value = 2.0;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.042, now + 0.07);
+      g.gain.setValueAtTime(0.036, now + 0.42);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      src.onended = () => {
+        src.disconnect();
+        bp.disconnect();
+        g.disconnect();
+      };
+      src.start(now);
+      src.stop(now + 0.58);
+    }
+  }
+
+  function playBananaLeafRustle(worldPos = null) {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const leafBuf = waterSplashBufs[1] || paperRustleBuf || dogBreathBufs[0];
+    if (!leafBuf) return;
+    const now = ctx.currentTime;
+    const dest =
+      worldPos && Number.isFinite(worldPos.x)
+        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 1.2), worldPos.z, 2.5, 28.0, 1.15, 0.55)
+        : masterGain;
+
+    // Two overlapping broad-leaf swishes (wet night banana frond)
+    [0, 0.14].forEach((off, idx) => {
+      const t = now + off;
+      const src = ctx.createBufferSource();
+      src.buffer = leafBuf;
+      src.loop = true;
+      src.playbackRate.value = idx === 0 ? 0.88 : 1.04;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(idx === 0 ? 640 : 880, t);
+      bp.frequency.exponentialRampToValueAtTime(idx === 0 ? 1280 : 520, t + 0.24);
+      bp.Q.value = 1.45;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(idx === 0 ? 0.072 : 0.052, t + 0.065);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      src.onended = () => {
+        src.disconnect();
+        bp.disconnect();
+        g.disconnect();
+      };
+      src.start(t);
+      src.stop(t + 0.30);
+    });
+  }
+
+  function setVoiceDucking(isSpeaking) {
+    isVoiceDucked = Boolean(isSpeaking);
+    if (!ctx || !masterGain) return;
+    const now = ctx.currentTime;
+    const target = isVoiceDucked ? 0.196 : 0.44;
+    const tau = isVoiceDucked ? 0.06 : 0.18;
+    masterGain.gain.setTargetAtTime(target, now, tau);
+  }
+
+  function getAudioContext() {
+    return ctx;
+  }
+
+  function getMasterGain() {
+    return outputGain;
+  }
+
   function unlockFromGesture() {
     ensureStarted();
     if (!ctx) return false;
@@ -2234,6 +2435,9 @@ export function createVillageAudio() {
   return {
     ensureStarted,
     unlockFromGesture,
+    getAudioContext,
+    getMasterGain,
+    setVoiceDucking,
     syncListener,
     setWatchmanPos(x, y, z) {
       watchmanPos.x = x;
@@ -2244,8 +2448,8 @@ export function createVillageAudio() {
     toggleMute() {
       ensureStarted();
       isMuted = !isMuted;
-      if (masterGain && ctx) {
-        masterGain.gain.setTargetAtTime(isMuted ? 0.0 : 0.44, ctx.currentTime, 0.05);
+      if (outputGain && ctx) {
+        outputGain.gain.setTargetAtTime(isMuted ? 0.0 : 1.0, ctx.currentTime, 0.05);
       }
       return isMuted;
     },
@@ -2258,6 +2462,9 @@ export function createVillageAudio() {
     playLandThud,
     playDogBark,
     playStingSlurp,
+    playLockpickClick,
+    playWinePour,
+    playBananaLeafRustle,
     playThunderRumble,
     startPrologueMusic,
     stopPrologueMusic,
@@ -2319,6 +2526,7 @@ export function createVillageAudio() {
       stopPrologueMusic(0.05);
       isStarted = false;
       isMuted = true;
+      isVoiceDucked = false;
       if (lifecycleAbort) {
         lifecycleAbort.abort();
         lifecycleAbort = null;
@@ -2344,6 +2552,7 @@ export function createVillageAudio() {
         ctx.close?.().catch(() => {});
         ctx = null;
       }
+      outputGain = null;
       masterGain = null;
     },
   };

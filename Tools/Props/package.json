@@ -1,0 +1,16 @@
+{
+  "name": "vu-dai-props",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "basket": "node basket.mjs",
+    "test": "node --test *.test.mjs"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "ktx2-encoder": "0.6.0",
+    "meshoptimizer": "1.3.0",
+    "sharp": "0.35.6"
+  }
+}

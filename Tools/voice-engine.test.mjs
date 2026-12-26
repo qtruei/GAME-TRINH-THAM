@@ -1,0 +1,766 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  VOICE_PROFILES,
+  SPEAKER_IDS,
+  resolveSpeakerId,
+  getVoiceProfile,
+} from '../wwwroot/js/audio/voiceProfiles.js';
+import { createVoiceEngine } from '../wwwroot/js/audio/voiceEngine.js';
+
+function createMockAudioContext() {
+  const created = {
+    gains: [],
+    filters: [],
+    panners: [],
+    sources: [],
+    decodedCount: 0,
+  };
+
+  function makeParam(initial = 0) {
+    return {
+      value: initial,
+      setValueAtTime(v) {
+        this.value = v;
+      },
+      setTargetAtTime(v) {
+        this.value = v;
+      },
+    };
+  }
+
+  const ctx = {
+    state: 'running',
+    currentTime: 1.0,
+    destination: { kind: 'destination' },
+    resume: async () => {
+      ctx.state = 'running';
+    },
+    createGain() {
+      const node = {
+        kind: 'gain',
+        gain: makeParam(1),
+        connectedTo: [],
+        disconnected: false,
+        connect(dest) {
+          this.connectedTo.push(dest);
+          return dest;
+        },
+        disconnect() {
+          this.disconnected = true;
+        },
+      };
+      created.gains.push(node);
+      return node;
+    },
+    createBiquadFilter() {
+      const node = {
+        kind: 'biquad',
+        type: 'peaking',
+        frequency: makeParam(1000),
+        Q: makeParam(1),
+        gain: makeParam(0),
+        connectedTo: [],
+        disconnected: false,
+        connect(dest) {
+          this.connectedTo.push(dest);
+          return dest;
+        },
+        disconnect() {
+          this.disconnected = true;
+        },
+      };
+      created.filters.push(node);
+      return node;
+    },
+    createPanner() {
+      const node = {
+        kind: 'panner',
+        panningModel: 'equalpower',
+        distanceModel: 'inverse',
+        refDistance: 1,
+        maxDistance: 10000,
+        rolloffFactor: 1,
+        positionX: makeParam(0),
+        positionY: makeParam(0),
+        positionZ: makeParam(0),
+        connectedTo: [],
+        disconnected: false,
+        connect(dest) {
+          this.connectedTo.push(dest);
+          return dest;
+        },
+        disconnect() {
+          this.disconnected = true;
+        },
+      };
+      created.panners.push(node);
+      return node;
+    },
+    createBufferSource() {
+      const node = {
+        kind: 'bufferSource',
+        buffer: null,
+        started: false,
+        stopped: false,
+        disconnected: false,
+        connectedTo: [],
+        onended: null,
+        connect(dest) {
+          this.connectedTo.push(dest);
+          return dest;
+        },
+        disconnect() {
+          this.disconnected = true;
+        },
+        start() {
+          this.started = true;
+        },
+        stop() {
+          this.stopped = true;
+        },
+        triggerEnded() {
+          if (typeof this.onended === 'function') this.onended();
+        },
+      };
+      created.sources.push(node);
+      return node;
+    },
+    async decodeAudioData(arrayBuf) {
+      created.decodedCount += 1;
+      return { byteLength: arrayBuf.byteLength, duration: 1.5 };
+    },
+  };
+
+  return { ctx, created };
+}
+
+function createMockFetch(routes) {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    const handler = routes[url];
+    if (!handler) {
+      return { ok: false, status: 404, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    if (handler instanceof Error) {
+      throw handler;
+    }
+    if (typeof handler === 'function') {
+      return handler(url);
+    }
+    if (handler.json !== undefined) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => handler.json,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      };
+    }
+    if (handler.bytes !== undefined) {
+      const bytes = new Uint8Array(handler.bytes);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+        arrayBuffer: async () => bytes.buffer,
+      };
+    }
+    return { ok: false, status: 500, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) };
+  };
+  return { fetchImpl, calls };
+}
+
+test('voiceProfiles: contains all 17 required speakers with distinct tones and valid schema', () => {
+  const requiredIds = [
+    'narrator',
+    'chi-pheo',
+    'npc-thi-no',
+    'npc-ba-kien',
+    'npc-tu-lang',
+    'npc-lao-hac',
+    'npc-ong-giao',
+    'npc-doi-tao',
+    'npc-truong-tuan',
+    'npc-ba-ba',
+    'npc-lao-lai-do',
+    'npc-ba-hang-nuoc',
+    'npc-ba-ban-rong',
+    'npc-ong-tu-dinh',
+    'npc-lang-ky',
+    'npc-ong-an-xin',
+    'npc-thang-co',
+  ];
+
+  for (const id of requiredIds) {
+    assert.ok(SPEAKER_IDS.includes(id), `Missing speakerId: ${id}`);
+    const p = VOICE_PROFILES[id];
+    assert.equal(p.id, id);
+    assert.ok(typeof p.name === 'string' && p.name.length > 0);
+    assert.ok(typeof p.role === 'string' && p.role.length > 0);
+    assert.ok(typeof p.toneDesc === 'string' && p.toneDesc.length > 0);
+    assert.ok(p.gender === 'male' || p.gender === 'female');
+    assert.ok(p.edgeVoice === 'vi-VN-NamMinhNeural' || p.edgeVoice === 'vi-VN-HoaiMyNeural');
+    assert.ok(Number.isFinite(p.pitch) && p.pitch > 0.5 && p.pitch < 1.6);
+    assert.ok(Number.isFinite(p.rate) && p.rate > 0.5 && p.rate < 1.6);
+    assert.ok(Number.isFinite(p.pauseAfterMs) && p.pauseAfterMs >= 200 && p.pauseAfterMs <= 1000, `${id} should have valid pauseAfterMs`);
+    assert.ok(p.eq && Number.isFinite(p.eq.lowGainDb) && Number.isFinite(p.eq.midFreq) && Number.isFinite(p.eq.midGainDb) && Number.isFinite(p.eq.highGainDb));
+    assert.ok(p.eq.highGainDb <= 0, `${id} should have warm non-harsh highGainDb (<= 0 dB)`);
+    assert.equal(typeof p.spatial, 'boolean');
+  }
+
+  assert.equal(VOICE_PROFILES.narrator.pauseAfterMs, 650);
+
+  // Narrator and Chí Phèo inner monologue are 2D; in-world NPCs are 3D spatial
+  assert.equal(VOICE_PROFILES.narrator.spatial, false);
+  assert.equal(VOICE_PROFILES['chi-pheo'].spatial, false);
+  for (const id of requiredIds.filter((x) => x.startsWith('npc-'))) {
+    assert.equal(VOICE_PROFILES[id].spatial, true, `${id} should be spatial`);
+  }
+
+  // Distinct tone descriptions and acoustic signatures
+  const toneDescs = new Set(SPEAKER_IDS.map((id) => VOICE_PROFILES[id].toneDesc));
+  assert.equal(toneDescs.size, SPEAKER_IDS.length, 'Every profile must have a distinct toneDesc');
+
+  const acousticSignatures = new Set(
+    SPEAKER_IDS.map((id) => {
+      const p = VOICE_PROFILES[id];
+      return `${p.edgeVoice}|${p.pitch}|${p.rate}|${p.eq.lowGainDb}|${p.eq.midFreq}|${p.eq.midGainDb}|${p.eq.highGainDb}`;
+    })
+  );
+  assert.equal(acousticSignatures.size, SPEAKER_IDS.length, 'Every profile must have a distinct vocal/EQ signature');
+});
+
+test('voiceProfiles: resolves aliases and unknown speakers safely', () => {
+  assert.equal(resolveSpeakerId('npc-lai-do'), 'npc-lao-lai-do');
+  assert.equal(resolveSpeakerId('npc-ong-tu'), 'npc-ong-tu-dinh');
+  assert.equal(resolveSpeakerId('npc-ba-chu-quan'), 'npc-ba-hang-nuoc');
+  assert.equal(resolveSpeakerId('watchman'), 'npc-truong-tuan');
+  assert.equal(resolveSpeakerId('unknown-npc-xyz'), 'narrator');
+  assert.equal(getVoiceProfile('npc-lai-do').id, 'npc-lao-lai-do');
+});
+
+test('voiceEngine: lazy manifest load, file-first playback, EQ, 3D HRTF panner, and ducking lifecycle', async () => {
+  const manifest = {
+    'narrator-intro-1': {
+      speakerId: 'narrator',
+      category: 'intro',
+      text: 'Đêm Canh Tư tháng Mười năm 1941...',
+      url: '/audio/voices/narrator/narrator-intro-1.mp3',
+      tone: 'cold-slow',
+    },
+    'npc-ba-kien-greet': {
+      speakerId: 'npc-ba-kien',
+      category: 'greet',
+      text: 'Hừ... Thằng Chí Phèo đấy ư?',
+      url: '/audio/voices/npc-ba-kien/npc-ba-kien-greet.mp3',
+      tone: 'authoritative',
+    },
+  };
+
+  const { fetchImpl, calls } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/audio/voices/narrator/narrator-intro-1.mp3': { bytes: [1, 2, 3, 4] },
+    '/audio/voices/npc-ba-kien/npc-ba-kien-greet.mp3': { bytes: [5, 6, 7, 8] },
+  });
+  const { ctx, created } = createMockAudioContext();
+  const masterGain = ctx.createGain();
+  const duckEvents = [];
+
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    getMasterGain: () => masterGain,
+    onDuckingChange: (active) => duckEvents.push(active),
+    fetchImpl,
+    speechSynthesisImpl: null,
+    SpeechSynthesisUtteranceImpl: null,
+  });
+
+  // Lazy load: no fetch before first speak call
+  assert.equal(calls.length, 0);
+  assert.equal(engine.isSpeaking(), false);
+
+  // 1. Play narrator line (2D even if worldPos is supplied)
+  let narratorEnded = 0;
+  const res1 = await engine.speakLine('narrator-intro-1', {
+    worldPos: { x: 10, y: 2, z: -5 },
+    onEnd: () => {
+      narratorEnded += 1;
+    },
+  });
+  assert.equal(res1.played, true);
+  assert.equal(res1.mode, 'file');
+  assert.equal(engine.isSpeaking(), true);
+  assert.deepEqual(duckEvents, [true]);
+  assert.equal(created.panners.length, 0, 'Narrator must remain 2D non-spatial');
+  assert.equal(created.filters.length, 5, '5-stage warm/de-ess EQ chain should be wired');
+  assert.deepEqual(
+    created.filters.map((f) => f.type),
+    ['lowshelf', 'peaking', 'peaking', 'highshelf', 'lowpass'],
+    'Voice chain must include lowshelf, mid peaking, de-ess peaking, highshelf, and warmth lowpass'
+  );
+  assert.ok(created.filters[2].gain.value < 0, 'De-esser stage must attenuate harsh sibilance');
+  assert.ok(created.filters[4].frequency.value <= 10500, 'Warmth lowpass must roll off synthetic highs');
+
+  // Trigger end of narrator line
+  created.sources[0].triggerEnded();
+  assert.equal(engine.isSpeaking(), false);
+  assert.equal(narratorEnded, 1);
+  assert.deepEqual(duckEvents, [true, false]);
+
+  // 2. Play spatial NPC line via speakText exact manifest text match
+  const res2 = await engine.speakText('npc-ba-kien', 'Hừ... Thằng Chí Phèo đấy ư?', {
+    worldPos: { x: -37.6, y: 1.85, z: -23.9 },
+  });
+  assert.equal(res2.played, true);
+  assert.equal(res2.mode, 'file');
+  assert.equal(res2.lineId, 'npc-ba-kien-greet');
+  assert.equal(created.panners.length, 1, 'Spatial NPC with worldPos should create HRTF PannerNode');
+  assert.equal(created.panners[0].panningModel, 'HRTF');
+  assert.equal(created.panners[0].positionX.value, -37.6);
+  assert.equal(created.panners[0].positionY.value, 1.85);
+  assert.equal(created.panners[0].positionZ.value, -23.9);
+  assert.deepEqual(duckEvents, [true, false, true]);
+
+  // Stop interrupts cleanly and clears ducking
+  engine.stop();
+  assert.equal(engine.isSpeaking(), false);
+  assert.equal(created.sources[1].stopped, true);
+  assert.deepEqual(duckEvents, [true, false, true, false]);
+});
+
+test('voiceEngine: LRU cache respects maxCacheEntries and avoids redundant fetches', async () => {
+  const manifest = {
+    l1: { speakerId: 'narrator', category: 'a', text: '1', url: '/v/1.mp3', tone: '' },
+    l2: { speakerId: 'narrator', category: 'a', text: '2', url: '/v/2.mp3', tone: '' },
+    l3: { speakerId: 'narrator', category: 'a', text: '3', url: '/v/3.mp3', tone: '' },
+  };
+  const { fetchImpl, calls } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/v/1.mp3': { bytes: [1, 2] },
+    '/v/2.mp3': { bytes: [3, 4] },
+    '/v/3.mp3': { bytes: [5, 6] },
+  });
+  const { ctx } = createMockAudioContext();
+
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    fetchImpl,
+    maxCacheEntries: 2,
+  });
+
+  await engine.speakLine('l1');
+  await engine.speakLine('l2');
+  // Re-playing l1 hits cache (and refreshes l1 as most-recently-used)
+  await engine.speakLine('l1');
+  assert.equal(calls.filter((u) => u === '/v/1.mp3').length, 1);
+
+  // Playing l3 evicts l2 (least-recently-used), keeping l1 and l3
+  await engine.speakLine('l3');
+  await engine.speakLine('l1');
+  assert.equal(calls.filter((u) => u === '/v/1.mp3').length, 1, 'l1 should still be cached');
+
+  await engine.speakLine('l2');
+  assert.equal(calls.filter((u) => u === '/v/2.mp3').length, 2, 'l2 should have been evicted and re-fetched');
+});
+
+test('voiceEngine: volume clamping, mute behavior, and priority gating', async () => {
+  const manifest = {
+    highLine: { speakerId: 'narrator', category: 'intro', text: 'Cao', url: '/v/high.mp3', tone: '' },
+    lowLine: { speakerId: 'npc-thi-no', category: 'greet', text: 'Thấp', url: '/v/low.mp3', tone: '' },
+  };
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/v/high.mp3': { bytes: [1, 2] },
+    '/v/low.mp3': { bytes: [3, 4] },
+  });
+  const { ctx, created } = createMockAudioContext();
+  const duckEvents = [];
+
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    onDuckingChange: (d) => duckEvents.push(d),
+    fetchImpl,
+  });
+
+  engine.setVolume(1.5);
+  assert.equal(engine.getVolume(), 1);
+  engine.setVolume(-0.4);
+  assert.equal(engine.getVolume(), 0);
+  engine.setVolume(0.75);
+  assert.equal(engine.getVolume(), 0.75);
+
+  await engine.speakLine('highLine', { priority: 'high' });
+  assert.equal(created.gains[0].gain.value, 0.75);
+
+  // Lower priority line is skipped while high-priority line is speaking
+  let skippedEnded = false;
+  const skipped = await engine.speakLine('lowLine', {
+    priority: 'low',
+    onEnd: () => {
+      skippedEnded = true;
+    },
+  });
+  assert.equal(skipped.played, false);
+  assert.equal(skipped.mode, 'skipped');
+  assert.equal(skippedEnded, true);
+  assert.equal(engine.isSpeaking(), true);
+
+  // Muting stops active speech and clears ducking
+  engine.setMuted(true);
+  assert.equal(engine.isMuted(), true);
+  assert.equal(engine.isSpeaking(), false);
+  assert.equal(created.gains[0].gain.value, 0);
+  assert.deepEqual(duckEvents, [true, false]);
+
+  // Speaking while muted is a clean no-op
+  const mutedRes = await engine.speakLine('highLine');
+  assert.equal(mutedRes.played, false);
+  assert.equal(mutedRes.mode, 'none');
+
+  // Unmuting restores bus volume
+  engine.setMuted(false);
+  assert.equal(created.gains[0].gain.value, 0.75);
+});
+
+test('voiceEngine: falls back to SpeechSynthesis with vi-VN voice when audio file is missing', async () => {
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': new Error('manifest unavailable'),
+  });
+
+  const spokenUtterances = [];
+  let cancelCount = 0;
+  const mockSynth = {
+    getVoices() {
+      return [
+        { name: 'English US', lang: 'en-US', voiceURI: 'en-US' },
+        { name: 'Microsoft HoaiMy Online (Natural)', lang: 'vi-VN', voiceURI: 'vi-VN-HoaiMyNeural' },
+        { name: 'Microsoft NamMinh Online (Natural)', lang: 'vi-VN', voiceURI: 'vi-VN-NamMinhNeural' },
+      ];
+    },
+    speak(utt) {
+      spokenUtterances.push(utt);
+    },
+    cancel() {
+      cancelCount += 1;
+    },
+  };
+
+  class MockUtterance {
+    constructor(text) {
+      this.text = text;
+      this.lang = '';
+      this.rate = 1;
+      this.pitch = 1;
+      this.volume = 1;
+      this.voice = null;
+      this.onend = null;
+      this.onerror = null;
+    }
+  }
+
+  const duckEvents = [];
+  const engine = createVoiceEngine({
+    getAudioContext: () => null,
+    onDuckingChange: (d) => duckEvents.push(d),
+    fetchImpl,
+    speechSynthesisImpl: mockSynth,
+    SpeechSynthesisUtteranceImpl: MockUtterance,
+  });
+
+  const res = await engine.speakText('npc-ba-ba', 'Biến ngay ra khỏi sân trong!');
+  assert.equal(res.played, true);
+  assert.equal(res.mode, 'tts');
+  assert.equal(engine.isSpeaking(), true);
+  assert.deepEqual(duckEvents, [true]);
+  assert.equal(spokenUtterances.length, 1);
+
+  const utt = spokenUtterances[0];
+  const baBa = VOICE_PROFILES['npc-ba-ba'];
+  assert.equal(utt.lang, 'vi-VN');
+  assert.equal(utt.voice.voiceURI, 'vi-VN-HoaiMyNeural');
+  assert.equal(utt.rate, baBa.rate);
+  assert.equal(utt.pitch, baBa.pitch);
+
+  // Complete TTS utterance
+  utt.onend();
+  assert.equal(engine.isSpeaking(), false);
+  assert.deepEqual(duckEvents, [true, false]);
+  assert.ok(cancelCount >= 1);
+});
+
+test('voiceEngine: degrades gracefully with zero errors when both AudioContext and SpeechSynthesis are absent', async () => {
+  const duckEvents = [];
+  const engine = createVoiceEngine({
+    getAudioContext: () => null,
+    getMasterGain: () => null,
+    onDuckingChange: (d) => duckEvents.push(d),
+    fetchImpl: null,
+    speechSynthesisImpl: null,
+    SpeechSynthesisUtteranceImpl: null,
+  });
+
+  let endCalled = 0;
+  const res = await engine.speakLine('missing-line', {
+    speakerId: 'narrator',
+    text: 'Không có trình phát âm thanh.',
+    onEnd: () => {
+      endCalled += 1;
+    },
+  });
+
+  assert.equal(res.played, false);
+  assert.equal(res.mode, 'none');
+  assert.equal(endCalled, 1);
+  assert.equal(engine.isSpeaking(), false);
+  assert.deepEqual(duckEvents, []);
+
+  // stop() and dispose() should also never throw
+  assert.doesNotThrow(() => engine.stop());
+  assert.doesNotThrow(() => engine.dispose());
+});
+
+test('voiceEngine: getLineTiming prefers decoded AudioBuffer, then manifest durationSec, then Vietnamese word estimate', async () => {
+  const manifest = {
+    'narrator-intro-1': {
+      speakerId: 'narrator',
+      category: 'intro',
+      text: 'Đêm Canh Tư tháng Mười năm một chín bốn mốt trên làng Vũ Đại.',
+      url: '/audio/voices/narrator/narrator-intro-1.mp3',
+      tone: 'cold',
+      durationSec: 4.25,
+      pauseAfterMs: 700,
+    },
+    'npc-thi-no-greet': {
+      speakerId: 'npc-thi-no',
+      category: 'greet',
+      text: 'Chí ơi ăn bát cháo hành cho giải cảm kẻo ốm nặng.',
+      url: '/audio/voices/npc-thi-no/greet.mp3',
+      tone: 'warm',
+    },
+  };
+
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/audio/voices/narrator/narrator-intro-1.mp3': { bytes: [1, 2, 3, 4] },
+  });
+  const { ctx } = createMockAudioContext();
+  ctx.decodeAudioData = async () => ({ byteLength: 4, duration: 3.85 });
+
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    fetchImpl,
+  });
+
+  // Before manifest loads: estimates from fallback text (~2.8 words/sec) + profile pauseAfterMs
+  const est = engine.getLineTiming('unknown-line', {
+    speakerId: 'npc-ba-kien',
+    text: 'Một hai ba bốn năm sáu bảy tám chín mười bốn', // 11 words -> 11 / 2.8 = 3.93s
+  });
+  assert.equal(est.durationSec, 3.93);
+  assert.equal(est.pauseAfterMs, VOICE_PROFILES['npc-ba-kien'].pauseAfterMs);
+  assert.equal(est.totalSec, Math.round((est.durationSec + est.pauseAfterMs / 1000) * 1000) / 1000);
+
+  await engine.loadManifest();
+
+  // Manifest durationSec & pauseAfterMs used before audio is decoded
+  const fromManifest = engine.getLineTiming('narrator-intro-1');
+  assert.equal(fromManifest.durationSec, 4.25);
+  assert.equal(fromManifest.pauseAfterMs, 700);
+  assert.equal(fromManifest.totalSec, 4.95);
+
+  // Entry without durationSec falls back to Vietnamese word count estimate + speaker profile pause
+  const fromWords = engine.getLineTiming('npc-thi-no-greet');
+  assert.equal(fromWords.durationSec, Math.round((12 / 2.8) * 100) / 100);
+  assert.equal(fromWords.pauseAfterMs, VOICE_PROFILES['npc-thi-no'].pauseAfterMs);
+
+  // After decoding/playing, cached AudioBuffer.duration overrides manifest durationSec
+  const handle = await engine.speakLine('narrator-intro-1', { pauseAfterMs: 0 });
+  const fromBuffer = engine.getLineTiming('narrator-intro-1');
+  assert.equal(fromBuffer.durationSec, 3.85);
+  assert.equal(fromBuffer.pauseAfterMs, 700);
+  assert.equal(fromBuffer.totalSec, 4.55);
+  assert.equal(handle.durationSec, 3.85);
+  assert.equal(handle.pauseAfterMs, 0);
+
+  handle.stop();
+  await handle.finished;
+  engine.dispose();
+});
+
+test('voiceEngine: playback handle finished Promise resolves after trailing pause and resolves immediately on stop/mute', async () => {
+  const manifest = {
+    b1: {
+      speakerId: 'narrator',
+      category: 'intro',
+      text: 'Beat một',
+      url: '/v/b1.mp3',
+      durationSec: 1.5,
+      pauseAfterMs: 35,
+    },
+    b2: {
+      speakerId: 'chi-pheo',
+      category: 'intro',
+      text: 'Beat hai',
+      url: '/v/b2.mp3',
+      durationSec: 1.5,
+      pauseAfterMs: 5000,
+    },
+  };
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/v/b1.mp3': { bytes: [1, 2] },
+    '/v/b2.mp3': { bytes: [3, 4] },
+  });
+  const { ctx, created } = createMockAudioContext();
+  const engine = createVoiceEngine({ getAudioContext: () => ctx, fetchImpl });
+
+  // 1. Natural end waits for trailing pauseAfterMs then resolves
+  const h1 = await engine.speakLine('b1');
+  assert.equal(h1.lineId, 'b1');
+  assert.equal(h1.pauseAfterMs, 35);
+  let h1Done = false;
+  h1.finished.then(() => {
+    h1Done = true;
+  });
+
+  const t0 = Date.now();
+  created.sources[0].triggerEnded();
+  // Immediately after audio ends, pause is still running
+  await Promise.resolve();
+  assert.equal(h1Done, false);
+
+  await h1.finished;
+  const elapsed = Date.now() - t0;
+  assert.equal(h1Done, true);
+  assert.ok(elapsed >= 20, `Expected trailing pause >= 20ms, got ${elapsed}ms`);
+
+  // 2. Stopping during a long trailing pause resolves finished immediately
+  const h2 = await engine.speakLine('b2');
+  created.sources[1].triggerEnded();
+  const tStop = Date.now();
+  h2.stop();
+  await h2.finished;
+  assert.ok(Date.now() - tStop < 200, 'handle.stop() must resolve finished immediately during pause');
+
+  // 3. Muting during active audio resolves finished immediately
+  const h3 = await engine.speakLine('b2');
+  const tMute = Date.now();
+  engine.setMuted(true);
+  await h3.finished;
+  assert.ok(Date.now() - tMute < 200, 'setMuted(true) must resolve finished immediately');
+
+  // 4. Muted speakLine returns already-resolved finished Promise
+  const h4 = await engine.speakLine('b1');
+  assert.equal(h4.played, false);
+  await h4.finished;
+
+  engine.dispose();
+});
+
+test('voiceEngine: speakSequence plays beats in order with natural pauses and aborts cleanly via signal or stop()', async () => {
+  const manifest = {
+    s1: { speakerId: 'narrator', category: 'intro', text: 'Câu một', url: '/v/s1.mp3', durationSec: 1.5, pauseAfterMs: 15 },
+    s2: { speakerId: 'chi-pheo', category: 'intro', text: 'Câu hai', url: '/v/s2.mp3', durationSec: 1.5, pauseAfterMs: 15 },
+    s3: { speakerId: 'npc-ba-kien', category: 'intro', text: 'Câu ba', url: '/v/s3.mp3', durationSec: 1.5, pauseAfterMs: 15 },
+  };
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/v/s1.mp3': { bytes: [1] },
+    '/v/s2.mp3': { bytes: [2] },
+    '/v/s3.mp3': { bytes: [3] },
+  });
+  const { ctx, created } = createMockAudioContext();
+
+  // Auto-end each BufferSource shortly after start to simulate real playback
+  const origCreateBufferSource = ctx.createBufferSource.bind(ctx);
+  ctx.createBufferSource = () => {
+    const src = origCreateBufferSource();
+    const origStart = src.start.bind(src);
+    src.start = () => {
+      origStart();
+      setTimeout(() => {
+        if (!src.stopped) src.triggerEnded();
+      }, 10);
+    };
+    return src;
+  };
+
+  const engine = createVoiceEngine({ getAudioContext: () => ctx, fetchImpl });
+
+  // 1. Full sequence completion in exact order
+  const events = [];
+  const result = await engine.speakSequence(
+    [
+      { lineId: 's1' },
+      { lineId: 's2', pauseAfterMs: 20 },
+      { lineId: 's3', worldPos: { x: 1, y: 2, z: 3 } },
+    ],
+    {
+      onBeatStart: (item, idx, timing) => events.push(`start:${idx}:${item.lineId}:${timing.pauseAfterMs}`),
+      onBeatEnd: (item, idx) => events.push(`end:${idx}:${item.lineId}`),
+    }
+  );
+
+  assert.deepEqual(result, { completed: true, aborted: false, playedCount: 3 });
+  assert.deepEqual(events, [
+    'start:0:s1:15',
+    'end:0:s1',
+    'start:1:s2:20',
+    'end:1:s2',
+    'start:2:s3:15',
+    'end:2:s3',
+  ]);
+  assert.equal(created.panners.length, 1, 'Spatial beat in sequence should create HRTF panner');
+
+  // 2. AbortController signal aborts sequence cleanly mid-flight
+  const ac = new AbortController();
+  const abortedEvents = [];
+  const abortRes = await engine.speakSequence(
+    [
+      { lineId: 's1', pauseAfterMs: 5000 },
+      { lineId: 's2', pauseAfterMs: 5000 },
+    ],
+    {
+      signal: ac.signal,
+      onBeatStart: (item, idx) => {
+        abortedEvents.push(`start:${idx}:${item.lineId}`);
+        if (idx === 0) {
+          setTimeout(() => ac.abort(), 5);
+        }
+      },
+      onBeatEnd: (item, idx) => abortedEvents.push(`end:${idx}:${item.lineId}`),
+    }
+  );
+
+  assert.equal(abortRes.completed, false);
+  assert.equal(abortRes.aborted, true);
+  assert.equal(abortRes.playedCount, 0);
+  assert.deepEqual(abortedEvents, ['start:0:s1']);
+  assert.equal(engine.isSpeaking(), false);
+
+  // 3. engine.stop() also aborts an active sequence cleanly
+  const stopEvents = [];
+  const stopRes = await engine.speakSequence(
+    [
+      { lineId: 's1', pauseAfterMs: 5000 },
+      { lineId: 's2', pauseAfterMs: 5000 },
+    ],
+    {
+      onBeatStart: (item, idx) => {
+        stopEvents.push(`start:${idx}:${item.lineId}`);
+        setTimeout(() => engine.stop(), 5);
+      },
+      onBeatEnd: (item, idx) => stopEvents.push(`end:${idx}:${item.lineId}`),
+    }
+  );
+
+  assert.equal(stopRes.completed, false);
+  assert.equal(stopRes.aborted, true);
+  assert.equal(stopRes.playedCount, 0);
+  assert.deepEqual(stopEvents, ['start:0:s1']);
+  assert.equal(engine.isSpeaking(), false);
+
+  engine.dispose();
+});

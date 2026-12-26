@@ -1,6 +1,9 @@
 import { createFrameMeter } from './gameplay/frameMeter.js';
 import { createMobileWall } from './ui/mobileWall.js';
+import { placeCaseProps, visibleProp } from './world/systems/caseProps.js';
+import { createPropViewer } from './ui/propViewer.js';
 import { setupMobilePlate } from './ui/mobilePlate.js';
+import { createPauseMenuController } from './ui/pauseMenuController.js';
 import { describeClue, observations, questions } from './gameplay/discovery.js';
 import { createEndingDirector } from './gameplay/endingDirector.js';
 import { createRunSave } from './gameplay/runSave.js';
@@ -55,6 +58,7 @@ import {
 } from './world/atmosphereEffects.js';
 import { createFilmicPatinaMaterial } from './world/shaders/filmicPostShader.js';
 import { createVillageAudio } from './audio/villageAudio.js';
+import { createVoiceEngine } from './audio/voiceEngine.js';
 import {
   getForensicPlateDataUrl,
   getSuspectPortraitDataUrl,
@@ -87,6 +91,7 @@ async function initLangVuDai() {
 
   const pillLantern = document.getElementById('pill-lantern');
   const pillAudio = document.getElementById('pill-audio');
+const pillVoice = document.getElementById('pill-voice');
   const pillQuality = document.getElementById('pill-quality');
 
   const reticleEl = document.getElementById('reticle');
@@ -347,6 +352,35 @@ async function initLangVuDai() {
   // Create audio engine & coarse-pointer mobile controller upfront so early start-overlay taps
   // unlock iOS Safari WebAudio synchronously and mount the Mandatory Landscape Gate at t = 0ms!
   const audio = createVillageAudio();
+  const voice = createVoiceEngine({
+    getAudioContext: () => {
+      audio.ensureStarted();
+      return audio.getAudioContext();
+    },
+    getMasterGain: () => audio.getMasterGain(),
+    onDuckingChange: (isSpeaking) => audio.setVoiceDucking(isSpeaking),
+    manifestUrl: '/data/voice-manifest.json',
+  });
+  voice.loadManifest?.();
+
+  let dialogueVoiceToken = 0;
+  let pendingDialogueVoiceTimer = 0;
+  let pendingDialogueVoiceResolve = null;
+  let lastDialogueVoiceKey = '';
+  let lastDialogueVoiceAt = 0;
+  function cancelPendingNpcVoice() {
+    dialogueVoiceToken += 1;
+    if (pendingDialogueVoiceTimer) {
+      clearTimeout(pendingDialogueVoiceTimer);
+      pendingDialogueVoiceTimer = 0;
+    }
+    if (pendingDialogueVoiceResolve) {
+      const resolve = pendingDialogueVoiceResolve;
+      pendingDialogueVoiceResolve = null;
+      resolve(null);
+    }
+  }
+  sessionSignal.addEventListener('abort', cancelPendingNpcVoice, { once: true });
 
   // Bind UI Entry Listeners IMMEDIATELY so early clicks before async world build never get lost!
   let isWorldReady = false;
@@ -383,6 +417,17 @@ async function initLangVuDai() {
     onToggleQuality: () => toggleQualityImpl?.(),
     onUserGesture: () => {
       audio.unlockFromGesture?.();
+    },
+  });
+
+  const pauseMenu = createPauseMenuController({
+    startOverlay,
+    signal: sessionSignal,
+    onOpenNotebook: () => {
+      if (isWorldReady && toggleNotebookImpl) toggleNotebookImpl();
+    },
+    onOpenMap: () => {
+      if (isWorldReady && toggleMapModalImpl) toggleMapModalImpl();
     },
   });
 
@@ -741,7 +786,14 @@ async function initLangVuDai() {
           ensureTranslucentSharedBindings(readBuffer);
           camera.layers.set(TRANSLUCENT_FX_LAYER);
           activeRenderer.setRenderTarget(translucentTarget);
-          activeRenderer.render(scene, camera);
+          // The opaque pass just updated the same scene at the same simulation time.
+          const autoUpdate = scene.matrixWorldAutoUpdate;
+          scene.matrixWorldAutoUpdate = false;
+          try {
+            activeRenderer.render(scene, camera);
+          } finally {
+            scene.matrixWorldAutoUpdate = autoUpdate;
+          }
         }
       } finally {
         camera.layers.mask = prevMask;
@@ -750,7 +802,11 @@ async function initLangVuDai() {
     }
   }
 
+  let retainedSheet = null;
   function applyRenderResolution() {
+    // Resizing clears the canvas, including the retained background under a sheet.
+    if (retainedSheet) wakeVillage();
+    retainedSheet = null;
     const cssW = Math.max(1, window.innerWidth);
     const cssH = Math.max(1, window.innerHeight);
     const mobileGpu = isMobileTouchGpu();
@@ -971,6 +1027,14 @@ async function initLangVuDai() {
       throw new Error(`Không thể tải cấu hình cảnh cục bộ (/data/village-manifest.json: HTTP ${localRes.status})`);
     }
     mvcManifest = await localRes.json();
+    if (!savedMapLayout) {
+      try {
+        const localLayoutRes = await fetch('/data/village-layout.json');
+        if (localLayoutRes.ok) {
+          savedMapLayout = await localLayoutRes.json();
+        }
+      } catch {}
+    }
   }
 
   hydrateFromMvcManifest(mvcManifest);
@@ -1072,7 +1136,7 @@ async function initLangVuDai() {
     { capture: true, signal: sessionSignal }
   );
   const controls = new PointerLockControls(camera, canvas);
-  const endingDirector = createEndingDirector(renderer, audio, sessionSignal, mats, () => highQualityPost);
+  const endingDirector = createEndingDirector(renderer, audio, sessionSignal, mats, () => highQualityPost, voice);
   const storyDialog = createStoryDialog(sessionSignal);
   const runSave = createRunSave(saveRecord, isStandaloneStaticMode, message => {
     const warning = document.getElementById('save-warning') || document.createElement('div');
@@ -1693,6 +1757,8 @@ async function initLangVuDai() {
 
   function closeInspectorPanel(flushPendingAlarm = true, relockFromUserGesture = false) {
     const wasOpen = isInspectorOpen();
+    cancelPendingNpcVoice();
+    if (wasOpen) voice.stop();
     const reopenWall = wasOpen && returnToWall && flushPendingAlarm && !pendingMoAlarmOnInspectorClose;
     returnToWall = false;
     resetWitnessPanel();
@@ -2221,8 +2287,12 @@ async function initLangVuDai() {
     // 2. Banana-Bush Concealment Badge
     const inBanana = isPlayerInBananaBushZone();
     if (bananaStealthBadge && inBanana !== prevBananaHidden) {
+      const enteredBanana = prevBananaHidden === false && inBanana;
       prevBananaHidden = inBanana;
       bananaStealthBadge.classList.toggle('hidden', !inBanana);
+      if (enteredBanana) {
+        audio.playBananaLeafRustle?.(camera.position);
+      }
     }
 
     // 3. Stealth Alert Pill (reflecting 3-tier lamp & dog-bait calm)
@@ -2258,8 +2328,25 @@ async function initLangVuDai() {
 
     if (stealthAlertPill) {
       if (alertLevel !== prevStealthAlert) {
+        const prevAlert = prevStealthAlert;
         prevStealthAlert = alertLevel;
         stealthAlertPill.dataset.alert = alertLevel;
+        const watchPos = ui.nearestWatchmanPos || null;
+        if (alertLevel === 'chase') {
+          voice.speakLine('npc-truong-tuan-pursuit', {
+            speakerId: 'npc-truong-tuan',
+            category: 'pursuit',
+            worldPos: watchPos,
+            priority: 2,
+          });
+        } else if (alertLevel === 'suspicious' && prevAlert === 'calm') {
+          voice.speakLine('npc-truong-tuan-alert', {
+            speakerId: 'npc-truong-tuan',
+            category: 'alert',
+            worldPos: watchPos,
+            priority: 1,
+          });
+        }
       }
       if (alertText !== prevStealthAlertText) {
         prevStealthAlertText = alertText;
@@ -2353,6 +2440,8 @@ async function initLangVuDai() {
 
   function openEndingVictoryModal(endingId, customPayload = null, replay = false) {
     if (endingDirector.active || !endingId) return;
+    cancelPendingNpcVoice();
+    voice.stop();
     if (!replay) saveProgress();
     savingEnabled = false;
     isInCutsceneCameraControl = true;
@@ -2952,6 +3041,7 @@ async function initLangVuDai() {
     camera,
     atmosphere,
     audio,
+    voice,
     npcSystem: () => ecoSystem?.npcSystem || registry?.npcSystem || null,
     onSetDread: (v) => {
       cutsceneDread = Math.max(0, Math.min(1.25, Number(v) || 0));
@@ -3261,6 +3351,8 @@ async function initLangVuDai() {
 
   async function restartHardcoreFromBeginning(replayPrologue = false) {
     if (!await runSave.reset()) return false;
+    cancelPendingNpcVoice();
+    voice.stop();
     endingDirector.stop(false);
     abortPrologueForExternalMode();
     if (softFailAutoWakeTimer) {
@@ -3466,6 +3558,8 @@ async function initLangVuDai() {
   }
 
   function openPauseOverlay() {
+    cancelPendingNpcVoice();
+    voice.stop();
     saveProgress();
     exitBootOverlayMode(hasPlayedStoryPrologue);
     abortPrologueForExternalMode();
@@ -3474,6 +3568,7 @@ async function initLangVuDai() {
     mobileControls?.setVisible?.(false);
     if (controls.isLocked) controls.unlock();
     startOverlay.classList.remove('hidden');
+    pauseMenu.syncFromHud();
   }
 
   enterFirstPersonImpl = enterStoryOrResume;
@@ -3507,9 +3602,35 @@ async function initLangVuDai() {
   function toggleLanternAction() {
     return cycleLanternModeAction();
   }
+  const VOICE_VOLUME_STEPS = [1.0, 0.7, 0.4, 0.0];
+  let voiceVolumeStepIdx = 0;
+
+  function cycleVoiceVolumeAction() {
+    audio.unlockFromGesture?.();
+    voiceVolumeStepIdx = (voiceVolumeStepIdx + 1) % VOICE_VOLUME_STEPS.length;
+    const vol = VOICE_VOLUME_STEPS[voiceVolumeStepIdx];
+    if (vol <= 0) {
+      cancelPendingNpcVoice();
+      voice.setMuted(true);
+      voice.stop();
+    } else {
+      voice.setMuted(false);
+      voice.setVolume(vol);
+    }
+    if (pillVoice) {
+      const label = vol <= 0 ? 'Tắt' : `${Math.round(vol * 100)}%`;
+      pillVoice.innerHTML = `Lời thoại: ${label} <kbd>V</kbd>`;
+    }
+    return vol;
+  }
+
   function toggleAudioAction() {
     audio.unlockFromGesture?.();
     const muted = audio.toggleMute();
+    if (muted) {
+      cancelPendingNpcVoice();
+      voice.stop();
+    }
     if (pillAudio) pillAudio.innerHTML = `Âm thanh: ${muted ? 'Tắt' : 'Bật'} <kbd>N</kbd>`;
     return !muted;
   }
@@ -3559,7 +3680,6 @@ async function initLangVuDai() {
       });
       return { ok: false, pendingConfirmation: true };
     }
-    audio.playPaperRustle();
     let res = null;
     if (mysteryCtrl && typeof mysteryCtrl.drinkWineSip === 'function') {
       res = mysteryCtrl.drinkWineSip({ freeSip: Boolean(freeSip || isPlayerInsideKilnSafeHouse()) });
@@ -3588,6 +3708,11 @@ async function initLangVuDai() {
               : `Nhấp ngụm rượu đế — Độ Rượu lên ${Math.round(localSurvivalFallback.sobriety)} (${getSobrietyZoneShortLabel(z)})!`,
         };
       }
+    }
+    if (res?.ok !== false) {
+      audio.playWinePour?.();
+    } else {
+      audio.playPaperRustle();
     }
     syncStealthHudDirty();
     if (isBrickWallOpen()) renderBrickWallModal();
@@ -4582,6 +4707,7 @@ async function initLangVuDai() {
 
   let backgroundStreamPromise = Promise.resolve();
 
+  let caseProps = [];
   async function runStage2WorldStream(isBlockingMode = false) {
     const archDeferred = archSystem.startDeferredStream?.() || Promise.resolve();
     ecoSystem = buildVillageEcosystem(
@@ -4611,6 +4737,8 @@ async function initLangVuDai() {
     await deconflictWorldOverlaps({ registry, ecoSystem });
     if (isSessionDisposed) return;
 
+    caseProps = await placeCaseProps(scene, assetManager, registry, sessionSignal);
+    if (isSessionDisposed) return;
     await warmUpFullWorldMicroBatched(isBlockingMode);
     if (isSessionDisposed) return;
 
@@ -5239,10 +5367,20 @@ async function initLangVuDai() {
 
         if (!isSolved) {
           const savedDraft =
-            (isHypothesis && hypObj?.picks) || gateDraftSelections.get(gId) || ['', '', ''];
+            gateDraftSelections.get(gId) || (isHypothesis && hypObj?.picks) || ['', '', ''];
+          let savingDraft = false;
           const slotsRow = document.createElement('div');
           slotsRow.className = 'deduction-slots-row';
           const selects = [];
+          const updateAvailableClues = () => {
+            const selected = new Set(selects.map(s => s.value).filter(Boolean));
+            for (const slot of selects) {
+              if (phone) slot.parentElement.dataset.choice = slot.selectedOptions[0]?.textContent || '';
+              for (const option of slot.options) {
+                option.disabled = option.value !== slot.value && selected.has(option.value);
+              }
+            }
+          };
 
           for (let sIdx = 0; sIdx < 3; sIdx++) {
             const sel = document.createElement('select');
@@ -5262,13 +5400,25 @@ async function initLangVuDai() {
               sel.appendChild(o);
             }
             sel.addEventListener('change', () => {
-              const cur = gateDraftSelections.get(gId) || ['', '', ''];
-              cur[sIdx] = sel.value;
-              gateDraftSelections.set(gId, cur);
+              updateAvailableClues();
+              gateDraftSelections.set(gId, selects.map(control => control.value));
+              if (!savingDraft) {
+                savingDraft = true;
+                queueMicrotask(() => {
+                  savingDraft = false;
+                  if (!isSessionDisposed) saveProgress();
+                });
+              }
             });
             selects.push(sel);
-            slotsRow.appendChild(sel);
+            if (phone) {
+              const field = document.createElement('div');
+              field.className = 'mobile-sketch-slot';
+              field.append(sel);
+              slotsRow.append(field);
+            } else slotsRow.appendChild(sel);
           }
+          updateAvailableClues();
           card.appendChild(slotsRow);
 
           const actRow = document.createElement('div');
@@ -5878,8 +6028,103 @@ async function initLangVuDai() {
     inspectorActionsEl.classList.remove('hidden');
   }
 
+  const NPC_WARNING_SPEAKERS = new Set([
+    'npc-ba-kien',
+    'npc-lao-hac',
+    'npc-ba-ba',
+    'npc-lao-lai-do',
+    'npc-ba-ban-rong',
+  ]);
+  const NPC_REACTION_SPEAKERS = new Set([
+    'npc-thi-no',
+    'npc-tu-lang',
+    'npc-ong-giao',
+    'npc-ba-hang-nuoc',
+    'npc-ong-tu-dinh',
+  ]);
+  const NPC_CHALLENGE_SPEAKERS = new Set(['npc-doi-tao']);
+
+  function speakNpcContextLine(
+    npcId,
+    text,
+    {
+      worldPos = null,
+      context = 'greeting',
+      priority = 1,
+      breathGapMs = null,
+      requireInspectorOpen = true,
+    } = {}
+  ) {
+    const cleanId = voice.resolveSpeakerId(npcId);
+    const turn = talkTurns.get(npcId) || talkTurns.get(`eco:${npcId}`) || 0;
+    let category = context;
+    if (context === 'greeting' && turn > 1) {
+      category = 'reaction';
+    }
+    if (category === 'warning' && !NPC_WARNING_SPEAKERS.has(cleanId)) {
+      category = NPC_CHALLENGE_SPEAKERS.has(cleanId)
+        ? 'challenge'
+        : NPC_REACTION_SPEAKERS.has(cleanId)
+          ? 'reaction'
+          : 'greeting';
+    } else if (category === 'reaction' && !NPC_REACTION_SPEAKERS.has(cleanId)) {
+      category = NPC_WARNING_SPEAKERS.has(cleanId)
+        ? 'warning'
+        : NPC_CHALLENGE_SPEAKERS.has(cleanId)
+          ? 'challenge'
+          : 'greeting';
+    }
+    if (cleanId === 'npc-truong-tuan') {
+      category = context === 'pursuit' ? 'pursuit' : 'alert';
+    }
+
+    const trimmedText = typeof text === 'string' ? text.trim() : '';
+    const dedupeKey = `${cleanId}|${category}|${trimmedText}`;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (dedupeKey === lastDialogueVoiceKey && nowMs - lastDialogueVoiceAt < 900) {
+      return null;
+    }
+    lastDialogueVoiceKey = dedupeKey;
+    lastDialogueVoiceAt = nowMs;
+
+    const wasSpeaking = Boolean(voice.isSpeaking?.());
+    cancelPendingNpcVoice();
+    const myToken = dialogueVoiceToken;
+    if (wasSpeaking) {
+      voice.stop();
+    }
+
+    const gapMs = Number.isFinite(breathGapMs)
+      ? Math.max(0, breathGapMs)
+      : wasSpeaking
+        ? 160
+        : 0;
+
+    if (gapMs > 0) {
+      return new Promise((resolve) => {
+        pendingDialogueVoiceResolve = resolve;
+        pendingDialogueVoiceTimer = setTimeout(() => {
+          pendingDialogueVoiceTimer = 0;
+          pendingDialogueVoiceResolve = null;
+          if (myToken !== dialogueVoiceToken) {
+            resolve(null);
+            return;
+          }
+          if (requireInspectorOpen && !isInspectorOpen()) {
+            resolve(null);
+            return;
+          }
+          resolve(voice.speakText(cleanId, text, { category, worldPos, priority }));
+        }, gapMs);
+      });
+    }
+
+    return voice.speakText(cleanId, text, { category, worldPos, priority });
+  }
+
   function openWitnessInspector(npcObj, speaker, role, line) {
     const npcId = String(npcObj?.id || '').replace(/^eco:/, '');
+    const npcWorldPos = npcObj?.pos || npcObj?.mesh?.position || null;
     const st = getMysteryStateSnapshot();
     const surv = st.survival;
     const suspectMeta = mysteryCtrl?.getSuspectById?.(npcId) || null;
@@ -5921,6 +6166,11 @@ async function initLangVuDai() {
       bodyLine,
       lockMsg
     );
+    speakNpcContextLine(npcId, bodyLine, {
+      worldPos: npcWorldPos,
+      context: pursued ? 'pursuit' : lockMsg ? 'warning' : alreadyBusted ? 'reaction' : 'greeting',
+      priority: 1,
+    });
     if (mobileControls.isTouchActive()) {
       inspectorPanel.dataset.npcId = npcId;
       inspectorPanel.classList.add('is-npc-dialogue');
@@ -6014,6 +6264,12 @@ async function initLangVuDai() {
           updateCompassAndRadar();
           npcObj?.onTalk?.();
           inspectorBody.textContent = result.message;
+          speakNpcContextLine(npcId, result.message, {
+            worldPos: npcWorldPos,
+            context: result.busted ? 'reaction' : 'warning',
+            priority: 2,
+            breathGapMs: 220,
+          });
           if (onPhone) inspectorPanel.dataset.reaction = result.busted ? 'admit' : 'avoid';
           inspectorBody.scrollTop = 0;
           toggle.remove();
@@ -6069,6 +6325,12 @@ async function initLangVuDai() {
               return;
             }
             inspectorBody.textContent = response.confession;
+            speakNpcContextLine('npc-tu-lang', response.confession, {
+              worldPos: npcWorldPos,
+              context: 'reaction',
+              priority: 2,
+              breathGapMs: 220,
+            });
             bribeBtn.remove();
             getMysteryStateSnapshot();
             rememberStatement(response.confession);
@@ -6165,6 +6427,15 @@ async function initLangVuDai() {
   let isZooming = false;
   let activeCandidate = null;
 
+  const propViewer = createPropViewer({
+    renderer, environment: scene.environment, signal: sessionSignal, requestFrame: wakeVillage,
+    resume() {
+      mobileControls.setVisible(isExploringVillage);
+      if (hadPointerLock && isExploringVillage) safeRequestPointerLock();
+      wakeVillage();
+    },
+  });
+
   // Pre-allocated vectors & zero-GC reusable structs for per-frame physics & interaction checks
   const _interactCamDir = new THREE.Vector3();
   const _interactToTarget = new THREE.Vector3();
@@ -6221,6 +6492,7 @@ async function initLangVuDai() {
 
     let hasBest = false;
     let bestScore = Infinity;
+    let closestClueAim = -1;
 
     const consider = (type, item, pos, maxDist, label) => {
       const dx = pos.x - camPos.x;
@@ -6239,7 +6511,13 @@ async function initLangVuDai() {
       const align = _interactCamDir.dot(_interactToTarget);
       // Several details on the body are within arm's reach at once.
       // Let the gaze select each one instead of always taking the nearest.
-      const detail = type === 'clue' && Object.hasOwn(observations, item.id);
+      // Props are considered last. A closer lantern must not take the prompt
+      // when the player is aiming at a detail on the body behind it.
+      if (type === 'clue' && Object.hasOwn(observations, item.id)) {
+        closestClueAim = Math.max(closestClueAim, align);
+      }
+      if (type === 'prop' && (align <= closestClueAim || !visibleProp(item, camPos, align, registry))) return;
+      const detail = type === 'prop' || (type === 'clue' && Object.hasOwn(observations, item.id));
       if (detail ? align < 0.78 : align < 0.42 && dist > 1.85) return;
 
       const score = detail ? 5 * (1 - align) + 0.12 * dist : dist * (1.35 - align * 0.5);
@@ -6282,13 +6560,28 @@ async function initLangVuDai() {
       );
     }
 
+    for (const prop of caseProps) consider('prop', prop, prop.pos, prop.reach, prop.label);
     return hasBest ? _bestInteractCandidate : null;
   }
 
   async function triggerInteraction() {
+    if (propViewer.active) return;
     activeCandidate = findBestInteraction();
     if (!activeCandidate) return;
     audio.ensureStarted();
+
+    if (activeCandidate.type === 'prop') {
+      if (isInspectorOpen() || isIntroAlarmBannerVisible()) return;
+      isDraggingLook = isZooming = false;
+      keys.forward = keys.backward = keys.left = keys.right = keys.sprint = false;
+      mobileControls.setVisible(false);
+      hideNpcWhisperImmediate();
+      hideInteractPromptImmediate();
+      releasePointerLockForInspector();
+      frameMeter.tick(0, false);
+      propViewer.show(activeCandidate.item);
+      return;
+    }
 
     if (activeCandidate.type === 'boat') {
       playerPhysics.toggleRowing(camera);
@@ -6361,7 +6654,11 @@ async function initLangVuDai() {
 
       const gateCheck = checkCanInspectClue(c.id);
       if (!gateCheck.allowed) {
-        audio.playPaperRustle();
+        if (c.id === 'clue-ao-lua-so-no-buong') {
+          audio.playLockpickClick?.(c.pos);
+        } else {
+          audio.playPaperRustle();
+        }
         showSimpleInspector(
           'CHƯA ĐỦ ĐIỀU KIỆN KHÁM XÉT PHÁP Y',
           'Khám xét',
@@ -6397,7 +6694,11 @@ async function initLangVuDai() {
       syncClueProgressUi();
       updateCompassAndRadar();
       syncStealthHudDirty();
-      audio.playPaperRustle();
+      if (recCheck.requiresBrassKey || c.id === 'clue-ao-lua-so-no-buong') {
+        audio.playLockpickClick?.(c.pos);
+      } else {
+        audio.playPaperRustle();
+      }
       if (c.id === 'clue-vet-dao-nguc' && !hasTriggeredKilnMoAlarm) {
         hasTriggeredKilnMoAlarm = true;
         pendingMoAlarmOnInspectorClose = true;
@@ -6517,6 +6818,14 @@ async function initLangVuDai() {
     },
     { signal: sessionSignal }
   );
+  pillVoice?.addEventListener(
+    'click',
+    (e) => {
+      e.stopPropagation();
+      cycleVoiceVolumeAction();
+    },
+    { signal: sessionSignal }
+  );
   pillQuality?.addEventListener(
     'click',
     (e) => {
@@ -6558,6 +6867,7 @@ async function initLangVuDai() {
       hadPointerLock = false;
       isExploringVillage = false;
       startOverlay.classList.remove('hidden');
+      pauseMenu.syncFromHud();
     }
   });
 
@@ -6596,6 +6906,7 @@ async function initLangVuDai() {
   window.addEventListener('contextmenu', (e) => e.preventDefault(), { signal: sessionSignal });
 
   window.addEventListener('keydown', (e) => {
+    if (propViewer.active) return;
     if (endingDirector.active) {
       if (['Escape','Enter','Space'].includes(e.code) && !e.repeat) {
         e.preventDefault();
@@ -6644,13 +6955,17 @@ async function initLangVuDai() {
       return;
     }
 
-    // While 3D Cinematic Prologue camera is running, allow Space/Escape skip + N/G while blocking HUD modals/movement
+    // While 3D Cinematic Prologue or Ending camera is running, allow Space/Escape skip + N/G while blocking HUD modals/movement
     if (isInCutsceneCameraControl || (introDirector && introDirector.isPlaying?.() && !isExploringVillage)) {
       if (e.code === 'Space' || e.code === 'Escape') {
         e.preventDefault();
         audio.unlockFromGesture?.();
         audio.ensureStarted();
-        introDirector?.skipToAwakening?.();
+        if (endingDirector.active) {
+          endingDirector.stop();
+        } else {
+          introDirector?.skipToAwakening?.();
+        }
         return;
       }
       if (e.code === 'KeyN') {
@@ -6788,6 +7103,10 @@ async function initLangVuDai() {
         toggleAudioAction();
         break;
       }
+      case 'KeyV': {
+        cycleVoiceVolumeAction();
+        break;
+      }
       case 'KeyG': {
         toggleQualityAction();
         break;
@@ -6889,6 +7208,7 @@ async function initLangVuDai() {
     npcWhisperStrip?.remove?.();
     captureFullResetBtnEl?.remove?.();
     captureFullResetBtnEl = null;
+    voice?.dispose?.();
     audio?.dispose?.();
     terrainSystem?.dispose?.();
     archSystem?.dispose?.();
@@ -6958,7 +7278,9 @@ async function initLangVuDai() {
     };
   }
 
-  window.addEventListener('pagehide', disposeSession, { signal: sessionSignal });
+  window.addEventListener('pagehide', event => {
+    if (!event.persisted) disposeSession();
+  }, { signal: sessionSignal });
 
   const RAF_RING_SIZE = 120;
   const rafDeltaRing = new Float32Array(RAF_RING_SIZE);
@@ -7134,8 +7456,34 @@ async function initLangVuDai() {
     else camera.quaternion.copy(shot.view);
   }
 
+  // DOM gestures have their own event loop. Wake the WebGL loop once on
+  // dismissal, sheet change, rotation or context restore, even for keyboard exits.
+  function wakeVillage() {
+    if (isSessionDisposed || rafId) return;
+    retainedSheet = null;
+    lastRafNow = 0;
+    const pausedAt = clock.elapsedTime;
+    clock.getDelta();
+    clock.elapsedTime = pausedAt;
+    rafId = requestAnimationFrame(animate);
+  }
+  const overlayObserver = new MutationObserver(wakeVillage);
+  for (const pane of [brickWallModal, notebookModal, mapModal, inspectorPanel, startOverlay,
+                      trialModal, victoryModal, document.getElementById('story-choice')]) {
+    if (pane) overlayObserver.observe(pane, {attributes:true, attributeFilter:['class','open']});
+  }
+  sessionSignal.addEventListener('abort', () => overlayObserver.disconnect(), {once:true});
+  window.addEventListener('pageshow', wakeVillage, {signal:sessionSignal});
+  canvas.addEventListener('webglcontextrestored', wakeVillage, {signal:sessionSignal});
+  let motionUntil = 0;
+
   function animate(rafTimestamp) {
     if (isSessionDisposed) return;
+    if (propViewer.active) {
+      rafId = 0;
+      propViewer.render();
+      return;
+    }
     rafId = requestAnimationFrame(animate);
     if (endingDirector.active) {
       lastRafNow = 0;
@@ -7182,6 +7530,27 @@ async function initLangVuDai() {
             introDirector.isExtortActive?.() ||
             introDirector.isCaptureActive?.())
       );
+    // Static DOM overlays remain interactive without redrawing the village.
+    // Let the wall camera move first, and keep live conversations and films animated.
+    const sheet = !isPrologueActive && mobileControls.isTouchActive() && !storyDialog.open &&
+      (isBrickWallOpen() ? brickWallModal :
+       !notebookModal.classList.contains('hidden') ? notebookModal :
+       !mapModal.classList.contains('hidden') ? mapModal :
+       isInspectorOpen() && activeInspectorClueId ? inspectorPanel : null);
+    if (sheet && brickWallGlideRemainSec <= 0 && !shot.active) {
+      lastRafNow = 0;
+      clock.getDelta();
+      if (retainedSheet !== sheet) {
+        syncMobileHudDirty(true);
+        if (composer) composer.render();
+        else renderer.render(scene, camera);
+        retainedSheet = sheet;
+      }
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      return;
+    }
+    retainedSheet = null;
     const isModalCovering = !isExploringVillage && !isPrologueActive && anyModalVisible;
     if (isModalCovering) {
       lastRafNow = 0;
@@ -7270,6 +7639,10 @@ async function initLangVuDai() {
     const touchLook = mobileControls ? mobileControls.consumeLookDelta() : null;
     const hasTouchLook =
       touchLook && (touchLook.yawDelta !== 0 || touchLook.pitchDelta !== 0);
+    if (patinaPass && highQualityPost && !manualQualityChosen) {
+      if ((hasTouchLook || pendingDragDX || pendingDragDY) && frameInterval > 25) motionUntil = nowTs + 200;
+      patinaPass.uniforms.uQualityTier.value = nowTs < motionUntil ? 0 : 1;
+    }
     if (pendingDragDX !== 0 || pendingDragDY !== 0 || hasTouchLook) {
       if (!controls.isLocked && isExploringVillage) {
         dragEuler.setFromQuaternion(camera.quaternion);
@@ -7329,7 +7702,7 @@ async function initLangVuDai() {
         wheezeSoundAccumSec = 0;
       }
       if (!wantSprint && playerPhysics.stamina < 1.0) {
-        const regenMul = getMysteryStateSnapshot().hasEatenChaoHanh ? 0.22 : 0.08;
+        const regenMul = mysteryCtrl?.hasEatenPorridge() ? 0.22 : 0.08;
         playerPhysics.stamina = Math.min(1.0, playerPhysics.stamina + (dt / 4.2) * regenMul);
         if (playerPhysics.isExhausted && playerPhysics.stamina >= 0.26) {
           playerPhysics.isExhausted = false;
@@ -7563,7 +7936,7 @@ async function initLangVuDai() {
           localSurvivalFallback.sobriety - (1.4 / 60.0) * dt
         );
       }
-      const mSnap = getMysteryStateSnapshot();
+      const mSnap = mysteryCtrl?.readFrame() ?? getMysteryStateSnapshot();
       activeSobriety = mSnap.survival.sobriety;
       if (tickRes?.blackoutResult) {
         applyAndPlaySoftFail(
@@ -8353,6 +8726,7 @@ async function initLangVuDai() {
         bundles,
       };
     },
+    getCaseProps: () => caseProps.map(({id, pos}) => ({ id, x:pos.x, y:pos.y, z:pos.z })),
     getActiveInteraction() {
       activeCandidate = findBestInteraction();
       return activeCandidate ? { type: activeCandidate.type, label: activeCandidate.label, id: activeCandidate.item?.id } : null;

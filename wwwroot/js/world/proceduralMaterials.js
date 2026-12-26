@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { brickRain } from './shaders/weatherMotion.js';
 import {
   TRANSLUCENT_FX_LAYER,
   fogUniforms,
@@ -395,16 +396,27 @@ export function createVietnameseMaterials() {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  courtyardBrickMat.customProgramCacheKey = () => 'langvudai_wet_battrang_brick_v2';
+  courtyardBrickMat.customProgramCacheKey = () => 'langvudai_wet_battrang_brick_v3';
   courtyardBrickMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uBrickRain = brickRain;
+    shader.uniforms.uBrickTime = fogUniforms.uFogTime;
     shader.vertexShader =
-      `varying vec3 vBrickWorldPos;\n` +
+      `varying vec3 vBrickWorldPos; varying float vBrickFlat;\n` +
       shader.vertexShader.replace(
         '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>\nvBrickWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n`
+        `#include <worldpos_vertex>
+        vec4 brickLocal = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          brickLocal = instanceMatrix * brickLocal;
+        #endif
+        vBrickWorldPos = (modelMatrix * brickLocal).xyz;
+        vBrickFlat = smoothstep(0.80, 0.97, dot(normalize(transformedNormal), viewMatrix[1].xyz));
+        `
       );
     shader.fragmentShader =
-      `varying vec3 vBrickWorldPos;\n` +
+      `varying vec3 vBrickWorldPos; varying float vBrickFlat;
+       uniform float uBrickTime;
+       uniform float uBrickRain;\n` +
       `float bHash(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 34.5); return fract(p.x * p.y); }\n` +
       `float bNoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(bHash(i), bHash(i+vec2(1.0,0.0)), u.x), mix(bHash(i+vec2(0.0,1.0)), bHash(i+vec2(1.0,1.0)), u.x), u.y); }\n` +
       `float evalBrickWetPuddle(vec2 wp){\n  float n1 = bNoise(wp * 0.23);\n  float n2 = bNoise(wp * 0.74 + vec2(4.3, 2.1));\n  return smoothstep(0.54, 0.73, n1 * 0.64 + n2 * 0.36);\n}\n` +
@@ -415,7 +427,7 @@ export function createVietnameseMaterials() {
           vec2 bWp = vBrickWorldPos.xz;
           float bMacro = bNoise(bWp * 0.17) * 0.65 + bNoise(bWp * 0.52 + vec2(2.7, 6.1)) * 0.35;
           float bMoss = smoothstep(0.58, 0.84, bNoise(bWp * 0.44 + vec2(8.1, 3.4)));
-          float bPuddle = evalBrickWetPuddle(bWp);
+          float bPuddle = evalBrickWetPuddle(bWp) * vBrickFlat;
           // Break up repeating 2.4m brick UV grid with century-old soot, moss crevices & wet rain-film basins
           vec3 agedBrick = diffuseColor.rgb * mix(vec3(0.76, 0.72, 0.68), vec3(1.14, 1.06, 0.98), bMacro);
           agedBrick = mix(agedBrick, agedBrick * vec3(0.52, 0.74, 0.46) + vec3(0.012, 0.024, 0.010), bMoss * 0.38);
@@ -425,18 +437,32 @@ export function createVietnameseMaterials() {
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
-          float nBrickPuddle = evalBrickWetPuddle(vBrickWorldPos.xz);
-          vec3 brickUpView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-          normal = normalize(mix(normal, brickUpView, nBrickPuddle * 0.82));
+          vec3 brickUpView = viewMatrix[1].xyz;
+          // Sparse, world-anchored rings. Their footprint stays inside each cell.
+          if (uBrickRain > 0.01 && bPuddle > 0.12 && dot(vViewPosition,vViewPosition) < 36.0) {
+            vec2 cell = floor(bWp * 1.55);
+            float seed = bHash(cell + vec2(51.9, 8.1));
+            float age = fract(uBrickTime * (0.44 + 0.21 * seed) + seed);
+            if (age < 0.48) {
+              vec2 center = 0.35 + vec2(seed, bHash(cell + 4.7)) * 0.30;
+              vec2 radial = fract(bWp * 1.55) - center;
+              float radius = length(radial);
+              float edge = (radius - age * 0.60) * 24.0;
+              float wave = edge * max(0.0, 1.0 - edge * edge);
+              float fade = (1.0 - smoothstep(0.10, 0.48, age)) * (1.0 - smoothstep(9.0, 36.0, dot(vViewPosition,vViewPosition)));
+              vec2 slope = radial * (0.17 * uBrickRain * fade * wave / max(radius, 0.02));
+              brickUpView = normalize(brickUpView + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
+            }
+          }
+          normal = normalize(mix(normal, brickUpView, bPuddle * 0.82));
           `
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-          float rBrickPuddle = evalBrickWetPuddle(vBrickWorldPos.xz);
           float rDew = bNoise(vBrickWorldPos.xz * 0.36 + vec2(1.9, 5.4));
           float dampCeramicRough = mix(0.72, 0.44, rDew);
-          roughnessFactor = mix(min(roughnessFactor, dampCeramicRough), 0.072, rBrickPuddle * 0.94);
+          roughnessFactor = mix(min(roughnessFactor, dampCeramicRough), 0.072, bPuddle * 0.94);
           `
         );
   };

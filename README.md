@@ -82,6 +82,7 @@ Game lưu sau các quyết định, khi chuyển vòng đối chất và mỗi 8
 ### Kiểm thử
 
 - Chạy `node Tools/story.test.mjs` với Node.js 26 để kiểm tra nhánh truyện và phiên xử.
+- Chạy `node --test Tools/Props/props.test.mjs Tools/Props/scene-props.test.mjs`, `python Tools/Props/test_trellis_prop.py` và `node Tools/audit-models.mjs` để kiểm tra đạo cụ 3D (xem [tài liệu đạo cụ Poly Haven](docs/Dao-cu-Poly-Haven.md)).
 - Khi máy chủ chạy, dùng PowerShell 7 chạy `./Tools/test-investigation.ps1 -BaseUrl http://127.0.0.1:5278`, thay địa chỉ theo cổng thực tế. Bài thử tạo hai phiên mới và không đọc cookie trình duyệt của người chơi.
 
 ### Cảnh kết và nhịp chơi

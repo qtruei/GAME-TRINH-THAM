@@ -24,8 +24,86 @@ export function createMobileWall(modal, audio, signal) {
   switcher.className = 'mw-switch';
   header.insertBefore(switcher, header.lastElementChild);
   sheet.append(board, nav);
-  let current = 'people', data, group = [];
+  let current = 'people', data, group = [], releaseBoard;
+  const picker = document.createElement('dialog');
+  picker.className = 'mw-picker';
+  picker.setAttribute('aria-label','Chọn ký họa đối chiếu');
+  picker.innerHTML = `
+    <div class="mw-picker-head"><strong></strong><span role="status"></span></div>
+    <div class="mw-choices"></div>
+    <div class="mw-picker-actions">
+      <button type="button" class="mw-cancel">Quay lại</button>
+      <button type="button" class="mw-use"></button>
+    </div>`;
+  sheet.append(picker);
+  const cancel = picker.querySelector('.mw-cancel');
+  cancel.onclick = () => picker.close();
+  picker.addEventListener('keydown', e => {
+    if (e.key === 'Escape') e.stopPropagation();
+  });
+  function pick(ids, currentPicks, apply) {
+    const replacing = currentPicks.length > 0;
+    const chosen = new Set(currentPicks);
+    const list = picker.querySelector('.mw-choices');
+    const status = picker.querySelector('[role=status]');
+    const confirm = picker.querySelector('.mw-use');
+    picker.querySelector('strong').textContent = replacing ? 'Sửa bản nháp' : 'Chọn tối đa 3 ký họa';
+    confirm.classList.toggle('mw-apply', replacing);
+    confirm.textContent = replacing ? 'Cập nhật bản nháp' : 'Dùng lựa chọn';
+    list.replaceChildren();
+    function refresh() {
+      status.textContent = `Đã chọn ${chosen.size}/3`;
+      confirm.disabled = !chosen.size;
+      for (const btn of list.children) {
+        const active = chosen.has(btn.dataset.key);
+        btn.setAttribute('aria-pressed', String(active));
+        btn.disabled = chosen.size >= 3 && !active;
+      }
+    }
+    for (const id of new Set([...currentPicks, ...ids])) {
+      const clue = data.clues.find(c => c.id === id);
+      if (!clue) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mw-pick';
+      btn.dataset.key = id;
+      const img = document.createElement('img');
+      img.src = clue.img;
+      img.alt = '';
+      const label = document.createElement('span');
+      label.textContent = clue.title;
+      btn.append(img,label);
+      if (currentPicks.includes(id)) {
+        const stamp = document.createElement('small');
+        stamp.textContent = 'Bản nháp';
+        btn.append(stamp);
+      }
+      btn.onclick = () => {
+        if (chosen.has(id)) chosen.delete(id);
+        else if (chosen.size < 3) chosen.add(id);
+        refresh();
+      };
+      list.append(btn);
+    }
+    confirm.onclick = () => {
+      picker.close();
+      apply([...chosen]);
+    };
+    refresh();
+    picker.showModal();
+    list.scrollLeft = 0;
+  }
+  function release() {
+    releaseBoard?.();
+    releaseBoard = null;
+    if (picker.open) picker.close();
+  }
+  const visibility = new MutationObserver(() => {
+    if (modal.classList.contains('hidden')) release();
+  });
+  visibility.observe(modal,{attributes:true,attributeFilter:['class']});
   function show(key) {
+    release();
     current = key;
     sheet.dataset.wall = key;
     for (const el of nav.children) {
@@ -33,11 +111,15 @@ export function createMobileWall(modal, audio, signal) {
     }
     switcher.textContent = key === 'gates' ? 'Về bảng dây' : 'Mắt xích';
     if (key === 'board') {
-      renderMobileBoard({host:board, ...data, sound:() => audio.playWallSound(),
+      releaseBoard = renderMobileBoard({host:board, ...data, sound:() => audio.playWallSound(),
         saveBoard(value) { data.boardState = value; data.saveBoard(value); },
         onGroup(ids) {
-          group = ids;
-          show('gates');
+          const use = selection => {
+            group = selection;
+            show('gates');
+          };
+          if (ids.length > 3) pick(ids, [], use);
+          else use(ids);
         }
       });
     }
@@ -52,12 +134,26 @@ export function createMobileWall(modal, audio, signal) {
         btn.className = 'mw-fill';
         btn.textContent = 'Dùng ký họa đã nối';
         btn.disabled = row.querySelector('select').disabled;
-        btn.onclick = () => {
-          row.querySelectorAll('select').forEach((select, i) => {
-            select.value = group[i] || '';
+        const slots = [...row.querySelectorAll('select')];
+        const apply = picks => {
+          // Keep confirmed entries in their original slots and fill only vacancies.
+          const previous = slots.map(s => s.value);
+          const retained = previous.map((value,i) =>
+            value && picks.includes(value) && previous.indexOf(value) === i ? value : '');
+          const added = picks.filter(id => !retained.includes(id));
+          slots.forEach((select, i) => {
+            const value = retained[i] || added.shift() || '';
+            if (value === select.value) return;
+            select.value = value;
             select.dispatchEvent(new Event('change'));
           });
           audio.playPaperRustle();
+        };
+        btn.onclick = () => {
+          const draft = slots.map(s => s.value).filter(Boolean);
+          const merged = [...new Set([...draft,...group])];
+          if (merged.length > slots.length) pick(group, draft, apply);
+          else apply(merged);
         };
         actions.prepend(btn);
       }
@@ -74,10 +170,12 @@ export function createMobileWall(modal, audio, signal) {
     show(current === 'board' ? 'gates' : 'board');
   }, {signal});
   signal.addEventListener('abort', () => {
-    board.remove(); nav.remove(); switcher.remove(); delete sheet.dataset.wall;
+    release();
+    visibility.disconnect();
+    picker.remove(); board.remove(); nav.remove(); switcher.remove(); delete sheet.dataset.wall;
   }, {once:true});
   return {
     render(next) { data = next; show(current); },
-    reset() { current = 'people'; group = []; }
+    reset() { release(); current = 'people'; group = []; }
   };
 }

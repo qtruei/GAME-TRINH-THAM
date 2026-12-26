@@ -2,7 +2,7 @@
 // VŨ ĐẠI KỲ ÁN: ĐÊM CANH TƯ (1938–1941 INDOCHINA FORENSIC SPECIMEN PLATES)
 // Museum-grade procedural Canvas 2D renderer on handmade Giấy Dó paper with
 // charcoal shading, cross-hatched sepia ink, natural pigments & brush callouts.
-// Cached per (clueId | washedSilk | highRes) -> <4ms one-time CPU render, +0 GPU shaders.
+// Cached by clue and inspection state. No textures are fetched at runtime.
 // =============================================================================
 
 const _plateUrlCache = new Map();
@@ -24,6 +24,127 @@ function makeRng(seedStr) {
     s ^= s << 5;
     return (s >>> 0) / 4294967296;
   };
+}
+
+// Paper and ink use their own random streams: changing a fibre must never move
+// a detail in a specimen, including the before/after silk comparison.
+function drawPaperGrain(ctx, x, y, width, height, count) {
+  const rng = makeRng('paper:' + [x, y, width, height].join(','));
+  ctx.save();
+  for (const color of ['rgba(82,45,18,.16)', 'rgba(255,251,221,.48)']) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const px = x + rng() * width;
+      const py = y + rng() * height;
+      const length = i % 9 ? 0.8 + rng() : 3 + 5 * rng();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + length, py + length * (rng() - 0.5));
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// The two sides of a pressed fold catch the light differently.
+function drawCrease(ctx, x1, y1, x2, y2, width) {
+  ctx.save();
+  ctx.translate(x1, y1);
+  ctx.rotate(Math.atan2(y2 - y1, x2 - x1));
+  const g = ctx.createLinearGradient(0, -width, 0, width);
+  g.addColorStop(0, 'rgba(98,55,24,0)');
+  g.addColorStop(0.46, 'rgba(98,55,24,.17)');
+  g.addColorStop(0.51, 'rgba(255,249,215,.57)');
+  g.addColorStop(1, 'rgba(255,249,215,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, -width, Math.hypot(x2 - x1, y2 - y1), 2 * width);
+  ctx.restore();
+}
+
+// Trace the unfolded sheet or book cover once, including the fibrous torn
+// edge of the petition. Layers sit below the ink outline and clipped artwork.
+function drawSheet(ctx, corners, details, { pages = 1, torn = false } = {}) {
+  const rng = makeRng('edge:' + corners[0].join(','));
+  const edge = [];
+  corners.forEach(([x, y], index) => {
+    const [x2, y2] = corners[(index + 1) % corners.length];
+    const rough = torn && (index === 2 || index === 3);
+    const n = Math.ceil(Math.hypot(x2 - x, y2 - y) / (rough ? 2.7 : 12));
+    edge.push([x, y]);
+    for (let i = 1; i < n; i++) {
+      edge.push([
+        x + (x2 - x) * i / n + (rng() - 0.5) * (rough ? 4 : 1.2),
+        y + (y2 - y) * i / n + (rng() - 0.5) * (rough ? 6 : 1.2),
+      ]);
+    }
+  });
+  const xs = corners.map(p => p[0]);
+  const ys = corners.map(p => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  const w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  for (let i = pages; i >= 0; i--) {
+    ctx.beginPath();
+    edge.forEach(([px, py], j) => {
+      if (j === 0) ctx.moveTo(px + i, py + i * 2);
+      else ctx.lineTo(px + i, py + i * 2);
+    });
+    ctx.closePath();
+    if (i === pages) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(54,29,10,.44)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetX = 3;
+      ctx.shadowOffsetY = 5;
+      ctx.fillStyle = '#735337';
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.lineWidth = i ? 0.9 : 1.6;
+    ctx.strokeStyle = i ? '#795631' : '#382719';
+    if (i) ctx.fillStyle = i % 2 ? '#e7d2a4' : '#c3a476';
+    else {
+      const paper = ctx.createLinearGradient(x, y, x + w * 0.35, y + h);
+      paper.addColorStop(0, '#dbc18d');
+      paper.addColorStop(0.2, '#f8edce');
+      paper.addColorStop(0.68, '#eedcb5');
+      paper.addColorStop(1, '#d3b17d');
+      ctx.fillStyle = paper;
+    }
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.clip();
+  drawPaperGrain(ctx, x, y, w, h, Math.ceil(w * h / 120));
+  details(rng);
+  ctx.restore();
+}
+
+// Gestural pen strokes at sketch scale; no new readable names or sums.
+function drawInkRows(ctx, rng, x, y, width, rows, spacing) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(60,38,24,.79)';
+  ctx.lineCap = 'round';
+  for (let row = 0; row < rows; row++) {
+    const baseline = y + row * spacing;
+    const right = x + width * (0.76 + rng() * 0.24);
+    ctx.lineWidth = 0.85 + rng() * 0.6;
+    ctx.beginPath();
+    for (let pen = x + rng() * 3; pen < right;) {
+      ctx.moveTo(pen, baseline);
+      for (let j = 0; j < 4 && pen < right; j++) {
+        const next = pen + 2 + rng() * 3;
+        ctx.bezierCurveTo(pen + 3, baseline - 2 - rng() * 6,
+          pen - 1, baseline + 1 + rng(), next, baseline + rng() - 0.5);
+        pen = next;
+      }
+      pen += 2 + rng() * 3;
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawGiayDoPaperBase(ctx, w, h, rng, codeLabel, zoneShort) {
@@ -110,14 +231,10 @@ function drawGiayDoPaperBase(ctx, w, h, rng, codeLabel, zoneShort) {
     ctx.stroke();
   }
 
-  // 4. Fold crease lines & 1938 double sepia border
-  ctx.strokeStyle = 'rgba(84, 58, 32, 0.22)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(w * 0.5, pad);
-  ctx.lineTo(w * 0.5 + 1.5, h - pad);
-  ctx.stroke();
+  drawPaperGrain(ctx, pad, pad, w - 2 * pad, h - 2 * pad, w > 500 ? 960 : 250);
 
+  // 4. Fold crease lines & 1938 double sepia border
+  drawCrease(ctx, w * 0.5 + 1.5, h - pad, w * 0.5, pad, w * 0.014);
   const inset = w > 500 ? 18 : 11;
   ctx.strokeStyle = 'rgba(58, 39, 22, 0.62)';
   ctx.lineWidth = w > 500 ? 1.5 : 1.0;
@@ -132,12 +249,12 @@ function drawGiayDoPaperBase(ctx, w, h, rng, codeLabel, zoneShort) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#3b2818';
-  ctx.font = `700 ${fsSmall}px "Noto Serif", Georgia, serif`;
+  ctx.font = `700 ${fsSmall}px "Noto Serif", Cambria, "Times New Roman", Georgia, serif`;
   ctx.fillText(codeLabel, inset + (w > 500 ? 10 : 6), inset + (w > 500 ? 19 : 12));
 
   if (w > 500 && zoneShort) {
     ctx.fillStyle = 'rgba(66, 46, 28, 0.84)';
-    ctx.font = 'italic 400 11.2px "Noto Serif", Georgia, serif';
+    ctx.font = 'italic 400 11.2px "Noto Serif", Cambria, "Times New Roman", Georgia, serif';
     ctx.fillText(zoneShort, inset + 10, inset + 35);
   }
   ctx.restore();
@@ -154,7 +271,7 @@ function drawGiayDoPaperBase(ctx, w, h, rng, codeLabel, zoneShort) {
   ctx.lineWidth = w > 500 ? 1.6 : 1.1;
   ctx.strokeRect(-sw * 0.5, -sh * 0.5, sw, sh);
   ctx.fillStyle = 'rgba(158, 34, 22, 0.82)';
-  ctx.font = `700 ${w > 500 ? 9.5 : 6.2}px "Noto Serif", Georgia, serif`;
+  ctx.font = `700 ${w > 500 ? 9.5 : 6.2}px "Noto Serif", Cambria, "Times New Roman", Georgia, serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('CANH TƯ', 0, 0.5);
@@ -167,6 +284,14 @@ function drawHatchShadow(ctx, x, y, rx, ry, angle = -0.35, lines = 14, alpha = 0
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
+  const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  shade.addColorStop(0, 'rgba(53,29,11,0.25)');
+  shade.addColorStop(1, 'rgba(53,29,11,0)');
+  ctx.save();
+  ctx.scale(rx, ry);
+  ctx.fillStyle = shade;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
   ctx.strokeStyle = `rgba(30, 22, 16, ${alpha})`;
   ctx.lineWidth = 1.05;
   for (let i = -lines; i <= lines; i++) {
@@ -187,7 +312,7 @@ function drawCallout(ctx, w, ax, ay, lx, ly, text, isCrimson = false) {
   if (w < 460) return; // Keep pinned wall thumbnails bold & uncluttered; full callouts shine on close-up plate!
   ctx.save();
   const col = isCrimson ? '#7e1e14' : '#261910';
-  ctx.font = 'italic 400 12.5px "Noto Serif", Georgia, serif';
+  ctx.font = 'italic 400 12.5px "Noto Serif", Cambria, "Times New Roman", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
@@ -229,7 +354,7 @@ function drawCallout(ctx, w, ax, ay, lx, ly, text, isCrimson = false) {
 }
 
 // =============================================================================
-// 15 BESPOKE 1938 CHARCOAL & NATURAL-PIGMENT FORENSIC ILLUSTRATIONS
+// 19 BESPOKE 1938 CHARCOAL & NATURAL-PIGMENT FORENSIC ILLUSTRATIONS
 // (Coordinates normalized to 640×400 space and scaled uniformly for any size)
 // =============================================================================
 function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
@@ -1066,6 +1191,33 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.save();
+      ctx.clip();
+      const silk = ctx.createLinearGradient(113, 200, 287, 170);
+      for (const [stop, shade] of [
+        [0, '#902f19'], [0.19, '#ef8a52'], [0.28, '#b34220'],
+        [0.58, '#ec7541'], [0.72, '#ba421f'], [0.81, '#ff9b59'], [1, '#92301c'],
+      ]) silk.addColorStop(stop, shade);
+      ctx.fillStyle = silk;
+      ctx.fillRect(114, 112, 180, 182);
+      ctx.strokeStyle = 'rgba(255,221,162,.28)';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      for (let x = 84; x < 270; x += 3) {
+        ctx.moveTo(x, 114);
+        ctx.quadraticCurveTo(x + 8, 197, x + 33, 297);
+      }
+      ctx.stroke();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = '#81301e';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(130, 276);
+      ctx.lineTo(223, 284);
+      ctx.moveTo(252, 278);
+      ctx.lineTo(290, 268);
+      ctx.stroke();
+      ctx.restore();
 
       // Loose frayed silk threads dangling from the tear
       ctx.strokeStyle = '#d9441e';
@@ -1093,6 +1245,22 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.save();
+      ctx.clip();
+      const riceRng = makeRng('jar');
+      for (let y = 177; y < 328; y += 5 + riceRng() * 6) {
+        ctx.strokeStyle = riceRng() > 0.5 ? 'rgba(240,170,96,.24)' : 'rgba(34,15,3,.38)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(346, y);
+        ctx.quadraticCurveTo(432, y + 25, 518, y - 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,227,161,.4)';
+      ctx.beginPath();
+      ctx.ellipse(383, 206, 6, 21, 0.44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
       // White rice mound inside jar mouth
       ctx.fillStyle = '#f5eedc';
@@ -1100,6 +1268,16 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.ellipse(432, 158, 56, 16, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.save();
+      ctx.clip();
+      for (let i = 0; i < 85; i++) {
+        ctx.fillStyle = i % 2 ? '#d6bd8e' : '#fff9e6';
+        ctx.beginPath();
+        ctx.ellipse(375 + riceRng() * 114, 143 + riceRng() * 31, 3, 1.1,
+          riceRng() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
 
       // Black-lacquered stitched Cuốn Sổ Nợ Gốc protruding from the rice!
       ctx.save();
@@ -1113,6 +1291,16 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       // Red title strip & binding stitches
       ctx.fillStyle = '#a8291d';
       ctx.fillRect(-10, -36, 18, 52);
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = '#dfbe83';
+      ctx.beginPath();
+      ctx.moveTo(-27, -40);
+      ctx.lineTo(-27, 23);
+      for (let y = -40; y <= 23; y += 15) {
+        ctx.moveTo(-34, y - 1);
+        ctx.lineTo(-27, y);
+      }
+      ctx.stroke();
       ctx.restore();
 
       drawCallout(ctx, w, 238, 276, 198, 346, 'Gấu lụa rách', true);
@@ -1125,17 +1313,13 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       drawHatchShadow(ctx, 310, 245, 175, 72, -0.04, 14, 0.18);
 
       // Diamond giấy bản wrapping sheet
-      ctx.fillStyle = 'rgba(238, 224, 190, 0.82)';
-      ctx.strokeStyle = '#2a1e14';
-      ctx.lineWidth = 2.1;
-      ctx.beginPath();
-      ctx.moveTo(296, 86);
-      ctx.lineTo(472, 218);
-      ctx.lineTo(296, 338);
-      ctx.lineTo(120, 218);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      drawSheet(ctx, [[296, 86], [472, 218], [296, 338], [120, 218]], () => {
+        drawCrease(ctx, 208, 143, 208, 281, 9);
+        drawCrease(ctx, 384, 143, 384, 281, 9);
+        drawCrease(ctx, 201, 152, 390, 152, 8);
+        drawCrease(ctx, 201, 278, 390, 278, 8);
+        drawCrease(ctx, 120, 218, 472, 218, 5);
+      });
 
       // Benign herbal slices (thục địa đen, táo tàu đỏ, đỗ trọng)
       const herbs = [
@@ -1145,12 +1329,34 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
         [334, 198, 14, 10, '#8c2d1e'],
         [258, 234, 22, 9, '#7a5c38'],
       ];
-      for (const hrb of herbs) {
-        ctx.fillStyle = hrb[4];
+      const roots = makeRng('herbs');
+      for (const [x, y, rx, ry, color] of herbs) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(0.3);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = '#392418';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.ellipse(hrb[0], hrb[1], hrb[2], hrb[3], 0.3, 0, Math.PI * 2);
+        for (let i = 0; i < 30; i++) {
+          const a = Math.PI * i / 15;
+          const r = 0.88 + roots() * 0.22;
+          ctx.lineTo(Math.cos(a) * rx * r, Math.sin(a) * ry * r);
+        }
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(255,212,143,.5)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const v = (roots() - 0.5) * ry * 1.5;
+          ctx.moveTo(-rx, v);
+          ctx.quadraticCurveTo(-rx * 0.4, v - 5, rx * roots(), v + 1);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
 
       // Brass cân tiểu ly balance pan on right
@@ -1164,14 +1370,20 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.moveTo(516, 116);
       ctx.lineTo(538, 192);
       ctx.stroke();
-      ctx.fillStyle = '#cfa044';
+      const brass = ctx.createLinearGradient(492, 192, 540, 192);
+      brass.addColorStop(0, '#845720');
+      brass.addColorStop(0.36, '#ffe49a');
+      brass.addColorStop(0.75, '#c28d34');
+      brass.addColorStop(1, '#845720');
+      ctx.fillStyle = brass;
       ctx.beginPath();
       ctx.arc(516, 192, 24, 0, Math.PI);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       drawCallout(ctx, w, 304, 206, 214, 104, 'Thục địa và kỷ tử', false);
-      drawCallout(ctx, w, 516, 196, 444, 336, 'Giấy gói thuốc', true);
+      drawCallout(ctx, w, 390, 249, 444, 336, 'Giấy gói thuốc', true);
       break;
     }
 
@@ -1307,31 +1519,52 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
     case 'clue-goi-ba-lao-hac': {
       // [BẪY3] Folded giấy bản dog-bait parcel tied with dried banana fiber + spilled grey arsenic powder
       drawHatchShadow(ctx, 315, 268, 155, 48, -0.05, 14, 0.25);
-      ctx.fillStyle = '#dfd0b0';
-      ctx.strokeStyle = '#241b14';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(220, 148);
-      ctx.lineTo(352, 128);
-      ctx.lineTo(392, 246);
-      ctx.lineTo(254, 268);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Crossed dried banana-bark twine
-      ctx.strokeStyle = '#6b4c2a';
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.moveTo(238, 208);
-      ctx.lineTo(372, 186);
-      ctx.moveTo(288, 138);
-      ctx.lineTo(324, 256);
-      ctx.stroke();
-      // Spilled grey arsenic granules on right
-      ctx.fillStyle = 'rgba(104, 106, 102, 0.82)';
+      drawSheet(ctx, [[220, 148], [352, 128], [392, 246], [254, 268]], () => {
+        drawCrease(ctx, 220, 148, 392, 246, 12);
+        drawCrease(ctx, 254, 268, 352, 128, 13);
+        ctx.fillStyle = 'rgba(98,65,31,.13)';
+        ctx.beginPath();
+        ctx.moveTo(220, 148);
+        ctx.lineTo(316, 206);
+        ctx.lineTo(352, 128);
+        ctx.fill();
+      });
+      // Layer the two strands so that the upper one casts a shadow.
+      for (const [x, y, x2, y2] of [[238, 208, 372, 186], [288, 138, 324, 256]]) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.atan2(y2 - y, x2 - x));
+        const len = Math.hypot(x2 - x, y2 - y);
+        ctx.fillStyle = 'rgba(73,40,13,.25)';
+        ctx.fillRect(0, 1, len, 4);
+        ctx.fillStyle = '#6b4c2a';
+        ctx.fillRect(0, -2.2, len, 4.4);
+        ctx.strokeStyle = '#d7af6a';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        for (let i = 0; i < len - 4; i += 5) {
+          ctx.moveTo(i, 1.5);
+          ctx.quadraticCurveTo(i + 1, -1.5, i + 4, -1.8);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      const powder = ctx.createRadialGradient(415, 247, 2, 422, 254, 37);
+      powder.addColorStop(0, '#fff9e9');
+      powder.addColorStop(0.55, '#d3cec1');
+      powder.addColorStop(1, '#969184');
+      ctx.fillStyle = powder;
       ctx.beginPath();
       ctx.ellipse(422, 254, 46, 20, 0.14, 0, Math.PI * 2);
       ctx.fill();
+      const grains = makeRng('granules');
+      for (let i = 0; i < 145; i++) {
+        const a = grains() * Math.PI * 2;
+        const r = Math.sqrt(grains()) * 1.13;
+        const size = 0.6 + grains() * 1.7;
+        ctx.fillStyle = i % 3 ? 'rgba(255,253,236,.82)' : 'rgba(90,82,70,.38)';
+        ctx.fillRect(422 + Math.cos(a) * 46 * r, 254 + Math.sin(a) * 20 * r, size, size);
+      }
       drawCallout(ctx, w, 305, 196, 254, 108, 'Gói giấy bản', true);
       drawCallout(ctx, w, 422, 254, 412, 342, 'Bột trắng', false);
       break;
@@ -1340,44 +1573,77 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
     case 'clue-sach-duoc-ong-giao': {
       // [BẪY4] Open Hán-Nôm herbal volume (Đoạn Trường Thảo) + torn land redemption petition
       drawHatchShadow(ctx, 316, 266, 175, 54, 0.02, 15, 0.24);
-      // Open stitched double-page volume
-      ctx.fillStyle = '#e7d7b4';
-      ctx.strokeStyle = '#211912';
-      ctx.lineWidth = 2.1;
-      ctx.fillRect(144, 132, 224, 154);
-      ctx.strokeRect(144, 132, 224, 154);
-      ctx.beginPath();
-      ctx.moveTo(256, 132);
-      ctx.lineTo(256, 286);
-      ctx.stroke();
-      // Vertical brush ink columns + vermilion study circle
-      ctx.strokeStyle = '#2d231a';
-      ctx.lineWidth = 1.6;
-      for (let cxCol = 166; cxCol <= 346; cxCol += 22) {
-        if (Math.abs(cxCol - 256) < 8) continue;
+      // Open stitched volume, with the vine already described in the dossier.
+      drawSheet(ctx, [
+        [144, 132], [202, 128], [256, 135], [309, 128], [368, 132],
+        [368, 286], [308, 282], [256, 290], [202, 282], [144, 286],
+      ], ink => {
+        const spine = ctx.createLinearGradient(232, 0, 280, 0);
+        spine.addColorStop(0, 'rgba(96,52,26,0)');
+        spine.addColorStop(0.49, 'rgba(76,44,21,.52)');
+        spine.addColorStop(0.55, 'rgba(87,54,24,.25)');
+        spine.addColorStop(1, 'rgba(96,52,26,0)');
+        ctx.fillStyle = spine;
+        ctx.fillRect(232, 130, 48, 160);
+        ctx.strokeStyle = '#866747';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(153, 144, 92, 128);
+        ctx.strokeRect(267, 144, 92, 128);
+        ctx.strokeStyle = '#473222';
+        for (const x of [162, 178, 234, 276, 291, 306, 321, 336, 351]) {
+          ctx.beginPath();
+          for (let y = 150; y < 265; y += 12) {
+            for (let j = 0; j < 4; j++) {
+              const px = x - 5 + ink() * 5, py = y + ink() * 7;
+              ctx.moveTo(px, py);
+              ctx.quadraticCurveTo(px + 3, py + ink() * 3, px + 4 + ink() * 3, py - 1);
+              ctx.moveTo(px + 3, py - 2);
+              ctx.lineTo(px + ink() * 5, py + 2);
+            }
+          }
+          ctx.lineWidth = 0.75 + ink() * 0.4;
+          ctx.stroke();
+        }
+        ctx.lineWidth = 1.45;
         ctx.beginPath();
-        ctx.moveTo(cxCol, 150);
-        ctx.lineTo(cxCol, 266);
+        ctx.moveTo(196, 260);
+        ctx.bezierCurveTo(226, 224, 187, 215, 215, 155);
         ctx.stroke();
-      }
+        for (const [x, y] of [[205, 238], [204, 208], [207, 178]]) {
+          for (const side of [-1, 1]) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(side, 1);
+            ctx.fillStyle = '#76704a';
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(1, -13, 18, -18);
+            ctx.quadraticCurveTo(16, -2, 0, 0);
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = '#e4cd97';
+            ctx.lineWidth = 0.85;
+            ctx.beginPath();
+            ctx.moveTo(1, -1);
+            ctx.lineTo(14, -14);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }, { pages: 3 });
       ctx.strokeStyle = '#b4341c';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(208, 198, 22, 0, Math.PI * 2);
       ctx.stroke();
       // Torn land deed on right
-      ctx.fillStyle = '#efe2c6';
-      ctx.strokeStyle = '#261d15';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(398, 156);
-      ctx.lineTo(494, 148);
-      ctx.lineTo(486, 272);
-      ctx.lineTo(436, 252);
-      ctx.lineTo(404, 278);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      drawSheet(ctx, [[398, 156], [494, 148], [486, 272], [436, 252], [404, 278]], ink => {
+        drawCrease(ctx, 400, 222, 493, 212, 7);
+        ctx.translate(408, 173);
+        ctx.rotate(-0.078);
+        drawInkRows(ctx, ink, 13, 0, 48, 1, 10);
+        drawInkRows(ctx, ink, 0, 14, 71, 8, 10);
+      }, { torn: true });
       drawCallout(ctx, w, 208, 198, 222, 108, 'Trang lá ngón', true);
       drawCallout(ctx, w, 446, 214, 424, 342, 'Mảnh đơn chuộc vườn', false);
       break;
@@ -1435,6 +1701,14 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.strokeRect(168, 156, 18, 70);
       ctx.fillRect(328, 156, 18, 70);
       ctx.strokeRect(328, 156, 18, 70);
+      ctx.fillStyle = '#aa5333';
+      ctx.fillRect(144, 226, 228, 3);
+      ctx.fillRect(171, 158, 3, 65);
+      ctx.fillRect(331, 158, 3, 65);
+      ctx.fillStyle = '#41140f';
+      ctx.fillRect(144, 243, 228, 5);
+      ctx.fillRect(182, 158, 3, 65);
+      ctx.fillRect(342, 158, 3, 65);
       // Dashed ghost silhouette of missing Dao Bầu on rack
       ctx.save();
       ctx.setLineDash([6, 5]);
@@ -1448,18 +1722,31 @@ function drawSpecimenArtwork(ctx, w, h, clueId, washedSilk, rng) {
       ctx.stroke();
       ctx.restore();
       // Altered temple incense ledger on right
-      ctx.fillStyle = '#dfd0b0';
-      ctx.strokeStyle = '#241b14';
-      ctx.fillRect(408, 154, 96, 122);
-      ctx.strokeRect(408, 154, 96, 122);
+      drawSheet(ctx, [[408, 154], [504, 154], [504, 276], [408, 276]], ink => {
+        ctx.fillStyle = '#63452b';
+        ctx.fillRect(408, 154, 9, 122);
+        ctx.fillStyle = '#f3dc97';
+        for (let y = 164; y < 274; y += 19) ctx.fillRect(408, y, 7, 1.8);
+        ctx.fillStyle = 'rgba(142,47,25,.44)';
+        for (let y = 171; y < 274; y += 12) ctx.fillRect(418, y, 82, 0.8);
+        ctx.fillRect(476, 157, 1, 116);
+        drawInkRows(ctx, ink, 421, 168, 51, 9, 12);
+        drawInkRows(ctx, ink, 481, 168, 13, 9, 12);
+        // Roughened fibres interrupt the fourth line, without revealing its text.
+        ctx.fillStyle = '#f8edce';
+        ctx.fillRect(424, 199, 44, 8);
+        for (let i = 0; i < 63; i++) {
+          ctx.fillStyle = i % 3 ? '#fff8dd' : 'rgba(161,124,77,.39)';
+          ctx.fillRect(421 + ink() * 43, 198 + ink() * 9, 2 + ink() * 6, 0.9);
+        }
+      }, { pages: 3 });
       drawCallout(ctx, w, 256, 174, 252, 108, 'Chỗ trống trên giá', true);
-      drawCallout(ctx, w, 454, 214, 424, 344, 'Dòng chữ bị cạo', false);
+      drawCallout(ctx, w, 454, 203, 424, 344, 'Dòng chữ bị cạo', false);
       break;
     }
   }
 
   ctx.restore();
-  ctx.restore(); // Pop giấy dó deckle clip
 }
 
 const PLATE_LABELS = {
@@ -1515,6 +1802,7 @@ export function renderForensicSpecimenCanvas(
     drawSpecimenArtwork(ctx, w, h, clueId, Boolean(washedSilk), rng);
   } finally {
     unmarkedPlates.delete(ctx);
+    ctx.restore(); // Pop only the paper clip owned by this canvas.
   }
   return cvs;
 }

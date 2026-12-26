@@ -1,6 +1,5 @@
 // Player annotations only. The evidence and verdict systems never consume these links.
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-let sizeObserver;
 export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardState, saveBoard}) {
   host.classList.add('thread-board');
   host.innerHTML = `
@@ -21,23 +20,31 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
   const svg = world.querySelector('svg');
   const bar = host.querySelector('.thread-bar');
   const status = bar.querySelector('span');
-  const data = boardState || {points:{}, links:[], x:0, y:0};
+  // Editing a card must not leak a half-finished gesture into autosave.
+  const data = {
+    points: {...boardState?.points},
+    links: Array.isArray(boardState?.links) ? [...boardState.links] : [],
+    x: Number.isFinite(boardState?.x) ? boardState.x : 0,
+    y: Number.isFinite(boardState?.y) ? boardState.y : 0,
+    zoom: Number.isFinite(boardState?.zoom) ? clamp(boardState.zoom,0.55,2.4) : undefined,
+  };
   const cards = new Map();
+  const edges = new Map();
+  const adjacent = new Map();
   const groupButton = bar.querySelector('[data-act="group"]');
   groupButton.hidden = !onGroup;
   function group() {
     const root = selected || data.links.at(-1)?.[0];
     const linked = new Set([root]);
     for (const id of linked) {
-      for (const [a,b] of data.links) {
-        if (id===a) linked.add(b);
-        if (id===b) linked.add(a);
+      for (const edge of adjacent.get(id) || []) {
+        linked.add(edge.a === id ? edge.b : edge.a);
       }
     }
     return clues.filter(c=>linked.has(c.id)).map(c=>c.id);
   }
   let selected = '', confirming = false;
-  const save = () => saveBoard?.(data);
+  const save = () => saveBoard?.({...data,points:{...data.points},links:[...data.links]});
 
   // Neighbouring rows are independent of which suspect a clue might implicate.
   const rows = Math.max(Math.ceil(suspects.length/5), Math.ceil(clues.length/5), 1);
@@ -91,25 +98,43 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
   }
   add(suspects,true);
   add(clues,false);
-  data.links = data.links.filter(p => Array.isArray(p) && p.length===2 && p.every(id=>cards.has(id)));
-  function draw() {
-    svg.replaceChildren();
-    for (const [a,b] of data.links) {
-      const [x,y] = data.points[a], [u,v] = data.points[b];
-      const line = document.createElementNS('http://www.w3.org/2000/svg','path');
-      line.setAttribute('d',`M${x+53},${y+5} Q${(x+u)/2+53},${(y+v)/2+21} ${u+53},${v+5}`);
-      svg.append(line);
-    }
+  function draw({a,b,line}) {
+    const [x,y] = data.points[a], [u,v] = data.points[b];
+    line.setAttribute('d',`M${x+53},${y+5} Q${(x+u)/2+53},${(y+v)/2+21} ${u+53},${v+5}`);
   }
-  function update(commit = true) {
+  const edgeKey = (a,b) => a<b ? a+'|'+b : b+'|'+a;
+  function link(pair) {
+    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    const [a,b] = pair;
+    if (!cards.has(a) || !cards.has(b) || a === b || edges.has(edgeKey(a,b))) return false;
+    const line = document.createElementNS('http://www.w3.org/2000/svg','path');
+    const edge = {a,b,line};
+    edges.set(edgeKey(a,b), edge);
+    for (const id of pair) {
+      if (!adjacent.has(id)) adjacent.set(id, new Set());
+      adjacent.get(id).add(edge);
+    }
+    draw(edge);
+    svg.append(line);
+    return true;
+  }
+  data.links = data.links.filter(link);
+  function unlink(index) {
+    const [[a,b]] = data.links.splice(index,1);
+    const key = edgeKey(a,b);
+    const edge = edges.get(key);
+    edge.line.remove();
+    adjacent.get(a).delete(edge);
+    adjacent.get(b).delete(edge);
+    edges.delete(key);
+  }
+  function update() {
     for (const [id,card] of cards) card.setAttribute('aria-pressed',String(selected===id));
     bar.querySelector('[data-act="clear"]').textContent = confirming ? 'Gỡ thật?' : 'Gỡ hết';
     bar.querySelector('[data-act="clear"]').disabled = !data.links.length;
     bar.querySelector('[data-act="undo"]').disabled = !data.links.length;
     groupButton.disabled = group().length<2;
     status.textContent = confirming ? 'Gỡ tất cả dây?' : selected ? 'Chạm thẻ thứ hai' : 'Chạm hai thẻ để nối dây';
-    draw();
-    if (commit) save();
   }
   function choose(id) {
     confirming = false;
@@ -117,8 +142,10 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
     else {
       if (selected !== id) {
         const i = data.links.findIndex(pair=>pair.includes(selected) && pair.includes(id));
-        if (i < 0) data.links.push([selected,id]);
-        else data.links.splice(i,1);
+        const pair = [selected,id];
+        if (i < 0 && link(pair)) data.links.push(pair);
+        else if (i >= 0) unlink(i);
+        save();
       }
       selected = '';
     }
@@ -137,19 +164,22 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
     if (!action) return;
     if (action==='group') return onGroup?.(group());
     selected = '';
-    if (action==='undo') data.links.pop();
+    if (action==='undo' && data.links.length) unlink(data.links.length-1);
     if (action==='home') {
       Object.assign(data,{x:0,y:0,zoom:initialZoom()});
       paint();
     }
-    if (action==='clear' && confirming) data.links = [];
+    if (action==='clear' && confirming) {
+      while (data.links.length) unlink(data.links.length-1);
+    }
     confirming = action==='clear' && !confirming;
+    if (!confirming) save();
     sound?.();
     update();
   });
 
   const pointers = new Map();
-  let drag;
+  let drag, pending = null;
   function gesture() {
     const [a,b] = pointers.values();
     const rect = stage.getBoundingClientRect();
@@ -163,7 +193,11 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
     drag = {id,moved,...gesture(),zoom:data.zoom,ox:data.x,oy:data.y,point:data.points[id]};
   }
   stage.addEventListener('pointerdown', e => {
-    if (e.button!==0) return;
+    if (e.button!==0 || pointers.size >= 2) return;
+    if (pointers.size) {
+      flush();
+      settleCard();
+    }
     stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if (pointers.size===1) begin(e.target.closest('.thread-card')?.dataset.key,false);
@@ -172,6 +206,15 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
   stage.addEventListener('pointermove', e => {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    pending ??= requestAnimationFrame(move);
+  });
+  function flush() {
+    if (pending === null) return;
+    cancelAnimationFrame(pending);
+    move();
+  }
+  function move() {
+    pending = null;
     const {x,y,distance} = gesture();
     const dx=x-drag.x, dy=y-drag.y;
     if (!drag.moved && Math.hypot(dx,dy)<6) return;
@@ -182,16 +225,15 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
         clamp(drag.point[1]+dy/data.zoom,4,height-106)
       ];
       place(drag.id);
-      draw();
+      adjacent.get(drag.id)?.forEach(draw);
     } else {
       data.zoom = clamp(drag.zoom*distance/drag.distance,0.55,2.4);
       data.x = x-(drag.x-drag.ox)*data.zoom/drag.zoom;
       data.y = y-(drag.y-drag.oy)*data.zoom/drag.zoom;
       paint();
     }
-  });
-  function end(e) {
-    if (!pointers.delete(e.pointerId)) return;
+  }
+  function settleCard() {
     if (drag.id && drag.moved) {
       const [x,y] = data.points[drag.id];
       const other = [...cards.keys()].find(id => id!==drag.id &&
@@ -201,20 +243,40 @@ export function renderMobileBoard({host, suspects, clues, sound, onGroup, boardS
         data.points[other] = drag.point;
         place(drag.id);
         place(other);
-        draw();
+        const affected = new Set(adjacent.get(drag.id));
+        adjacent.get(other)?.forEach(edge=>affected.add(edge));
+        affected.forEach(draw);
       }
     }
+  }
+  function end(e) {
+    if (!pointers.has(e.pointerId)) return;
+    if (e.type==='pointerup') {
+      const prev = pointers.get(e.pointerId);
+      if (prev.x !== e.clientX || prev.y !== e.clientY) {
+        pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        if (pending === null) move();
+      }
+    }
+    flush();
+    settleCard();
+    pointers.delete(e.pointerId);
     if (pointers.size) begin(null,true);
     else if (!drag.moved && e.type==='pointerup' && drag.id) choose(drag.id);
     else {
       if (!drag.moved) { selected=''; confirming=false; update(); }
-      save();
+      else save();
     }
   }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) stage.addEventListener(type,end);
-  sizeObserver?.disconnect();
-  sizeObserver = new ResizeObserver(paint);
+  const sizeObserver = new ResizeObserver(paint);
   sizeObserver.observe(stage);
   paint();
-  update(false);
+  update();
+  return () => {
+    sizeObserver.disconnect();
+    if (pending !== null) cancelAnimationFrame(pending);
+    pending = null;
+    pointers.clear();
+  };
 }

@@ -81,16 +81,16 @@
 
                     <div id="survival-belt" class="survival-belt-row">
                         <button id="btn-belt-wine" type="button" class="survival-belt-btn" title="Nhấp ngụm rượu đầm tay (+24 Độ Rượu)">
-                            🍶 Rượu <strong id="belt-wine-count">2</strong> <kbd>1</kbd>
+                            Rượu <strong id="belt-wine-count">2</strong> <kbd>1</kbd>
                         </button>
                         <button id="shard-hint-pill" type="button" class="survival-belt-btn shard-hint-pill" title="Ném Cơm nguội / Xương dụ chó dữ ăn 24s">
-                            🍙 Cơm dụ chó <strong id="belt-bait-count">2</strong> <kbd>R</kbd>
+                            Cơm dụ chó <strong id="belt-bait-count">2</strong> <kbd>R</kbd>
                         </button>
                         <button id="btn-belt-feign" type="button" class="survival-belt-btn" title="Giả say lăn vệ đường đánh lừa tuần đinh ngoài làng">
-                            🤥 Giả say <kbd>X</kbd>
+                            Giả say <kbd>X</kbd>
                         </button>
                         <div id="pill-silver-coins" class="survival-coin-pill" title="Hào bạc trắng đút lót nhân chứng">
-                            🪙 <strong id="belt-coin-count">0</strong> hào
+                            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="6.5"/><path d="M6 6h4v4H6z"/></svg> <strong id="belt-coin-count">0</strong> hào
                         </div>
                     </div>
                 </div>
@@ -98,10 +98,10 @@
 
             <div class="status-stack">
                 <button id="btn-notebook" type="button" class="status-pill interactive-pill">
-                    Manh mối: <strong id="clue-counter">0 / 19</strong> <kbd>Tab</kbd>
+                    <span class="desktop-detail">Manh mối:</span><span class="phone-detail">Sổ</span> <strong id="clue-counter">0</strong> <kbd>Tab</kbd>
                 </button>
                 <button id="btn-map" type="button" class="status-pill interactive-pill">
-                    Địa đồ 11 khu <kbd>M</kbd>
+                    Địa đồ<span class="desktop-detail"> 11 khu</span> <kbd>M</kbd>
                 </button>
                 <button id="btn-pause-menu" type="button" class="status-pill interactive-pill">
                     Menu <kbd>P</kbd>
@@ -133,14 +133,21 @@
         </section>
     </div>
 
-    <!-- Màn hình Khởi đầu (Chế độ Tối giản Khi Mới Vào Web) -->
-    <main id="start-overlay" class="overlay-backdrop is-boot-mode">
-        <section class="parchment-dialog">
-            <p class="eyebrow">THÁNG MƯỜI 1941 · ĐÊM CHÍ PHÈO TRỞ VỀ · ĐẠI HOÀNG · HÀ NAM</p>
-            <h1 class="hero-title">LÀNG VŨ ĐẠI</h1>
-            <p class="hero-subtitle">
-                Đêm Canh Tư năm 1941 — Tỉnh giấc bên xác Lý Cường bị cắm dao bầu giữa Nhà Ngang cuối vườn chuối nhà Bá Kiến, Chí Phèo chỉ có đúng 72 Giờ để lẩn trốn về căn cứ Lò Gạch Cũ, giữ Độ Rượu ở Vùng Vàng (26–65), trộm 15 bằng chứng pháp y ghim lên Bức Tường Gạch Than Củi và lật mặt hung thủ trước khi gông gỗ lim sập xuống.
-            </p>
+    <!-- Màn hình Khởi đầu & Menu Tạm Dừng (Phong cách Sơn Mài – Đồng Thau AAA) -->
+    <main id="start-overlay" class="overlay-backdrop menu-overlay is-boot-mode">
+        <section class="parchment-dialog menu-shell" role="dialog" aria-modal="true" aria-label="Menu Làng Vũ Đại">
+            <header class="menu-header">
+                <div class="menu-brand-mark" aria-hidden="true"><span>VŨ ĐẠI</span><span>1941</span></div>
+                <div class="menu-brand-copy">
+                    <p class="eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ · ĐẠI HOÀNG · HÀ NAM</p>
+                    <h1 class="hero-title">LÀNG VŨ ĐẠI</h1>
+                    <p class="hero-subtitle">Chí Phèo tỉnh dậy bên xác Lý Cường. Còn ba ngày để tìm ra sự thật.</p>
+                </div>
+                <div class="menu-live-badge" aria-live="polite">
+                    <span class="menu-live-dot" aria-hidden="true"></span>
+                    <span id="menu-header-watch">Đêm 1 · Canh Tư</span>
+                </div>
+            </header>
 
             <div id="loading-block" class="loading-block">
                 <div class="loading-row">
@@ -154,26 +161,159 @@
 
             <div id="error-banner" class="error-banner hidden" role="alert"></div>
 
-            <div class="controls-grid">
-                <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Đi bộ / Bơi sông / Chèo đò</div>
-                <div><kbd>Space</kbd> Nhảy · <kbd>Shift</kbd> Chạy · <kbd>C</kbd> Ngồi nấp bụi chuối</div>
-                <div><kbd>1</kbd> Nhấp rượu đầm tay (giữ Vùng Vàng 26–65)</div>
-                <div><kbd>E</kbd> Khám xét · Hỏi chuyện · Ghim Tường Lò Gạch</div>
-                <div><kbd>F</kbd> Đèn dầu 3 nấc (Khêu sáng / Che vạt áo / Tắt)</div>
-                <div><kbd>R</kbd> Ném Cơm nguội dụ chó dữ ăn 24s · <kbd>X</kbd> Giả say</div>
-                <div><kbd>Tab</kbd> Vạt Áo &amp; Trí Nhớ · <kbd>M</kbd> Địa đồ 11 khu</div>
-                <div><kbd>N</kbd> Bật / tắt âm thanh · <kbd>G</kbd> Đổi chất lượng đồ họa</div>
+            <nav class="dialog-actions menu-rail" aria-label="Điều hướng chính">
+                <button id="btn-enter" type="button" class="primary-btn boot-enter-btn menu-rail-btn is-primary hidden">Vào Game</button>
+                <div class="menu-rail-divider" aria-hidden="true"></div>
+                <button type="button" class="menu-rail-btn menu-tab-btn is-active" data-menu-tab="briefing" aria-selected="true">
+                    <span class="menu-rail-label">Hồ sơ vụ án</span>
+                    <span class="menu-rail-meta">Tổng quan</span>
+                </button>
+                <button id="btn-menu-notebook" type="button" class="menu-rail-btn menu-shortcut-btn">
+                    <span class="menu-rail-label">Vạt Áo &amp; Trí Nhớ</span>
+                    <kbd>Tab</kbd>
+                </button>
+                <button id="btn-menu-map" type="button" class="menu-rail-btn menu-shortcut-btn">
+                    <span class="menu-rail-label">Địa đồ 11 khu</span>
+                    <kbd>M</kbd>
+                </button>
+                <div class="menu-rail-divider" aria-hidden="true"></div>
+                <button type="button" class="menu-rail-btn menu-tab-btn" data-menu-tab="settings" aria-selected="false">
+                    <span class="menu-rail-label">Cài đặt</span>
+                    <span class="menu-rail-meta">Âm thanh · Đồ họa</span>
+                </button>
+                <button type="button" class="menu-rail-btn menu-tab-btn" data-menu-tab="controls" aria-selected="false">
+                    <span class="menu-rail-label">Bảng điều khiển</span>
+                    <span class="menu-rail-meta">Phím tắt</span>
+                </button>
+                <button id="btn-replay-intro" type="button" class="secondary-btn intro-replay-hero-btn menu-rail-btn menu-replay-btn">
+                    <span class="menu-rail-label">Xem lại mở đầu</span>
+                    <span class="menu-rail-meta">1941</span>
+                </button>
+            </nav>
+
+            <div class="menu-stage">
+                <section class="menu-panel is-active" data-menu-panel="briefing" aria-label="Hồ sơ vụ án">
+                    <div class="menu-panel-head">
+                        <span class="menu-panel-kicker">Hồ sơ điều tra · Canh Tư</span>
+                        <h2 class="menu-panel-title">Tình trạng hiện tại</h2>
+                    </div>
+                    <div class="menu-location-card">
+                        <div class="menu-location-meta">
+                            <span id="menu-stat-zone-code" class="menu-zone-code">KHU I</span>
+                            <span id="menu-stat-alert" class="menu-alert-state">Ẩn mình trong sương</span>
+                        </div>
+                        <h3 id="menu-stat-zone-name" class="menu-zone-name">Cổng Làng Cổ, Cây Đa &amp; Quán Chè Đầu Làng</h3>
+                        <p id="menu-stat-zone-desc" class="menu-zone-desc">Cổng vòm gạch cổ dưới tán đa rễ buông, mở thẳng vào trục đường đất làng đồng bằng Bắc Bộ đầu thế kỷ XX.</p>
+                    </div>
+                    <div class="menu-telemetry-grid">
+                        <div class="menu-stat-card">
+                            <span class="menu-stat-label">Thời hạn 72 giờ</span>
+                            <strong id="menu-stat-watch" class="menu-stat-value">Còn 72 giờ · Đêm 1</strong>
+                        </div>
+                        <div class="menu-stat-card">
+                            <span class="menu-stat-label">Manh mối thu thập</span>
+                            <strong id="menu-stat-clues" class="menu-stat-value">0 / 19</strong>
+                        </div>
+                        <div class="menu-stat-card">
+                            <span class="menu-stat-label">Độ rượu (Vùng vàng 26–65%)</span>
+                            <strong id="menu-stat-sobriety" class="menu-stat-value">74 · Say</strong>
+                            <div class="menu-meter-track"><div id="menu-bar-sobriety" class="menu-meter-fill is-sobriety" style="width:74%"></div></div>
+                        </div>
+                        <div class="menu-stat-card">
+                            <span class="menu-stat-label">Mức nghi ngờ</span>
+                            <strong id="menu-stat-suspicion" class="menu-stat-value">18%</strong>
+                            <div class="menu-meter-track"><div id="menu-bar-suspicion" class="menu-meter-fill is-suspicion" style="width:18%"></div></div>
+                        </div>
+                    </div>
+                    <div class="menu-synopsis-block">
+                        <p class="menu-synopsis-quote">Chí Phèo tỉnh dậy bên xác Lý Cường. Còn ba ngày để tìm ra sự thật.</p>
+                        <div class="menu-quick-summary">
+                            <span id="menu-summary-lantern">Đèn dầu: Khêu sáng</span>
+                            <span id="menu-summary-quality">Đồ họa: Điện ảnh Kinh dị</span>
+                            <span id="menu-summary-audio">Âm thanh: Bật</span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="menu-panel hidden" data-menu-panel="settings" aria-label="Cài đặt hệ thống">
+                    <div class="menu-panel-head">
+                        <span class="menu-panel-kicker">Thiết lập trải nghiệm</span>
+                        <h2 class="menu-panel-title">Ánh sáng, Âm thanh &amp; Đồ họa</h2>
+                    </div>
+                    <div class="menu-settings-list">
+                        <div class="menu-setting-row">
+                            <div class="menu-setting-info">
+                                <span class="menu-setting-name">Đèn dầu cầm tay</span>
+                                <span class="menu-setting-desc">Chuyển 3 nấc: Khêu sáng, Che vạt áo hoặc Tắt để tránh tuần đinh</span>
+                            </div>
+                            <button id="pill-lantern" type="button" class="secondary-btn menu-setting-btn">Đèn dầu: Khêu sáng <kbd>F</kbd></button>
+                        </div>
+                        <div class="menu-setting-row">
+                            <div class="menu-setting-info">
+                                <span class="menu-setting-name">Âm thanh môi trường</span>
+                                <span class="menu-setting-desc">Gió tre, mõ canh, tiếng bước chân và hiệu ứng điều tra</span>
+                            </div>
+                            <button id="pill-audio" type="button" class="secondary-btn menu-setting-btn">Âm thanh: Bật <kbd>N</kbd></button>
+                        </div>
+                        <div class="menu-setting-row">
+                            <div class="menu-setting-info">
+                                <span class="menu-setting-name">Âm lượng lời thoại</span>
+                                <span class="menu-setting-desc">Điều chỉnh mức lồng tiếng nhân chứng và độc thoại Chí Phèo</span>
+                            </div>
+                            <button id="pill-voice" type="button" class="secondary-btn menu-setting-btn">Lời thoại: 100% <kbd>V</kbd></button>
+                        </div>
+                        <div class="menu-setting-row is-graphics-row">
+                            <div class="menu-setting-info">
+                                <span class="menu-setting-name">Chất lượng hình ảnh &amp; Bộ đếm FPS</span>
+                                <span class="menu-setting-desc">Đổi chế độ Điện ảnh Kinh dị / Nhẹ và theo dõi khung hình thực</span>
+                            </div>
+                            <div class="menu-setting-pair">
+                                <button id="pill-quality" type="button" class="secondary-btn menu-setting-btn">Đồ họa: Điện ảnh Kinh dị <kbd>G</kbd></button>
+                            </div>
+                        </div>
+                        <div id="menu-mobile-sens-slot" class="menu-mobile-sens-slot"></div>
+                    </div>
+                </section>
+
+                <section class="menu-panel hidden" data-menu-panel="controls" aria-label="Bảng phím điều khiển">
+                    <div class="menu-panel-head">
+                        <span class="menu-panel-kicker">Hướng dẫn thao tác</span>
+                        <h2 class="menu-panel-title">Bảng phím điều khiển</h2>
+                    </div>
+                    <div class="controls-grid menu-controls-groups">
+                        <div class="menu-control-group">
+                            <h3 class="menu-control-group-title">Di chuyển &amp; Ẩn nấp</h3>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="menu-control-desc">Đi bộ / Bơi sông / Chèo đò</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>Space</kbd></span><span class="menu-control-desc">Nhảy qua vật cản</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>Shift</kbd></span><span class="menu-control-desc">Chạy nhanh</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>C</kbd></span><span class="menu-control-desc">Ngồi nấp bụi chuối</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>X</kbd></span><span class="menu-control-desc">Giả say đánh lừa tuần đinh</span></div>
+                        </div>
+                        <div class="menu-control-group">
+                            <h3 class="menu-control-group-title">Điều tra &amp; Vật phẩm</h3>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>E</kbd></span><span class="menu-control-desc">Khám xét · Hỏi chuyện · Ghim Tường Lò Gạch</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>F</kbd></span><span class="menu-control-desc">Đổi 3 nấc đèn dầu</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>1</kbd></span><span class="menu-control-desc">Nhấp rượu giữ Vùng Vàng</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>R</kbd></span><span class="menu-control-desc">Ném cơm nguội dụ chó dữ</span></div>
+                        </div>
+                        <div class="menu-control-group">
+                            <h3 class="menu-control-group-title">Hồ sơ &amp; Hệ thống</h3>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>Tab</kbd></span><span class="menu-control-desc">Vạt Áo &amp; Trí Nhớ</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>M</kbd></span><span class="menu-control-desc">Địa đồ 11 khu</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>P</kbd></span><span class="menu-control-desc">Mở / đóng Menu tạm dừng</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>N</kbd><kbd>V</kbd><kbd>G</kbd></span><span class="menu-control-desc">Âm thanh · Lời thoại · Đồ họa</span></div>
+                        </div>
+                    </div>
+                </section>
             </div>
 
-            <div class="dialog-actions">
-                <button id="btn-enter" type="button" class="primary-btn boot-enter-btn hidden">Vào Game</button>
-                <button id="btn-replay-intro" type="button" class="secondary-btn intro-replay-hero-btn">
-                    Xem lại Mở đầu 🎬
-                </button>
-                <button id="pill-lantern" type="button" class="secondary-btn">Đèn dầu: Khêu sáng <kbd>F</kbd></button>
-                <button id="pill-audio" type="button" class="secondary-btn">Âm thanh: Bật <kbd>N</kbd></button>
-                <button id="pill-quality" type="button" class="secondary-btn">Đồ họa: Điện ảnh Kinh dị <kbd>G</kbd></button>
-            </div>
+            <footer class="menu-footer">
+                <div class="menu-footer-hints">
+                    <span class="menu-boot-hint">Nhấn <kbd>Enter</kbd> để bước vào đêm Canh Tư</span>
+                    <span class="menu-pause-hint"><kbd>↑</kbd><kbd>↓</kbd> Chọn mục · <kbd>Enter</kbd> Xác nhận · <kbd>P</kbd> Quay lại làng</span>
+                </div>
+                <div class="menu-footer-stamp">Đại Hoàng · Hà Nam · 1941</div>
+            </footer>
         </section>
     </main>
 

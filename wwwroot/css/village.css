@@ -1,6 +1,8 @@
 @import url('./mobilePlate.css');
 @import url('./mobileSuspects.css');
 @import url('./mobileBoard.css');
+@import url('./propViewer.css');
+@import url('./menu.css');
 /* Self-Hosted Local WOFF2 Fonts (Zero External LAN/WAN Latency) */
 @font-face {
   font-family: 'Be Vietnam Pro';
@@ -1612,186 +1614,7 @@ html.is-mobile-touch .intro-alarm-banner {
   line-height: 1.38;
 }
 
-/* =========================================================================
-   MINIMALIST BOOT FLOW (#start-overlay.is-boot-mode):
-   - 0%..99% (:not(.is-boot-ready)): ONLY 1 centered Map Loading Bar (#loading-block).
-   - 100% (.is-boot-ready): ONLY centered "Vào Game" (#btn-enter.boot-enter-btn).
-   - In-game [P] Pause Menu (:not(.is-boot-mode)): full dialog & tools intact.
-   ========================================================================= */
-#start-overlay.is-boot-mode {
-  background: radial-gradient(circle at 50% 46%, rgba(20, 15, 11, 0.84), rgba(5, 4, 3, 0.97) 76%);
-  backdrop-filter: blur(5px);
-}
-
-#start-overlay.is-boot-mode .parchment-dialog {
-  width: min(520px, 92vw);
-  max-height: none;
-  padding: 0 !important;
-  margin: auto;
-  overflow: visible;
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-#start-overlay.is-boot-mode .eyebrow,
-#start-overlay.is-boot-mode .hero-title,
-#start-overlay.is-boot-mode .hero-subtitle,
-#start-overlay.is-boot-mode .controls-grid,
-#start-overlay.is-boot-mode .dialog-actions .secondary-btn {
-  display: none !important;
-}
-
-#start-overlay.is-boot-mode.is-boot-ready .eyebrow,
-#start-overlay.is-boot-mode.is-boot-ready .hero-title {
-  display: block !important;
-  text-align: center;
-}
-
-#start-overlay.is-boot-mode.is-boot-ready .eyebrow {
-  margin: 0 0 10px;
-  font-size: 0.78rem;
-  letter-spacing: 0.16em;
-  color: rgba(242, 197, 114, 0.88);
-}
-
-#start-overlay.is-boot-mode.is-boot-ready .hero-title {
-  margin: 0 0 28px;
-  font-size: clamp(2.1rem, 4.6vw, 3.2rem);
-  text-shadow: 0 8px 28px rgba(0, 0, 0, 0.88);
-}
-
-#start-overlay.is-boot-mode #error-banner:not(.hidden) {
-  width: min(460px, 88vw);
-  margin-top: 14px;
-}
-
-#start-overlay.is-boot-mode:not(.is-boot-ready) .dialog-actions,
-#start-overlay.is-boot-mode:not(.is-boot-ready) #btn-enter {
-  display: none !important;
-}
-
-#start-overlay.is-boot-mode:not(.is-boot-ready) #loading-block {
-  display: block !important;
-  width: min(460px, 88vw);
-  margin: 0 auto;
-  padding: 16px 20px;
-  background: rgba(18, 14, 10, 0.92);
-  border: 1px solid var(--border-brass-strong);
-  box-shadow:
-    0 20px 54px rgba(0, 0, 0, 0.84),
-    inset 0 0 0 1px rgba(218, 174, 96, 0.15);
-}
-
-#start-overlay.is-boot-mode .loading-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-  font-size: 0.84rem;
-}
-
-#start-overlay.is-boot-mode #loading-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-parchment);
-}
-
-#start-overlay.is-boot-mode #loading-percent {
-  font-family: var(--font-serif);
-  font-size: 0.94rem;
-  font-weight: 700;
-  color: var(--accent-amber);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-#start-overlay.is-boot-mode .loading-track {
-  height: 7px;
-  background: rgba(255, 242, 214, 0.09);
-  border: 1px solid rgba(196, 154, 82, 0.28);
-}
-
-#start-overlay.is-boot-mode.is-boot-ready #loading-block {
-  display: none !important;
-}
-
-#start-overlay.is-boot-mode.is-boot-ready .dialog-actions {
-  margin: 0 !important;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-#start-overlay.is-boot-mode.is-boot-ready #btn-enter:not(.hidden) {
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  min-width: 236px;
-  min-height: 58px;
-  padding: 15px 46px;
-  font-family: var(--font-serif);
-  font-size: clamp(1.25rem, 2.4vw, 1.55rem);
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #fff6e5;
-  background: linear-gradient(180deg, #b8422c 0%, #862919 100%);
-  border: 1.5px solid #f2c572;
-  box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.84),
-    0 0 28px rgba(218, 154, 72, 0.34),
-    inset 0 0 0 2px rgba(255, 232, 184, 0.16);
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  animation: bootEnterCtaGlow 2.4s ease-in-out infinite;
-  transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
-}
-
-#start-overlay.is-boot-mode.is-boot-ready #btn-enter:not(.hidden):hover {
-  background: linear-gradient(180deg, #cc4c34 0%, #99301e 100%);
-  border-color: #ffe09e;
-  transform: translateY(-1px) scale(1.02);
-}
-
-#start-overlay.is-boot-mode.is-boot-ready #btn-enter:not(.hidden):active {
-  transform: scale(0.97);
-}
-
-@keyframes bootEnterCtaGlow {
-  0%,
-  100% {
-    box-shadow:
-      0 18px 46px rgba(0, 0, 0, 0.84),
-      0 0 22px rgba(218, 154, 72, 0.28),
-      inset 0 0 0 2px rgba(255, 232, 184, 0.15);
-  }
-  50% {
-    box-shadow:
-      0 20px 50px rgba(0, 0, 0, 0.88),
-      0 0 38px rgba(235, 174, 88, 0.52),
-      inset 0 0 0 2px rgba(255, 238, 198, 0.26);
-  }
-}
-
-html.is-mobile-touch #start-overlay.is-boot-mode:not(.is-boot-ready) #loading-block {
-  width: min(400px, 84vw);
-  padding: 13px 16px;
-}
-
-html.is-mobile-touch #start-overlay.is-boot-mode.is-boot-ready #btn-enter:not(.hidden) {
-  min-width: 214px;
-  min-height: 54px;
-  padding: 13px 38px;
-  font-size: 1.22rem;
-}
+/* Boot & Pause Menu (#start-overlay.menu-overlay) styling lives in ./menu.css */
 
 /* =========================================================================
    STEALTH PURSUIT HUD (#stealth-hud-bar), STAMINA BAR, SHARD HINT,
@@ -4451,42 +4274,7 @@ html.is-mobile-touch .modal-sheet :is(button,select), html.is-mobile-touch .insp
 html.is-mobile-touch .modal-sheet select, html.is-mobile-touch #present-evidence-drawer select {
   font-size:16px; max-width:100%;
 }
-html.is-mobile-touch #start-overlay:not(.is-boot-mode) .parchment-dialog {
-  padding: 14px 18px !important;
-  max-width: min(680px, 96vw);
-}
-html.is-mobile-touch #start-overlay:not(.is-boot-mode) .hero-title {
-  font-size: 1.5rem;
-  margin: 2px 0 8px;
-}
-html.is-mobile-touch #start-overlay:not(.is-boot-mode) .hero-subtitle,
-html.is-mobile-touch #start-overlay:not(.is-boot-mode) .controls-grid {
-  display: none !important;
-}
-html.is-mobile-touch #start-overlay:not(.is-boot-mode) .dialog-actions {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin-top: 8px;
-}
-@media (max-height: 480px) {
-  #start-overlay:not(.is-boot-mode) .parchment-dialog {
-    padding: 14px 18px !important;
-    max-width: min(720px, 96vw);
-  }
-  #start-overlay:not(.is-boot-mode) .hero-title {
-    font-size: 1.55rem;
-    margin: 2px 0 6px;
-  }
-  #start-overlay:not(.is-boot-mode) .hero-subtitle,
-  #start-overlay:not(.is-boot-mode) .controls-grid {
-    display: none !important;
-  }
-  #start-overlay:not(.is-boot-mode) .dialog-actions {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-    margin-top: 10px;
-  }
-}
-html.is-mobile-touch #start-overlay .dialog-actions button { padding:6px; white-space:normal; }
+/* Mobile & short-viewport Pause Menu (#start-overlay.menu-overlay) rules live in ./menu.css */
 @media (max-width: 740px), (max-height: 350px) {
   html.is-mobile-touch .hud-top { grid-template-columns:minmax(0,1fr) 44vw minmax(0,1fr); }
   html.is-mobile-touch .survival-meter-head { font-size:10px; }
@@ -4684,4 +4472,16 @@ html.is-mobile-touch [data-wall=gates]:has(.brick-wall-sobriety-banner.is-locked
 html.is-mobile-touch [data-wall=gates]:has(.brick-wall-sobriety-banner.is-locked) .mw-nav {grid-row:4}
 html.is-mobile-touch [data-wall=gates] .deduction-slots-row {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px;}
 html.is-mobile-touch [data-wall=gates] .deduction-slot-select {min-width:0;}
+html.is-mobile-touch .mobile-sketch-slot {
+  position:relative; display:flex; align-items:center; min-height:44px;
+  padding:4px 20px 4px 8px; border:1px solid #856539; border-radius:4px;
+  background:#170f09; color:#faecd4; font:500 13px/1.3 var(--font-sans);
+}
+.mobile-sketch-slot::before {content:attr(data-choice); overflow-wrap:anywhere;}
+.mobile-sketch-slot::after {content:'⌄'; position:absolute; right:6px; pointer-events:none;}
+.mobile-sketch-slot:focus-within {outline:2px solid #e9b65e;}
+.mobile-sketch-slot:has(select:disabled) {opacity:.65;}
+html.is-mobile-touch .mobile-sketch-slot select {
+  position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0;
+}
 html.is-mobile-touch [data-wall=gates] .mw-fill {grid-column:1/-1;}

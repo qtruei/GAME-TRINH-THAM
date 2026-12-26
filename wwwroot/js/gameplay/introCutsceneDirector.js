@@ -267,6 +267,7 @@ export function createIntroCutsceneDirector({
   camera,
   atmosphere,
   audio,
+  voice,
   npcSystem,
   onSetDread,
   onAwakenInKiln,
@@ -296,6 +297,9 @@ export function createIntroCutsceneDirector({
   let extortElapsed = 0;
   let extortTargetNpcId = 'npc-tu-lang';
   let extortCues = [];
+  let extortBeat1End = 2.1;
+  let extortBeat2End = 4.15;
+  let extortTotalDuration = TOTAL_EXTORT_DURATION;
   let extortOnComplete = null;
   let extortNpcX = 0;
   let extortNpcZ = 0;
@@ -308,6 +312,23 @@ export function createIntroCutsceneDirector({
   let firedExtortSmash = false;
   let firedExtortSlash = false;
   let firedExtortCoins = false;
+
+  // Dynamic voice-synced prologue timeline (6 narrator beats across 5 cinema shots)
+  let prologueCues = SUBTITLE_CUE_LIST.map((c, idx) => ({
+    ...c,
+    lineId: `narrator-intro-${idx + 1}`,
+  }));
+  let prologueShots = {
+    s1End: 9.6,
+    s2End: 16.8,
+    s3End: 23.8,
+    s4End: 29.4,
+    totalDuration: TOTAL_CUTSCENE_DURATION,
+  };
+  let prologuePlayGen = 0;
+  let voiceBeatToken = 0;
+  /** @type {{ token: number, mode: 'prologue' | 'extort', cueIdx: number, pending: boolean, holdCapRemaining: number } | null} */
+  let activeBeatVoice = null;
 
   // Timed foley flags for the 5-shot prologue
   let nextFootstepAt = 0.75;
@@ -753,7 +774,155 @@ export function createIntroCutsceneDirector({
     if (subTextEl) subTextEl.textContent = '';
   }
 
-  function syncSubtitleAt(tSec, cueList = SUBTITLE_CUE_LIST) {
+  function getVoiceTotalSec(lineId, speakerId, text) {
+    const timing = voice?.getLineTiming?.(lineId, { speakerId, text });
+    if (!timing) return 0;
+    const dur = Number.isFinite(timing.durationSec) ? timing.durationSec : 0;
+    const pauseSec = Number.isFinite(timing.pauseAfterMs) ? timing.pauseAfterMs / 1000 : 0;
+    return Math.max(0, dur + pauseSec);
+  }
+
+  function buildSyncedPrologueTimeline() {
+    const durations = SUBTITLE_CUE_LIST.map((cue, idx) => {
+      const baseDur = Math.max(1.5, cue.end - cue.start);
+      const voiceTotal = getVoiceTotalSec(`narrator-intro-${idx + 1}`, 'narrator', cue.text);
+      return Math.max(baseDur, voiceTotal);
+    });
+
+    const c0Start = 0.35;
+    const c0End = c0Start + durations[0];
+    const c1Start = c0End + 0.20;
+    const c1End = c1Start + durations[1];
+    const s1End = Math.max(9.6, c1End + 0.15);
+
+    const c2Start = s1End + 0.25;
+    const c2End = c2Start + durations[2];
+    const s2End = Math.max(s1End + 7.2, c2End + 0.25);
+
+    const c3Start = s2End + 0.25;
+    const c3End = c3Start + durations[3];
+    const s3End = Math.max(s2End + 7.0, c3End + 0.25);
+
+    const c4Start = s3End + 0.15;
+    const c4End = c4Start + durations[4];
+    const s4End = Math.max(s3End + 5.6, c4End + 0.25);
+
+    const c5Start = s4End + 0.05;
+    const c5End = c5Start + durations[5];
+    const totalDuration = Math.max(s4End + 2.8, c5End + 0.25);
+
+    const starts = [c0Start, c1Start, c2Start, c3Start, c4Start, c5Start];
+    const ends = [c0End, c1End, c2End, c3End, c4End, c5End];
+    prologueCues = SUBTITLE_CUE_LIST.map((cue, idx) => ({
+      ...cue,
+      start: starts[idx],
+      end: ends[idx],
+      lineId: `narrator-intro-${idx + 1}`,
+    }));
+    prologueShots = { s1End, s2End, s3End, s4End, totalDuration };
+  }
+
+  function extendPrologueFromCue(cueIdx, extraSec) {
+    if (!Number.isFinite(extraSec) || extraSec <= 0.001) return;
+    if (cueIdx < 0 || cueIdx >= prologueCues.length) return;
+    prologueCues[cueIdx].end += extraSec;
+    for (let j = cueIdx + 1; j < prologueCues.length; j++) {
+      prologueCues[j].start += extraSec;
+      prologueCues[j].end += extraSec;
+    }
+    if (cueIdx <= 1) prologueShots.s1End += extraSec;
+    if (cueIdx <= 2) prologueShots.s2End += extraSec;
+    if (cueIdx <= 3) prologueShots.s3End += extraSec;
+    if (cueIdx <= 4) prologueShots.s4End += extraSec;
+    prologueShots.totalDuration += extraSec;
+  }
+
+  function buildSyncedExtortTimeline(targetNpcId) {
+    const base = buildExtortSubtitles(targetNpcId);
+    const baseBeat1Dur = Math.max(1.94, (base[0]?.end || 2.02) - (base[0]?.start || 0.08));
+    const voiceTotal = getVoiceTotalSec('chi-pheo-extort', 'chi-pheo', base[0]?.text || '');
+    const beat1Dur = Math.max(baseBeat1Dur, voiceTotal);
+    extortBeat1End = Math.max(2.10, 0.08 + beat1Dur + 0.08);
+    extortBeat2End = extortBeat1End + 2.05;
+    extortTotalDuration = extortBeat2End + 2.30;
+    extortCues = [
+      { ...base[0], start: 0.08, end: extortBeat1End - 0.08 },
+      { ...base[1], start: extortBeat1End + 0.02, end: extortBeat2End - 0.07 },
+      { ...base[2], start: extortBeat2End + 0.03, end: extortTotalDuration - 0.09 },
+    ];
+  }
+
+  function extendExtortBeat1(extraSec) {
+    if (!Number.isFinite(extraSec) || extraSec <= 0.001 || extortCues.length < 3) return;
+    extortCues[0].end += extraSec;
+    extortCues[1].start += extraSec;
+    extortCues[1].end += extraSec;
+    extortCues[2].start += extraSec;
+    extortCues[2].end += extraSec;
+    extortBeat1End += extraSec;
+    extortBeat2End += extraSec;
+    extortTotalDuration += extraSec;
+  }
+
+  function clearActiveBeatVoice() {
+    voiceBeatToken += 1;
+    activeBeatVoice = null;
+  }
+
+  function triggerSyncedBeatVoice({ mode, cueIdx, lineId, speakerId, text }) {
+    if (!voice?.speakLine) return;
+    voiceBeatToken += 1;
+    const token = voiceBeatToken;
+    const tracker = { token, mode, cueIdx, pending: true, holdCapRemaining: 6.0 };
+    activeBeatVoice = tracker;
+    Promise.resolve(
+      voice.speakLine(lineId, {
+        speakerId,
+        text,
+        priority: 2,
+        includePause: true,
+      })
+    )
+      .then((handle) => {
+        if (token !== voiceBeatToken) return;
+        if (!handle || !handle.played) {
+          tracker.pending = false;
+          return;
+        }
+        const handleTotal =
+          (Number.isFinite(handle.durationSec) ? handle.durationSec : 0) +
+          (Number.isFinite(handle.pauseAfterMs) ? handle.pauseAfterMs / 1000 : 0);
+        if (handleTotal > 0) {
+          if (mode === 'prologue' && prologueCues[cueIdx]) {
+            const plannedDur = prologueCues[cueIdx].end - prologueCues[cueIdx].start;
+            if (handleTotal > plannedDur + 0.05) {
+              extendPrologueFromCue(cueIdx, handleTotal - plannedDur);
+            }
+          } else if (mode === 'extort' && cueIdx === 0 && extortCues[0]) {
+            const plannedDur = extortCues[0].end - extortCues[0].start;
+            if (handleTotal > plannedDur + 0.05) {
+              extendExtortBeat1(handleTotal - plannedDur);
+            }
+          }
+        }
+        if (handle.finished && typeof handle.finished.then === 'function') {
+          handle.finished.then(() => {
+            if (token === voiceBeatToken) {
+              tracker.pending = false;
+            }
+          });
+        } else {
+          tracker.pending = false;
+        }
+      })
+      .catch(() => {
+        if (token === voiceBeatToken) {
+          tracker.pending = false;
+        }
+      });
+  }
+
+  function syncSubtitleAt(tSec, cueList = prologueCues) {
     if (!subWrapEl || !subSpeakerEl || !subTextEl) return;
     let foundIdx = -1;
     let activeCue = null;
@@ -779,6 +948,23 @@ export function createIntroCutsceneDirector({
       }
       subWrapEl.classList.remove('is-empty');
       subWrapEl.classList.add('is-visible');
+      if (cueList === prologueCues) {
+        triggerSyncedBeatVoice({
+          mode: 'prologue',
+          cueIdx: foundIdx,
+          lineId: activeCue.lineId || `narrator-intro-${foundIdx + 1}`,
+          speakerId: 'narrator',
+          text: activeCue.text,
+        });
+      } else if (phase === 'extort_playing' && foundIdx === 0) {
+        triggerSyncedBeatVoice({
+          mode: 'extort',
+          cueIdx: 0,
+          lineId: 'chi-pheo-extort',
+          speakerId: 'chi-pheo',
+          text: activeCue.text,
+        });
+      }
     }
 
     // Smooth cinema dissolve envelope on each subtitle plate (0.38s fade-in, 0.38s fade-out)
@@ -939,6 +1125,7 @@ export function createIntroCutsceneDirector({
 
   function beginAwakening(durationSec = 4.6) {
     ensureDomMounted();
+    clearActiveBeatVoice();
     setClueGlintsHidden(false);
     const npc = resolveNpc();
     npc?.setCutsceneMode?.(false);
@@ -1003,6 +1190,29 @@ export function createIntroCutsceneDirector({
 
   function play() {
     ensureDomMounted();
+    clearActiveBeatVoice();
+    prologuePlayGen += 1;
+    const playGen = prologuePlayGen;
+    buildSyncedPrologueTimeline();
+    if (typeof voice?.loadManifest === 'function') {
+      Promise.race([
+        voice.loadManifest().catch(() => null),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]).then((loaded) => {
+        if (!loaded || phase !== 'playing' || playGen !== prologuePlayGen) return;
+        // Re-sync remaining beats with exact manifest durations once manifest is primed
+        const curIdx = Math.max(0, lastCueIdx);
+        for (let i = curIdx; i < prologueCues.length; i++) {
+          const baseDur = Math.max(1.5, SUBTITLE_CUE_LIST[i].end - SUBTITLE_CUE_LIST[i].start);
+          const voiceTotal = getVoiceTotalSec(`narrator-intro-${i + 1}`, 'narrator', SUBTITLE_CUE_LIST[i].text);
+          const targetDur = Math.max(baseDur, voiceTotal);
+          const currentDur = prologueCues[i].end - prologueCues[i].start;
+          if (targetDur > currentDur + 0.05) {
+            extendPrologueFromCue(i, targetDur - currentDur);
+          }
+        }
+      });
+    }
     phase = 'playing';
     elapsed = 0;
     awakenElapsed = 0;
@@ -1144,10 +1354,14 @@ export function createIntroCutsceneDirector({
 
   function skipToAwakening() {
     if (phase === 'extort_playing') {
+      clearActiveBeatVoice();
+      voice?.stop?.();
       finishExtortSequence();
       return;
     }
     if (phase === 'idle' || phase === 'capture_playing' || phase === 'capture_ended') return;
+    clearActiveBeatVoice();
+    voice?.stop?.();
     if (phase === 'awakening') {
       finishAwakening();
       return;
@@ -1265,7 +1479,21 @@ export function createIntroCutsceneDirector({
     extortAxisYaw = solved.axisYaw;
     extortCamSideSign = solved.camSideSign;
     extortCamDist2 = solved.camDist2;
-    extortCues = buildExtortSubtitles(cleanId);
+    clearActiveBeatVoice();
+    buildSyncedExtortTimeline(cleanId);
+    if (typeof voice?.loadManifest === 'function') {
+      Promise.race([
+        voice.loadManifest().catch(() => null),
+        new Promise((resolve) => setTimeout(resolve, 350)),
+      ]).then((loaded) => {
+        if (!loaded || phase !== 'extort_playing' || extortCues.length < 3) return;
+        const voiceTotal = getVoiceTotalSec('chi-pheo-extort', 'chi-pheo', extortCues[0]?.text || '');
+        const plannedDur = extortCues[0].end - extortCues[0].start;
+        if (voiceTotal > plannedDur + 0.05) {
+          extendExtortBeat1(voiceTotal - plannedDur);
+        }
+      });
+    }
     extortOnComplete = typeof onCompleteExtort === 'function' ? onCompleteExtort : null;
 
     phase = 'extort_playing';
@@ -1295,6 +1523,8 @@ export function createIntroCutsceneDirector({
   function finishExtortSequence() {
     if (phase !== 'extort_playing') return false;
     phase = 'idle';
+    clearActiveBeatVoice();
+    voice?.stop?.();
     setClueGlintsHidden(false);
     lensRainAmount = 0;
     lensBloodAmount = 0;
@@ -1353,13 +1583,26 @@ export function createIntroCutsceneDirector({
     if (phase === 'extort_playing') {
       setClueGlintsHidden(true);
       extortElapsed += safeDt;
-      if (extortElapsed >= TOTAL_EXTORT_DURATION) {
+      if (
+        activeBeatVoice &&
+        activeBeatVoice.mode === 'extort' &&
+        activeBeatVoice.cueIdx === 0 &&
+        activeBeatVoice.pending &&
+        activeBeatVoice.holdCapRemaining > 0 &&
+        !voice?.isMuted?.() &&
+        extortCues[0] &&
+        extortElapsed >= extortCues[0].end - 0.06
+      ) {
+        extendExtortBeat1(safeDt);
+        activeBeatVoice.holdCapRemaining = Math.max(0, activeBeatVoice.holdCapRemaining - safeDt);
+      }
+      if (extortElapsed >= extortTotalDuration) {
         finishExtortSequence();
         return;
       }
 
       if (progressFillEl) {
-        const pct = Math.max(0, Math.min(1, extortElapsed / TOTAL_EXTORT_DURATION));
+        const pct = Math.max(0, Math.min(1, extortElapsed / Math.max(0.1, extortTotalDuration)));
         progressFillEl.style.transform = `scaleX(${pct.toFixed(4)})`;
       }
       syncSubtitleAt(extortElapsed, extortCues);
@@ -1386,19 +1629,21 @@ export function createIntroCutsceneDirector({
       const midX = (extortChiX + extortNpcX) * 0.5;
       const midZ = (extortChiZ + extortNpcZ) * 0.5;
       const t = extortElapsed;
+      const slashAt = extortBeat1End + 0.28;
+      const coinsAt = extortBeat2End + 0.13;
 
       if (!firedExtortSmash && t >= 0.12) {
         firedExtortSmash = true;
         audio?.playCeramicShardThrowImpact?.();
         audio?.playPoisonWineGulp?.();
       }
-      if (!firedExtortSlash && t >= 2.38) {
+      if (!firedExtortSlash && t >= slashAt) {
         firedExtortSlash = true;
         audio?.playSlashFaceRip?.();
         audio?.playHeartbeat?.(1.18);
         atmosphere?.triggerLightningStrike?.();
       }
-      if (!firedExtortCoins && t >= 4.28) {
+      if (!firedExtortCoins && t >= coinsAt) {
         firedExtortCoins = true;
         audio?.playVillagerPanicGasp?.();
         audio?.playSilverCoinsToss?.();
@@ -1412,11 +1657,12 @@ export function createIntroCutsceneDirector({
 
       const isTuLang = extortTargetNpcId === 'npc-tu-lang';
 
-      if (t < 2.10) {
+      if (t < extortBeat1End) {
         // ===================================================================
-        // BEAT 1 (0.00s .. 2.10s): Đập Vỡ Vò Sành & Lảo Đảo Chửi Đổng Chỉ Mặt!
+        // BEAT 1 (0.00s .. extortBeat1End): Đập Vỡ Vò Sành & Lảo Đảo Chửi Đổng Chỉ Mặt!
         // ===================================================================
-        const u = smooth01(t / 2.10);
+        const beat1Span = Math.max(0.5, extortBeat1End);
+        const u = smooth01(t / beat1Span);
         const lunge = u * 0.20;
         const cx = extortChiX + sinAx * lunge;
         const cz = extortChiZ + cosAx * lunge;
@@ -1434,13 +1680,13 @@ export function createIntroCutsceneDirector({
         chiActor?.updateMixer?.(safeDt, 1.05);
         setProps?.({
           shardVisible: true,
-          slashPhase: smooth01(Math.max(0, (t - 0.5) / 1.5)) * 0.35,
+          slashPhase: smooth01(Math.max(0, (t - 0.5) / Math.max(0.5, beat1Span - 0.6))) * 0.35,
           slashed: false,
           lootToss01: -1,
         });
 
         if (targetState?.holder) {
-          const flinchBack = smooth01(Math.max(0, (t - 0.6) / 1.4)) * 0.10;
+          const flinchBack = smooth01(Math.max(0, (t - 0.6) / Math.max(0.5, beat1Span - 0.7))) * 0.10;
           targetState.holder.position.set(
             extortNpcX + sinAx * flinchBack,
             extortFloorY,
@@ -1467,15 +1713,16 @@ export function createIntroCutsceneDirector({
           lerp(54, 49, u)
         );
         onSetDread?.(0.45 + u * 0.15);
-      } else if (t < 4.15) {
+      } else if (t < extortBeat2End) {
         // ===================================================================
-        // BEAT 2 (2.10s .. 4.15s): Vung Mảnh Sành Rạch Mặt Ăn Vạ — Máu Văng Ống Kính!
+        // BEAT 2 (extortBeat1End .. extortBeat2End): Vung Mảnh Sành Rạch Mặt Ăn Vạ — Máu Văng Ống Kính!
         // ===================================================================
-        const localT = t - 2.10;
-        const slashWindow = Math.max(0, Math.min(1, (t - 2.18) / 0.58));
-        const hasSlashed = t >= 2.38;
+        const localT = t - extortBeat1End;
+        const beat2Span = Math.max(0.5, extortBeat2End - extortBeat1End);
+        const slashWindow = Math.max(0, Math.min(1, (localT - 0.08) / 0.58));
+        const hasSlashed = t >= slashAt;
         const impactJolt =
-          hasSlashed ? Math.exp(-(t - 2.38) * 6.5) * Math.sin((t - 2.38) * 36.0) : 0;
+          hasSlashed ? Math.exp(-(t - slashAt) * 6.5) * Math.sin((t - slashAt) * 36.0) : 0;
 
         const cx = extortChiX + sinAx * 0.20;
         const cz = extortChiZ + cosAx * 0.20;
@@ -1502,7 +1749,7 @@ export function createIntroCutsceneDirector({
         });
 
         if (targetState?.holder) {
-          const horrorStep = hasSlashed ? smooth01((t - 2.38) / 0.8) * 0.14 : 0;
+          const horrorStep = hasSlashed ? smooth01((t - slashAt) / 0.8) * 0.14 : 0;
           targetState.holder.position.set(
             extortNpcX + sinAx * (0.10 + horrorStep),
             extortFloorY,
@@ -1518,13 +1765,13 @@ export function createIntroCutsceneDirector({
 
         if (hasSlashed) {
           lensBloodAmount = Math.min(1.0, 0.96);
-          lensBloodDripProgress = smooth01((t - 2.38) / 1.75);
-          setEyelidClosure(Math.max(0, Math.exp(-(t - 2.38) * 8.0) * 0.22), 0.55 * Math.exp(-(t - 2.38) * 2.4));
+          lensBloodDripProgress = smooth01((t - slashAt) / 1.75);
+          setEyelidClosure(Math.max(0, Math.exp(-(t - slashAt) * 8.0) * 0.22), 0.55 * Math.exp(-(t - slashAt) * 2.4));
         }
 
         const rig = sampleHandheldRig(t + 14.0, 0.028, 0.026, 0);
         const camAz = extortAxisYaw + extortCamSideSign * 1.15;
-        const camR = lerp(extortCamDist2 * 0.88, extortCamDist2 * 0.76, smooth01(localT / 2.05));
+        const camR = lerp(extortCamDist2 * 0.88, extortCamDist2 * 0.76, smooth01(localT / beat2Span));
         const camX = midX + Math.sin(camAz) * camR + rig.x;
         const camZ = midZ + Math.cos(camAz) * camR;
         const camY = extortFloorY + 1.24 + impactJolt * 0.045 + rig.y;
@@ -1537,20 +1784,22 @@ export function createIntroCutsceneDirector({
           extortFloorY + 1.44,
           lerp(cz, midZ, 0.36),
           rig.roll + impactJolt * 0.11,
-          lerp(46, 42, smooth01(localT / 2.05))
+          lerp(46, 42, smooth01(localT / beat2Span))
         );
         onSetDread?.(hasSlashed ? 0.78 : 0.55);
       } else {
         // ===================================================================
-        // BEAT 3 (4.15s .. 6.45s): Quỳ Sụp Lạy / Quăng 2 Hào Bạc & Bầu Rượu Khai Thật!
+        // BEAT 3 (extortBeat2End .. extortTotalDuration): Quỳ Sụp Lạy / Quăng 2 Hào Bạc & Bầu Rượu Khai Thật!
         // ===================================================================
-        const localT = t - 4.15;
-        const u = smooth01(localT / 2.30);
-        const tossU = smooth01(Math.max(0, (t - 4.22) / 0.88));
+        const localT = t - extortBeat2End;
+        const beat3Span = Math.max(0.5, extortTotalDuration - extortBeat2End);
+        const u = smooth01(localT / beat3Span);
+        const tossU = smooth01(Math.max(0, (localT - 0.07) / 0.88));
 
         lensBloodAmount = lerp(0.92, 0.42, u);
         lensBloodDripProgress = Math.min(1.4, 0.95 + u * 0.45);
-        const endFade = t > 6.05 ? smooth01((t - 6.05) / 0.38) * 0.85 : 0;
+        const endFadeStart = extortTotalDuration - 0.40;
+        const endFade = t > endFadeStart ? smooth01((t - endFadeStart) / 0.38) * 0.85 : 0;
         setEyelidClosure(endFade, 0.08);
 
         const cx = extortChiX + sinAx * 0.22;
@@ -1964,27 +2213,42 @@ export function createIntroCutsceneDirector({
 
     // =========================================================================
     // phase === 'playing' — 5-Shot 1938/1941 Đông Dương 35mm Cinema Sequence
+    // Dynamically synced to Vietnamese narrator voice durations + natural pauses
     // =========================================================================
     elapsed += safeDt;
-    if (elapsed >= TOTAL_CUTSCENE_DURATION) {
+    if (
+      activeBeatVoice &&
+      activeBeatVoice.mode === 'prologue' &&
+      activeBeatVoice.pending &&
+      activeBeatVoice.holdCapRemaining > 0 &&
+      !voice?.isMuted?.() &&
+      prologueCues[activeBeatVoice.cueIdx] &&
+      elapsed >= prologueCues[activeBeatVoice.cueIdx].end - 0.06
+    ) {
+      extendPrologueFromCue(activeBeatVoice.cueIdx, safeDt);
+      activeBeatVoice.holdCapRemaining = Math.max(0, activeBeatVoice.holdCapRemaining - safeDt);
+    }
+
+    if (elapsed >= prologueShots.totalDuration) {
       beginAwakening(4.6);
       return;
     }
 
     if (progressFillEl) {
-      const pct = Math.max(0, Math.min(1, elapsed / TOTAL_CUTSCENE_DURATION));
+      const pct = Math.max(0, Math.min(1, elapsed / Math.max(0.1, prologueShots.totalDuration)));
       progressFillEl.style.transform = `scaleX(${pct.toFixed(4)})`;
     }
 
     // Show calligraphed 1938 Đông Dương Cinema Title Card ("VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ") deterministically during Shot 1
     if (titleCardEl) {
-      const showCard = elapsed >= 0.75 && elapsed <= 5.15;
+      const cardEnd = Math.min(5.15, (prologueCues[0]?.end || 4.95) + 0.2);
+      const showCard = elapsed >= 0.75 && elapsed <= cardEnd;
       titleCardEl.classList.toggle('is-visible', showCard);
       if (showCard) {
         const fadeIn = smooth01((elapsed - 0.75) / 0.85);
-        const fadeOut = smooth01((5.15 - elapsed) / 0.95);
+        const fadeOut = smooth01((cardEnd - elapsed) / 0.95);
         const cardAlpha = Math.min(fadeIn, fadeOut);
-        const cardScale = lerp(0.97, 1.035, smooth01((elapsed - 0.75) / 4.4));
+        const cardScale = lerp(0.97, 1.035, smooth01((elapsed - 0.75) / Math.max(0.5, cardEnd - 0.75)));
         titleCardEl.style.opacity = cardAlpha.toFixed(3);
         titleCardEl.style.transform = `translate3d(-50%, -50%, 0) scale(${cardScale.toFixed(4)})`;
       } else {
@@ -1992,28 +2256,31 @@ export function createIntroCutsceneDirector({
       }
     }
 
-    syncSubtitleAt(elapsed);
+    syncSubtitleAt(elapsed, prologueCues);
     const npc = resolveNpc();
     const sceneData = npc?.getPrologueSceneData?.();
     const chiActor = sceneData?.chiPheoActor;
     const shadowActor = sceneData?.shadowCulpritActor;
 
+    const { s1End, s2End, s3End, s4End, totalDuration } = prologueShots;
+
     // Trigger staggered barefoot wet-brick/mud footsteps synced with Chí Phèo's gait across Shots 1-3
-    if (elapsed < 22.8 && elapsed >= nextFootstepAt) {
-      const onBrick = elapsed < 16.8;
-      audio?.playPrologueStep?.(onBrick, elapsed > 17.0 ? 0.85 : 0.65);
-      nextFootstepAt = elapsed + (elapsed > 17.0 ? 0.68 : 0.82);
+    if (elapsed < s3End - 1.0 && elapsed >= nextFootstepAt) {
+      const onBrick = elapsed < s2End;
+      audio?.playPrologueStep?.(onBrick, elapsed > s2End + 0.2 ? 0.85 : 0.65);
+      nextFootstepAt = elapsed + (elapsed > s2End + 0.2 ? 0.68 : 0.82);
     }
 
-    if (elapsed < 9.6) {
+    if (elapsed < s1End) {
       // =======================================================================
-      // SHOT 1 (0.0s .. 9.6s): Cổng Làng Cây Đa Đêm Mưa Phùn
+      // SHOT 1 (0.0s .. s1End): Cổng Làng Cây Đa Đêm Mưa Phùn
       // Low-angle 35mm handheld tracking shot behind scarred Chí Phèo staggering home
       // =======================================================================
       lensRainAmount = 0.88;
-      const u = smoother01(elapsed / 9.6);
+      const shotDur = Math.max(1.0, s1End);
+      const u = smoother01(elapsed / shotDur);
       const openFade = elapsed < 1.35 ? 1.0 - smooth01(elapsed / 1.35) : 0.0;
-      const cutClose = elapsed > 9.15 ? smooth01((elapsed - 9.15) / 0.45) * 0.92 : 0.0;
+      const cutClose = elapsed > shotDur - 0.45 ? smooth01((elapsed - (shotDur - 0.45)) / 0.45) * 0.92 : 0.0;
       setEyelidClosure(Math.max(openFade, cutClose), 0.0);
 
       const gaitBob = Math.sin(elapsed * 3.85);
@@ -2041,26 +2308,28 @@ export function createIntroCutsceneDirector({
         lerp(55, 51, u)
       );
       onSetDread?.(0.18 + u * 0.08);
-    } else if (elapsed < 16.8) {
+    } else if (elapsed < s2End) {
       // =======================================================================
-      // SHOT 2 (9.6s .. 16.8s): Cổng Tam Quan Dinh Cơ Bá Kiến
+      // SHOT 2 (s1End .. s2End): Cổng Tam Quan Dinh Cơ Bá Kiến
       // Chí pauses mid-stagger & cranes his scarred head up in bitter hatred under thunder
       // =======================================================================
       lensRainAmount = 0.92;
-      const localT = elapsed - 9.6;
-      const u = smoother01(localT / 7.2);
+      const localT = elapsed - s1End;
+      const shotDur = Math.max(1.0, s2End - s1End);
+      const frac = localT / shotDur;
+      const u = smoother01(frac);
       const openFade = localT < 0.48 ? (1.0 - smooth01(localT / 0.48)) * 0.92 : 0.0;
-      const cutClose = localT > 6.72 ? smooth01((localT - 6.72) / 0.48) * 0.94 : 0.0;
+      const cutClose = localT > shotDur - 0.48 ? smooth01((localT - (shotDur - 0.48)) / 0.48) * 0.94 : 0.0;
       setEyelidClosure(Math.max(openFade, cutClose), 0.0);
 
-      if (!firedShot2Thunder && localT >= 2.15) {
+      if (!firedShot2Thunder && frac >= 0.30) {
         firedShot2Thunder = true;
         audio?.playThunderRumble?.();
       }
 
-      // Lurching pause between localT 2.6s..4.3s to glare bitterly at Bá Kiến's Tam Quan gate
+      // Lurching pause mid-shot to glare bitterly at Bá Kiến's Tam Quan gate
       const glareHold =
-        localT > 2.4 && localT < 4.6 ? Math.sin(((localT - 2.4) / 2.2) * Math.PI) : 0;
+        frac > 0.33 && frac < 0.64 ? Math.sin(((frac - 0.33) / 0.31) * Math.PI) : 0;
       const walkProgress = Math.max(0, Math.min(1, u - glareHold * 0.09));
       const chiX = lerp(-17.8, -22.35, walkProgress) + Math.sin(elapsed * 2.35) * 0.15;
       const chiZ = lerp(-12.2, -9.25, walkProgress);
@@ -2092,26 +2361,28 @@ export function createIntroCutsceneDirector({
         lerp(53, 47.5, u)
       );
       onSetDread?.(0.28 + u * 0.14);
-    } else if (elapsed < 23.8) {
+    } else if (elapsed < s3End) {
       // =======================================================================
-      // SHOT 3 (16.8s .. 23.8s): Lối Mòn Vườn Chuối Dẫn Vào Nhà Ngang (-52.4, -13.6)
+      // SHOT 3 (s2End .. s3End): Lối Mòn Vườn Chuối Dẫn Vào Nhà Ngang (-52.4, -13.6)
       // Chí staggers through the wet banana grove toward the lit Nhà Ngang doorway,
       // tilts his head back drinking the Datura-laced wine & drops the ceramic cup!
       // =======================================================================
       lensRainAmount = 0.78;
-      const localT = elapsed - 16.8;
-      const u = smoother01(localT / 7.0);
+      const localT = elapsed - s2End;
+      const shotDur = Math.max(1.0, s3End - s2End);
+      const frac = localT / shotDur;
+      const u = smoother01(frac);
       const openFade = localT < 0.48 ? (1.0 - smooth01(localT / 0.48)) * 0.94 : 0.0;
       const poisonBlink =
-        localT > 5.3 ? Math.pow(Math.max(0, Math.sin((localT - 5.3) * 3.6)), 2.0) * 0.52 : 0.0;
-      const cutClose = localT > 6.52 ? smooth01((localT - 6.52) / 0.48) * 0.96 : 0.0;
-      setEyelidClosure(Math.max(openFade, poisonBlink, cutClose), localT > 5.2 ? 0.28 : 0.0);
+        frac > 0.76 ? Math.pow(Math.max(0, Math.sin((localT - shotDur * 0.76) * 3.6)), 2.0) * 0.52 : 0.0;
+      const cutClose = localT > shotDur - 0.48 ? smooth01((localT - (shotDur - 0.48)) / 0.48) * 0.96 : 0.0;
+      setEyelidClosure(Math.max(openFade, poisonBlink, cutClose), frac > 0.74 ? 0.28 : 0.0);
 
-      if (!firedWineGulp && elapsed >= 20.15) {
+      if (!firedWineGulp && frac >= 0.48) {
         firedWineGulp = true;
         audio?.playPoisonWineGulp?.();
       }
-      if (!firedCupDrop && elapsed >= 22.85) {
+      if (!firedCupDrop && frac >= 0.86) {
         firedCupDrop = true;
         audio?.playCeramicCupDrop?.();
         audio?.playDrunkenTinnitus?.(3.8);
@@ -2119,8 +2390,8 @@ export function createIntroCutsceneDirector({
 
       // Open banana-garden path leading directly toward Nhà Ngang front threshold (-51.62, -15.28)
       const drinkTilt =
-        localT >= 3.1 && localT <= 5.2 ? Math.sin(((localT - 3.1) / 2.1) * Math.PI) : 0;
-      const clutchDrop = localT > 5.2 ? smooth01((localT - 5.2) / 1.6) * 0.42 : 0;
+        frac >= 0.44 && frac <= 0.74 ? Math.sin(((frac - 0.44) / 0.30) * Math.PI) : 0;
+      const clutchDrop = frac > 0.74 ? smooth01((frac - 0.74) / 0.23) * 0.42 : 0;
 
       const chiX = lerp(-49.55, -51.42, u) + Math.sin(elapsed * 3.1) * 0.16;
       const chiZ = lerp(-19.15, -15.62, u);
@@ -2138,7 +2409,7 @@ export function createIntroCutsceneDirector({
       chiActor?.updateMixer?.(safeDt, drinkTilt > 0.55 ? 0.38 : 0.72);
       shadowActor?.setPose?.(0, 0, 0, false);
 
-      const poisonVertigo = localT > 4.6 ? smooth01((localT - 4.6) / 2.4) : 0;
+      const poisonVertigo = frac > 0.66 ? smooth01((frac - 0.66) / 0.34) : 0;
       const rig = sampleHandheldRig(
         elapsed + 23.0,
         0.032 + poisonVertigo * 0.045,
@@ -2162,15 +2433,16 @@ export function createIntroCutsceneDirector({
         lerp(52, 62, poisonVertigo)
       );
       onSetDread?.(0.38 + poisonVertigo * 0.54);
-    } else if (elapsed < 29.4) {
+    } else if (elapsed < s4End) {
       // =======================================================================
-      // SHOT 4 (23.8s .. 29.4s): Góc Nhìn Thứ Nhất Gục Ngã Trên Nền Gạch Nhà Ngang!
+      // SHOT 4 (s3End .. s4End): Góc Nhìn Thứ Nhất Gục Ngã Trên Nền Gạch Nhà Ngang!
       // Chí Phèo collapses inside Nhà Ngang right beside Lý Cường's corpse while
       // the cloaked culprit (`shadowActor`) darts out past the doorway under lightning!
       // =======================================================================
-      lensRainAmount = Math.max(0, 0.78 * (1.0 - smooth01((elapsed - 23.8) / 0.7)));
-      const localT = elapsed - 23.8;
-      const u = smooth01(localT / 5.6);
+      const localT = elapsed - s3End;
+      const shotDur = Math.max(1.0, s4End - s3End);
+      lensRainAmount = Math.max(0, 0.78 * (1.0 - smooth01(localT / 0.7)));
+      const u = smooth01(localT / shotDur);
 
       // Hide 3rd-person Chí Phèo double now that we are inside his 1st-person poisoned eyes!
       if (chiActor?.holder) chiActor.holder.visible = false;
@@ -2180,7 +2452,7 @@ export function createIntroCutsceneDirector({
         audio?.playHeavyBreathing?.(0.9);
         audio?.playHeartbeat?.(1.08);
       }
-      if (!firedShot4Lightning && elapsed >= 24.75) {
+      if (!firedShot4Lightning && localT >= Math.min(1.1, shotDur * 0.17)) {
         firedShot4Lightning = true;
         atmosphere?.triggerLightningStrike?.();
         audio?.playThunderRumble?.();
@@ -2190,8 +2462,9 @@ export function createIntroCutsceneDirector({
       // Cloaked culprit flees right past the open Nhà Ngang doorway into the banana garden!
       const doorWorldX = NHA_NGANG_CX + Math.sin(NHA_NGANG_ROT) * 1.95;
       const doorWorldZ = NHA_NGANG_CZ + Math.cos(NHA_NGANG_ROT) * 1.95;
-      if (localT >= 0.35 && localT <= 4.35) {
-        const su = smooth01((localT - 0.35) / 4.0);
+      const culpritEnd = Math.max(2.0, shotDur - 1.25);
+      if (localT >= 0.35 && localT <= culpritEnd) {
+        const su = smooth01((localT - 0.35) / Math.max(0.5, culpritEnd - 0.35));
         const sx = lerp(doorWorldX - 0.35, doorWorldX + 2.85, su);
         const sz = lerp(doorWorldZ + 0.15, doorWorldZ - 2.35, su);
         const sYaw = Math.atan2(2.85 - -0.35, -2.35 - 0.15);
@@ -2208,7 +2481,7 @@ export function createIntroCutsceneDirector({
 
       const eyeY = wakePose.y + lerp(1.36, 0.34, fallU);
       // Gaze pans groggily from the fleeing culprit at the doorway down to Lý Cường's corpse (-52.15, -13.45)
-      const corpsePan = smooth01(Math.max(0, (localT - 1.55) / 2.8));
+      const corpsePan = smooth01(Math.max(0, (localT - 1.55) / Math.max(1.2, shotDur - 2.8)));
       const lookX = lerp(doorWorldX + 0.65, -52.15, corpsePan);
       const lookY = wakePose.y + lerp(1.12, 0.32, corpsePan);
       const lookZ = lerp(doorWorldZ - 0.45, -13.45, corpsePan);
@@ -2226,23 +2499,26 @@ export function createIntroCutsceneDirector({
       );
 
       // Spasming poisoned eyelids struggling to stay open before blacking out
+      const closeStart = Math.max(2.2, shotDur - 1.65);
       let lid = 0.25;
       if (localT < 0.45) {
         lid = (1.0 - smooth01(localT / 0.45)) * 0.92;
-      } else if (localT < 2.2) {
+      } else if (localT < closeStart * 0.56) {
         lid = 0.24 + Math.pow(Math.max(0, Math.sin((localT - 0.45) * 2.8)), 2.0) * 0.46;
-      } else if (localT < 3.9) {
-        lid = 0.34 + Math.pow(Math.max(0, Math.sin((localT - 2.2) * 2.2)), 2.0) * 0.44;
+      } else if (localT < closeStart) {
+        lid = 0.34 + Math.pow(Math.max(0, Math.sin((localT - closeStart * 0.56) * 2.2)), 2.0) * 0.44;
       } else {
-        lid = lerp(0.42, 1.0, smooth01((localT - 3.9) / 1.65));
+        lid = lerp(0.42, 1.0, smooth01((localT - closeStart) / Math.max(0.5, shotDur - closeStart)));
       }
       const pulse = 0.35 + Math.pow(Math.max(0, Math.sin(elapsed * 4.8)), 3.0) * 0.55;
       setEyelidClosure(lid, pulse);
       onSetDread?.(0.88 + u * 0.16);
     } else {
       // =======================================================================
-      // SHOT 5 (29.4s .. 32.2s): Deep Blackout + Dual Chest Heartbeat + Pre-Warm Nhà Ngang
+      // SHOT 5 (s4End .. totalDuration): Deep Blackout + Dual Chest Heartbeat + Pre-Warm Nhà Ngang
       // =======================================================================
+      const localT = elapsed - s4End;
+      const shotDur = Math.max(1.0, totalDuration - s4End);
       lensRainAmount = 0;
       const pulse = 0.25 + Math.pow(Math.max(0, Math.sin(elapsed * 5.1)), 4.0) * 0.65;
       setEyelidClosure(1.0, pulse);
@@ -2254,7 +2530,7 @@ export function createIntroCutsceneDirector({
         audio?.stopPrologueMusic?.(1.5);
         audio?.playHeartbeat?.(1.12);
       }
-      if (!firedSecondHeartbeat && elapsed >= 30.75) {
+      if (!firedSecondHeartbeat && localT >= Math.min(1.35, shotDur * 0.48)) {
         firedSecondHeartbeat = true;
         audio?.playHeartbeat?.(1.22);
       }
@@ -2291,10 +2567,12 @@ export function createIntroCutsceneDirector({
 
   function dispose() {
     phase = 'idle';
+    clearActiveBeatVoice();
     setClueGlintsHidden(false);
     extortOnComplete = null;
     pendingRestartCallback = null;
     audio?.stopPrologueMusic?.(0.1);
+    voice?.stop?.();
     const npc = resolveNpc();
     npc?.setCutsceneMode?.(false);
     npc?.setCaptureCutsceneMode?.(false);
@@ -2322,6 +2600,7 @@ export function createIntroCutsceneDirector({
 
   function abortToIdle() {
     phase = 'idle';
+    clearActiveBeatVoice();
     setClueGlintsHidden(false);
     awakenElapsed = 0;
     captureElapsed = 0;
@@ -2332,6 +2611,7 @@ export function createIntroCutsceneDirector({
     extortOnComplete = null;
     pendingRestartCallback = null;
     audio?.stopPrologueMusic?.(0.15);
+    voice?.stop?.();
     const npc = resolveNpc();
     npc?.setCutsceneMode?.(false);
     npc?.setCaptureCutsceneMode?.(false);

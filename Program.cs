@@ -62,19 +62,22 @@ contentTypeProvider.Mappings[".ico"] = "image/x-icon";
 contentTypeProvider.Mappings[".hdr"] = "image/vnd.radiance";
 contentTypeProvider.Mappings[".exr"] = "image/x-exr";
 contentTypeProvider.Mappings[".webmanifest"] = "application/manifest+json";
+contentTypeProvider.Mappings[".mp3"] = "audio/mpeg";
+contentTypeProvider.Mappings[".ogg"] = "audio/ogg";
 
 static void ApplyStaticCacheHeaders(StaticFileResponseContext ctx)
 {
     var reqPath = ctx.Context.Request.Path.Value ?? string.Empty;
     var ext = Path.GetExtension(ctx.File.Name);
 
-    // Immutable vendor & binary assets (/lib, /basis, /fonts, /asset, /bg-grass, and .glb/.ktx2/.wasm/.woff2/.ico)
+    // Immutable vendor & binary assets (/lib, /basis, /fonts, /asset, /bg-grass, /audio/voices, and .glb/.ktx2/.wasm/.woff2/.ico/.mp3/.ogg)
     bool isImmutablePrefix =
         reqPath.StartsWith("/lib/", StringComparison.OrdinalIgnoreCase) ||
         reqPath.StartsWith("/basis/", StringComparison.OrdinalIgnoreCase) ||
         reqPath.StartsWith("/fonts/", StringComparison.OrdinalIgnoreCase) ||
         reqPath.StartsWith("/asset/", StringComparison.OrdinalIgnoreCase) ||
-        reqPath.StartsWith("/bg-grass/", StringComparison.OrdinalIgnoreCase);
+        reqPath.StartsWith("/bg-grass/", StringComparison.OrdinalIgnoreCase) ||
+        reqPath.StartsWith("/audio/voices/", StringComparison.OrdinalIgnoreCase);
 
     bool isBinaryAssetExt =
         string.Equals(ext, ".glb", StringComparison.OrdinalIgnoreCase) ||
@@ -86,7 +89,9 @@ static void ApplyStaticCacheHeaders(StaticFileResponseContext ctx)
         string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ext, ".hdr", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(ext, ".exr", StringComparison.OrdinalIgnoreCase);
+        string.Equals(ext, ".exr", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(ext, ".mp3", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(ext, ".ogg", StringComparison.OrdinalIgnoreCase);
 
     if (isImmutablePrefix || isBinaryAssetExt)
     {

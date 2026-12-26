@@ -7,6 +7,37 @@ import {
 } from '../wwwroot/js/gameplay/mysteryDeductionSystem.js';
 import { M13 } from '../wwwroot/js/gameplay/storyBranchSystem.js';
 
+test('Live HUD tracks full snapshots across ticks, decisions, restore and reset', () => {
+  const c = create();
+  const view = c.readFrame();
+  function compare() {
+    const full = c.getState();
+    assert.equal(c.readFrame(), view);
+    for (const key of Object.keys(view.survival)) {
+      assert.deepEqual(view.survival[key], full.survival[key], key);
+    }
+    assert.equal(view.raw.story.priority, full.story.priority);
+    assert.equal(view.raw.story.ledger, full.story.ledger);
+    assert.deepEqual([...view.solvedGatesSet], full.solvedGates);
+    assert.equal(c.hasEatenPorridge(), full.hasEatenChaoHanh);
+    assert.equal(view.trial?.ended ?? false, full.trial.ended);
+  }
+  compare();
+  c.chooseStory('flee');
+  c.setSobriety(45);
+  const initial = c.exportRun();
+  for (let i = 0; i < 50; i++) {
+    c.tickSurvival(.05, {isSprinting:true, isInTrespassZone:true});
+    compare();
+  }
+  c.drinkWineSip();
+  compare();
+  c.restoreRun(initial);
+  compare();
+  c.resetAll();
+  compare();
+});
+
 test('Removing an accusation clears both the wall and indictment after reload', () => {
   const c = create();
   const id = c.getSuspects()[0].id;

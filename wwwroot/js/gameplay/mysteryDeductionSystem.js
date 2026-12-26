@@ -3491,6 +3491,34 @@ export function createMysteryDeductionController({
     return getState();
   }
 
+  // Borrowed view for the renderer. Full getState snapshots remain independent.
+  const liveFrame = {
+    raw: {story: {}}, survival: {inventory: {}}, solvedGatesSet: new Set(), trial: null,
+  };
+  function readFrame() {
+    const s = liveFrame.survival;
+    Object.assign(s, computeClockMeta(hoursRemaining));
+    s.sobriety = +sobriety.toFixed(1);
+    s.sobrietyZone = getSobrietyZone(sobriety);
+    s.suspicion = +suspicion.toFixed(1);
+    Object.assign(s.inventory, inventory);
+    liveFrame.raw.story.ledger = story.ledger;
+    liveFrame.raw.story.priority = story.priority;
+    liveFrame.trial = trial.ended ? getTrialState() : null;
+    const gates = liveFrame.solvedGatesSet;
+    if (gates.size !== solvedGates.size) {
+      gates.clear();
+      for (const id of solvedGates) gates.add(id);
+    } else {
+      for (const id of solvedGates) if (!gates.has(id)) {
+        gates.clear();
+        for (const key of solvedGates) gates.add(key);
+        break;
+      }
+    }
+    return liveFrame;
+  }
+
   function getSurvivalSnapshot() {
     const clk = computeClockMeta(hoursRemaining);
     const zone = getSobrietyZone(sobriety);
@@ -3670,6 +3698,8 @@ export function createMysteryDeductionController({
     restoreCheckpoint,
     resetAll,
     getSurvivalSnapshot,
+    readFrame,
+    hasEatenPorridge: () => hasEatenChaoHanh,
     getState,
     getStateSnapshot: getState,
   };

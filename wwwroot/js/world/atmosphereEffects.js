@@ -6,6 +6,7 @@ import {
   bindVolumetricFogToScene,
 } from './shaders/volumetricFogShader.js';
 import { waterUniforms } from './shaders/waterAndWindShaders.js';
+import { brickRain, reducedMotion } from './shaders/weatherMotion.js';
 import {
   makeSoftRadialTexture,
   ensureSpriteNormals,
@@ -1074,6 +1075,10 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
             : 0.0;
         lightning = Math.min(1.0, (leader + mainStroke + Math.max(0.0, afterFlicker)) * strikePeakStrength);
       }
+      const calm = reducedMotion();
+      // A single low-amplitude pulse replaces the fast multi-flash in reduced motion.
+      if (calm) lightning = strikeAge >= 0 && strikeAge < 0.62
+        ? 0.12 * Math.sin(Math.PI * strikeAge / 0.62) ** 2 : 0;
       fogUniforms.uFogLightning.value = lightning;
       skyUniforms.uFogLightning.value = lightning;
       skyUniforms.uSunGlowStrength.value = 0.44 + lightning * 0.58;
@@ -1146,6 +1151,8 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
       }
 
       drizzlePoints.visible = !isHighCam;
+      brickRain.value = drizzlePoints.visible && !calm
+        ? fogUniforms.uFogQuality.value * (1 - fogUniforms.uFogPlayerShelter.value) : 0;
       if (!isHighCam) {
         drizzleMat.uniforms.uTime.value = elapsed;
         drizzleMat.uniforms.uPlayerPos.value.copy(playerPos);
