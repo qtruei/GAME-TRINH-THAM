@@ -1553,74 +1553,6 @@ const pillVoice = document.getElementById('pill-voice');
     },
   };
 
-  function getCharcoalSketchSvg(clueId, sketchType = '') {
-    const key = CANONICAL_CLUE_BY_ID.has(clueId) ? clueId : sketchType || clueId;
-    const bg =
-      '<line x1="6" y1="68" x2="114" y2="67" stroke="#5b4834" stroke-width="0.7" stroke-dasharray="3 2"/>';
-    switch (key) {
-      case 'clue-vet-dao-nguc':
-      case 'knife_no_spray':
-      case 'knife_chest_no_spatter':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M26 62 C36 46 84 46 94 62" stroke="#221a14" stroke-width="2.1"/><path d="M57 12 L63 14 L61 48 L56 48 Z" fill="#2b221b" stroke="#18120d" stroke-width="1.6"/><rect x="55" y="6" width="9" height="8" fill="#523722" stroke="#1b140e" stroke-width="1.4"/><ellipse cx="59" cy="50" rx="8" ry="3" stroke="#7c2318" stroke-width="1.8"/><text x="12" y="22" fill="#5c2118" font-size="8" font-family="serif">không tia máu</text></svg>`;
-      case 'clue-vet-mau-ao-chi':
-      case 'blood_wipe_cup':
-      case 'blood_smear_datura_cup':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M18 22 L42 16 L54 32 L46 58 L20 56 Z" stroke="#231b15" stroke-width="1.9" fill="rgba(72,54,38,0.14)"/><path d="M24 38 C33 35 42 39 49 37" stroke="#852217" stroke-width="3.6" stroke-linecap="round"/><ellipse cx="83" cy="48" rx="14" ry="8" stroke="#231b15" stroke-width="1.8"/><path d="M72 44 C78 52 88 52 94 44" stroke="#231b15" stroke-width="1.5"/><path d="M84 34 C82 28 88 24 85 18" stroke="#4f3e2e" stroke-width="1.3" stroke-dasharray="2 2"/></svg>`;
-      case 'clue-sac-mat-tu-thi':
-      case 'cyanotic_hand':
-      case 'cyanotic_lips_fingers':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M42 62 L40 38 M48 36 L48 18 M56 35 L57 14 M64 36 L66 17 M71 40 L76 25 M40 38 C45 33 68 34 74 43 L72 62" stroke="#261f2b" stroke-width="2" stroke-linecap="round"/><circle cx="48" cy="18" r="2.3" fill="#3a2948"/><circle cx="57" cy="14" r="2.3" fill="#3a2948"/><circle cx="66" cy="17" r="2.3" fill="#3a2948"/><circle cx="76" cy="25" r="2.1" fill="#3a2948"/></svg>`;
-      case 'clue-de-giay-kho':
-      case 'dry_cloth_shoe':
-      case 'dry_shoe_soles':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M22 47 C22 35 46 32 76 34 C93 35 98 43 94 52 C88 58 30 58 22 47 Z" stroke="#211912" stroke-width="2" fill="rgba(235,222,195,0.45)"/><path d="M30 46 L86 46" stroke="#52402e" stroke-width="1.2" stroke-dasharray="3 3"/><line x1="96" y1="14" x2="90" y2="26" stroke="#4a5862" stroke-width="1.2"/><line x1="104" y1="16" x2="98" y2="28" stroke="#4a5862" stroke-width="1.2"/></svg>`;
-      case 'clue-vet-hoen-tu-thi':
-      case 'livor_back':
-      case 'livor_mortis_back':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M32 60 C34 30 44 20 60 20 C76 20 86 30 88 60" stroke="#221913" stroke-width="2"/><line x1="60" y1="22" x2="60" y2="58" stroke="#3a2c22" stroke-width="1.3" stroke-dasharray="2 2"/><ellipse cx="48" cy="36" rx="9" ry="6" fill="rgba(74,34,48,0.42)" stroke="#4c2231" stroke-width="1.2"/><ellipse cx="72" cy="36" rx="9" ry="6" fill="rgba(74,34,48,0.42)" stroke="#4c2231" stroke-width="1.2"/></svg>`;
-      case 'clue-tu-the-co-cung':
-      case 'rigor_drag':
-      case 'rigor_drag_dust':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<rect x="14" y="18" width="34" height="16" stroke="#2a1f17" stroke-width="1.8"/><path d="M48 30 C64 38 78 46 98 54 M44 36 C60 44 74 52 94 60" stroke="#4f3d2b" stroke-width="1.8" stroke-dasharray="4 2"/><path d="M74 26 L88 22 L92 36" stroke="#1e1610" stroke-width="2.3" stroke-linecap="round"/></svg>`;
-      case 'clue-dan-cho-ba-kien':
-      case 'silent_hounds':
-      case 'silent_guard_dogs':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M26 56 C28 42 44 40 54 46 L64 36 L67 28 L72 34 L79 36 L75 43 L68 45 L66 56 Z" fill="rgba(36,28,22,0.78)" stroke="#1a140f" stroke-width="1.6"/><line x1="86" y1="36" x2="96" y2="44" stroke="#7c2318" stroke-width="1.8"/><line x1="96" y1="36" x2="86" y2="44" stroke="#7c2318" stroke-width="1.8"/></svg>`;
-      case 'clue-ba-la-ngon-bep':
-      case 'gelsemium_ash_key':
-      case 'gelsemium_ash_brass_key':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M18 58 C32 38 56 38 70 58 Z" fill="rgba(54,44,36,0.38)" stroke="#2a2019" stroke-width="1.8"/><path d="M38 36 C44 24 54 24 52 36 C46 38 40 38 38 36 Z" stroke="#2d3b22" stroke-width="1.7" fill="rgba(58,76,40,0.32)"/><circle cx="84" cy="34" r="6" stroke="#8a621c" stroke-width="2"/><line x1="90" y1="34" x2="106" y2="34" stroke="#8a621c" stroke-width="2"/><line x1="101" y1="34" x2="101" y2="41" stroke="#8a621c" stroke-width="2"/></svg>`;
-      case 'clue-chi-to-hoa-hien':
-      case 'silk_thread_nail':
-      case 'bloody_silk_iron_nail':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<rect x="22" y="14" width="16" height="48" fill="rgba(76,52,32,0.28)" stroke="#261c14" stroke-width="1.8"/><path d="M38 34 L56 30" stroke="#1d1713" stroke-width="2.6" stroke-linecap="round"/><path d="M51 31 C60 44 74 26 86 42 C92 50 98 44 103 48" stroke="#bd3b1e" stroke-width="2.4" stroke-linecap="round"/></svg>`;
-      case 'clue-khay-thuoc-phien':
-      case 'opium_pipe_tray':
-      case 'opium_pipe_poppy_resin':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<rect x="20" y="48" width="80" height="10" stroke="#241b14" stroke-width="1.8"/><line x1="18" y1="36" x2="98" y2="26" stroke="#2b1e15" stroke-width="3.2" stroke-linecap="round"/><circle cx="76" cy="29" r="4.5" fill="#3b281b" stroke="#1a120c" stroke-width="1.4"/><path d="M48 48 L52 39 L58 39 L62 48 Z" stroke="#7d5920" stroke-width="1.5"/><path d="M55 34 C53 30 57 30 55 26" stroke="#8a4b22" stroke-width="1.4"/></svg>`;
-      case 'clue-guoc-moc-ba-ba':
-      case 'wooden_clogs_leaf':
-      case 'wooden_clogs_banana_leaf':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M22 46 L68 46 L66 56 L56 56 L54 50 L34 50 L32 56 L22 56 Z" fill="rgba(96,52,32,0.32)" stroke="#231912" stroke-width="1.8"/><path d="M34 46 C40 34 52 34 58 46" stroke="#231912" stroke-width="2"/><path d="M62 54 C74 48 88 50 94 58 C82 60 70 59 62 54 Z" fill="rgba(66,84,42,0.42)" stroke="#2e3b1e" stroke-width="1.5"/></svg>`;
-      case 'clue-ao-lua-so-no-buong':
-      case 'silk_robe_rice_jar':
-      case 'torn_silk_rice_jar_ledger':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M18 22 L34 18 L46 28 L42 56 L20 56 Z" fill="rgba(186,66,36,0.24)" stroke="#6e2414" stroke-width="1.7"/><ellipse cx="78" cy="24" rx="12" ry="4" stroke="#231a13" stroke-width="1.7"/><path d="M66 24 C60 38 62 54 78 58 C94 54 96 38 90 24" stroke="#231a13" stroke-width="1.9" fill="rgba(86,62,40,0.22)"/><rect x="71" y="34" width="15" height="19" fill="#1e1713" stroke="#c79b4b" stroke-width="1.2"/></svg>`;
-      case 'clue-don-thuoc-lang-ky':
-      case 'herbal_packet':
-      case 'herbal_prescription_packet':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<polygon points="60,14 92,38 60,60 28,38" fill="rgba(232,216,182,0.55)" stroke="#261c14" stroke-width="1.8"/><line x1="28" y1="38" x2="92" y2="38" stroke="#5b3e24" stroke-width="1.5"/><line x1="60" y1="14" x2="60" y2="60" stroke="#5b3e24" stroke-width="1.5"/></svg>`;
-      case 'clue-dong-bac-tu-lang':
-      case 'silver_dimes_gourd':
-      case 'two_silver_coins_wine_gourd':
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<path d="M36 18 C32 24 34 30 30 36 C22 44 26 58 38 58 C50 58 54 44 46 36 C42 30 44 24 40 18 Z" stroke="#241b14" stroke-width="1.9" fill="rgba(112,80,44,0.25)"/><circle cx="74" cy="44" r="9" fill="rgba(220,224,226,0.65)" stroke="#2a2a2a" stroke-width="1.7"/><circle cx="92" cy="48" r="9" fill="rgba(220,224,226,0.65)" stroke="#2a2a2a" stroke-width="1.7"/></svg>`;
-      case 'clue-dau-chan-doi-tao':
-      case 'mud_footprints_wall':
-      default:
-        return `<svg viewBox="0 0 120 76" fill="none">${bg}<line x1="16" y1="18" x2="104" y2="18" stroke="#3c2b1e" stroke-width="2.2" stroke-dasharray="6 3"/><ellipse cx="44" cy="40" rx="8" ry="14" transform="rotate(-14 44 40)" stroke="#231a13" stroke-width="2" fill="rgba(54,42,30,0.34)"/><ellipse cx="74" cy="46" rx="8" ry="14" transform="rotate(10 74 46)" stroke="#231a13" stroke-width="2" fill="rgba(54,42,30,0.34)"/></svg>`;
-    }
-  }
-
   const FALLBACK_ENDINGS = {
     'ending-1-true': {
       id: 'ending-1-true',
@@ -3861,10 +3793,6 @@ const pillVoice = document.getElementById('pill-voice');
     return shardOk;
   }
 
-  function triggerThrowShardAction() {
-    return triggerThrowDogBaitAction();
-  }
-
   function triggerFeignDrunkAction() {
     if (
       !isExploringVillage ||
@@ -4477,106 +4405,6 @@ const pillVoice = document.getElementById('pill-voice');
     }
     offscreenPostScene.clear();
     postGeo.dispose();
-  }
-
-  async function warmUpStage1Spawn() {
-    if (isSessionDisposed) return;
-    bindVolumetricFogToScene(scene);
-
-    // Upload only textures visible around ZONES[0] so Stage-1 cold TTI stays fast & non-blocking
-    await timeSliceInitTextures(true, true);
-    if (isSessionDisposed) return;
-
-    // Collect unique visible Stage-1 shader signatures and compile them asynchronously via KHR_parallel_shader_compile
-    // BEFORE issuing any renderer.render() draw call (eliminates the 8.4s synchronous LINK_STATUS boot freeze!).
-    const stage1ShaderJobs = [];
-    scene.traverseVisible((obj) => {
-      if (!obj.material) return;
-      if (!(obj.isMesh || obj.isPoints || obj.isSprite || obj.isLine)) return;
-      const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
-      let needsShader = false;
-      for (let i = 0; i < matsArr.length; i++) {
-        const m = matsArr[i];
-        if (!m) continue;
-        const sig = buildMeshShaderSig(obj, m);
-        if (!warmedShaderSigs.has(sig)) {
-          warmedShaderSigs.add(sig);
-          needsShader = true;
-        }
-      }
-      if (needsShader) {
-        if (obj.geometry) warmedGeos.add(obj.geometry);
-        stage1ShaderJobs.push(obj);
-      }
-    });
-
-    warmScene.fog = scene.fog;
-    warmScene.environment = scene.environment;
-    const STAGE1_BATCH = 10;
-    for (let i = 0; i < stage1ShaderJobs.length; i += STAGE1_BATCH) {
-      if (isSessionDisposed) return;
-      const pct = 89 + Math.min(8, Math.round((i / Math.max(1, stage1ShaderJobs.length)) * 8));
-      setLoadingProgress(pct, 'Đang biên dịch bất đồng bộ shader đèn bão & sương đêm...');
-      await yieldToPaint();
-
-      warmBatchGroup.clear();
-      const end = Math.min(stage1ShaderJobs.length, i + STAGE1_BATCH);
-      for (let k = i; k < end; k++) {
-        const proxy = createWarmProxy(stage1ShaderJobs[k]);
-        if (proxy) warmBatchGroup.add(proxy);
-        const depthProxy = createShadowDepthWarmProxy(stage1ShaderJobs[k]);
-        if (depthProxy) warmBatchGroup.add(depthProxy);
-      }
-      if (warmBatchGroup.children.length > 0) {
-        await compileAndPollReadyAsync(warmBatchGroup, warmCam, warmScene, warmRt, 2500, true);
-        if (isSessionDisposed) return;
-        warmSpot.shadow.needsUpdate = true;
-        renderer.setRenderTarget(warmRt);
-        renderer.clear(true, true, false);
-        renderer.render(warmScene, warmCam);
-        renderer.setRenderTarget(null);
-        warmBatchGroup.clear();
-      }
-    }
-
-    setLoadingProgress(98, 'Đang khởi tạo ống kính điện ảnh AgX & sương mù thể tích...');
-    await precompilePostProcessingShadersAsync();
-    if (isSessionDisposed) return;
-
-    // 4 sub-millisecond 64x64 cardinal VBO warm sweeps around ZONES[0] (shaders already linked!)
-    const savedPos = camera.position.clone();
-    const savedQuat = camera.quaternion.clone();
-    const savedFov = camera.fov;
-    const savedMask = camera.layers.mask;
-    camera.rotation.order = 'YXZ';
-    const baseYaw = camera.rotation.y;
-    camera.fov = 95;
-    camera.updateProjectionMatrix();
-    camera.layers.enableAll();
-
-    for (let dir = 0; dir < 4; dir++) {
-      if (isSessionDisposed) break;
-      camera.rotation.set(0, baseYaw + dir * (Math.PI * 0.5), 0);
-      lantern.update(0.05 * (dir + 1), 0.1, true);
-      lantern.requestShadowRefresh?.();
-      renderer.setRenderTarget(warmRt);
-      renderer.clear(true, true, false);
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-    }
-
-    camera.layers.mask = savedMask;
-    camera.position.copy(savedPos);
-    camera.quaternion.copy(savedQuat);
-    camera.fov = savedFov;
-    camera.updateProjectionMatrix();
-    lantern.update(0.1, 0.0, true);
-    lantern.requestShadowRefresh?.();
-
-    setLoadingProgress(99, 'Đang mở cổng Làng Vũ Đại...');
-    await yieldToPaint();
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
   }
 
   async function warmUpFullWorldMicroBatched(isBlockingMode = false) {
@@ -5846,10 +5674,6 @@ const pillVoice = document.getElementById('pill-voice');
     hud?.classList.add('is-inspector-open');
     inspectorPanel.classList.remove('hidden');
     releasePointerLockForUi();
-  }
-
-  function showInspector(tag, title, body) {
-    showSimpleInspector(tag, title, body, '');
   }
 
   function openForensicClueInspector(clueObj, keepCurrentTab = false, checkpointSavedLabel = '') {
