@@ -367,6 +367,7 @@ export async function buildVietnameseArchitecture(
   const marketWaresGroups = [];
   const shadowLodGroups = [];
   const _archLodBox = new THREE.Box3();
+  const _archMeshBox = new THREE.Box3();
   const _archLodSize = new THREE.Vector3();
   let deferredPromise = null;
   let startDeferredStreamFn = null;
@@ -453,7 +454,13 @@ export async function buildVietnameseArchitecture(
       const gb = n.geometry.boundingBox;
       // Ignore ultra-flat ground contact AO decal planes so they don't inflate 3D structure extent
       if (gb && gb.max.y - gb.min.y < 0.04 && n.material?.transparent) return;
-      _archLodBox.expandByObject(n);
+      // World matrices are already current. Avoid recursively re-visiting child
+      // meshes for each ancestor. Instancing needs the full aggregate box.
+      if (n.isInstancedMesh || n.isSkinnedMesh || n.isBatchedMesh) {
+        _archLodBox.expandByObject(n);
+      } else if (gb) {
+        _archLodBox.union(_archMeshBox.copy(gb).applyMatrix4(n.matrixWorld));
+      }
     });
     if (!_archLodBox.isEmpty()) {
       _archLodBox.getSize(_archLodSize);
@@ -534,6 +541,32 @@ export async function buildVietnameseArchitecture(
   }
 
   if (assetManager) {
+    // GLTFLoader uses half the box diagonal as its radius. A sloping roof or
+    // rounded vessel often leaves the corners empty. Tighten once per shared
+    // static geometry, keeping the original center and a small rounding margin.
+    const checkedBounds = new WeakSet();
+    function tightenStaticSphere(mesh) {
+      if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh ||
+          mesh.isBatchedMesh || mesh.material?.displacementMap || mesh.material?.isShaderMaterial ||
+          Array.isArray(mesh.material)) return;
+      const g = mesh.geometry;
+      const p = g.attributes.position;
+      const sphere = g.boundingSphere;
+      if (!sphere || !p || p.count < 256 || g.morphAttributes.position ||
+          p.isGLBufferAttribute || checkedBounds.has(g)) return;
+      checkedBounds.add(g);
+      const c = sphere.center;
+      const threshold = (sphere.radius * .99) ** 2;
+      let maxSq = 0;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i) - c.x, y = p.getY(i) - c.y, z = p.getZ(i) - c.z;
+        maxSq = Math.max(maxSq, x*x + y*y + z*z);
+        if (maxSq >= threshold) return;
+      }
+      const radius = Math.sqrt(maxSq) * 1.0001 + .0001;
+      if (radius < sphere.radius) sphere.radius = radius;
+    }
+
     // Stage 1: All residential house types (including mud houses for Xóm Nghèo!) & village gate loaded immediately!
     const immediateHeroSpecs = [
       ['mainBrickHouse', '/models/nha_ngoi_gach_chinh_3gian.glb?v=hollow2'],
@@ -622,6 +655,7 @@ export async function buildVietnameseArchitecture(
           const gltf = await assetManager.loadCustomModel(url);
           if (gltf?.scene) {
             upgradeHeroHouseMaterials(gltf.scene);
+            gltf.scene.traverse(tightenStaticSphere);
             heroLandmarkScenes[key] = gltf.scene;
           }
         } catch (err) {
@@ -645,6 +679,7 @@ export async function buildVietnameseArchitecture(
             }
             gltf.scene.traverse((c) => {
               if (c.isMesh) {
+                tightenStaticSphere(c);
                 c.castShadow = true;
                 c.receiveShadow = true;
               }
@@ -672,6 +707,7 @@ export async function buildVietnameseArchitecture(
             const gltf = await assetManager.loadCustomModel(url);
             if (gltf?.scene) {
               upgradeHeroHouseMaterials(gltf.scene);
+              gltf.scene.traverse(tightenStaticSphere);
               heroLandmarkScenes[key] = gltf.scene;
               if (key === 'mudHouse') mudHouseScene = gltf.scene;
               for (const [k, cb] of pendingHeroCallbacks) {
@@ -702,6 +738,7 @@ export async function buildVietnameseArchitecture(
                   }
                 });
               }
+              proto?.traverse(tightenStaticSphere);
               scannedProtos[key] = proto;
               for (const [k, cb] of pendingProtoCallbacks) {
                 if (k === key) cb(proto);
@@ -7113,14 +7150,13 @@ export async function buildVietnameseArchitecture(
         if (s.grp.visible) s.grp.visible = false;
         continue;
       }
-      if (s.isSubHorizon === null || s.extentChildren !== s.grp.children.length) {
-        ensureShadowGroupBounds(s);
-      }
       const ex = s.entry ? s.entry.x : s.x;
       const ez = s.entry ? s.entry.z : s.z;
       const dx = camX - ex;
       const dz = camZ - ez;
       const dSq = dx * dx + dz * dz;
+      // No horizon or behind-camera check can exceed the hard range.
+      if (dSq <= s.maxVisDistSq) ensureShadowGroupBounds(s);
       const visLimSq = useHorizon25m && s.isSubHorizon ? s.horizon25mVisSq : s.maxVisDistSq;
       let vis = dSq <= visLimSq;
       if (vis && hasFrustumDir) {

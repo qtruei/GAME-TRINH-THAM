@@ -1543,10 +1543,13 @@ export class VillageAssetManager {
         t.scale = scale;
         t.deleted = deleted;
 
-        pos.set(x, deleted ? -999 : y, z);
+        // A distant sentinel expands the entire sector's culling sphere.
+        // Collapse deleted geometry inside its sector, retaining the slot for undo.
+        if (deleted) pos.set(loc.sector.cx, loc.sector.cy, loc.sector.cz);
+        else pos.set(x, y, z);
         euler.set(t.rx || 0, ry || 0, t.rz || 0);
         quat.setFromEuler(euler);
-        const effScale = deleted ? 0.00001 : (scale ?? 1.0);
+        const effScale = deleted ? 0 : (scale ?? 1.0);
         scl.set(effScale * (t.sx ?? 1), effScale * (t.sy ?? 1), effScale * (t.sz ?? 1));
         instMat.compose(pos, quat, scl);
 
