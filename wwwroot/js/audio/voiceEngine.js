@@ -73,6 +73,7 @@ function normalizeManifestEntry(lineId, raw) {
     text: typeof raw.text === 'string' ? raw.text : '',
     url: raw.url.trim(),
     tone: typeof raw.tone === 'string' ? raw.tone : '',
+    provider: typeof raw.provider === 'string' ? raw.provider.trim().toLowerCase() : '',
     durationSec: parsePositiveNumber(raw.durationSec),
     pauseAfterMs: parseNonNegativeNumber(raw.pauseAfterMs),
   };
@@ -466,38 +467,40 @@ export function createVoiceEngine({
     return { durationSec, pauseAfterMs, totalSec };
   }
 
-  function createProfileEqChain(ctx, profile, destination) {
+  function createProfileEqChain(ctx, profile, destination, provider = '') {
     if (typeof ctx.createBiquadFilter !== 'function') {
       return { input: destination, nodes: [] };
     }
+    const isStudioVoice = provider === 'gemini';
+    const eqScale = isStudioVoice ? 0.25 : 1.0;
     const eq = profile.eq || { lowGainDb: 0, midFreq: 1400, midGainDb: 0, highGainDb: 0 };
     const low = ctx.createBiquadFilter();
     low.type = 'lowshelf';
     low.frequency.value = 190;
-    low.gain.value = Number.isFinite(eq.lowGainDb) ? eq.lowGainDb : 0;
+    low.gain.value = (Number.isFinite(eq.lowGainDb) ? eq.lowGainDb : 0) * eqScale;
 
     const mid = ctx.createBiquadFilter();
     mid.type = 'peaking';
     mid.frequency.value = Number.isFinite(eq.midFreq) ? eq.midFreq : 1400;
     mid.Q.value = 1.0;
-    mid.gain.value = Number.isFinite(eq.midGainDb) ? eq.midGainDb : 0;
+    mid.gain.value = (Number.isFinite(eq.midGainDb) ? eq.midGainDb : 0) * eqScale;
 
-    // Gentle de-esser cut around 6.2 kHz to tame synthetic TTS sibilance
+    // Gentle de-esser cut around 6.2 kHz (lighter for studio Gemini voices)
     const deEss = ctx.createBiquadFilter();
     deEss.type = 'peaking';
     deEss.frequency.value = 6200;
     deEss.Q.value = 2.2;
-    deEss.gain.value = -3.2;
+    deEss.gain.value = isStudioVoice ? -1.2 : -3.2;
 
     const high = ctx.createBiquadFilter();
     high.type = 'highshelf';
     high.frequency.value = 3200;
-    high.gain.value = Number.isFinite(eq.highGainDb) ? eq.highGainDb : 0;
+    high.gain.value = (Number.isFinite(eq.highGainDb) ? eq.highGainDb : 0) * eqScale;
 
-    // Gentle cinema warmth lowpass to roll off metallic/vocoder upper harmonics
+    // Gentle cinema warmth lowpass (wider air band for studio Gemini voices)
     const warmthLowpass = ctx.createBiquadFilter();
     warmthLowpass.type = 'lowpass';
-    warmthLowpass.frequency.value = 9800;
+    warmthLowpass.frequency.value = isStudioVoice ? 13500 : 9800;
     warmthLowpass.Q.value = 0.707;
 
     low.connect(mid);
@@ -574,7 +577,7 @@ export function createVoiceEngine({
     }, pauseMs);
   }
 
-  function playDecodedBuffer(ctx, buffer, profile, { worldPos, priority, onEnd, onNaturalEnd, onStopped, token }) {
+  function playDecodedBuffer(ctx, buffer, profile, { worldPos, priority, provider = '', onEnd, onNaturalEnd, onStopped, token }) {
     if (token !== playbackToken || muted) {
       return false;
     }
@@ -591,7 +594,7 @@ export function createVoiceEngine({
     if (!bus) return false;
 
     const spatial = createSpatialPannerIfNeeded(ctx, profile, worldPos, bus);
-    const eqChain = createProfileEqChain(ctx, profile, spatial.input);
+    const eqChain = createProfileEqChain(ctx, profile, spatial.input, provider);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(eqChain.input);
@@ -900,6 +903,7 @@ export function createVoiceEngine({
           const started = playDecodedBuffer(ctx, buffer, profile, {
             worldPos,
             priority: reqPriority,
+            provider: entry.provider || '',
             onEnd,
             onNaturalEnd: () => scheduleTrailingPause(effectivePauseMs, deferred.resolveOnce, myToken),
             onStopped: () => deferred.resolveOnce(),

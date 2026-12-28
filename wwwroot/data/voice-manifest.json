@@ -5,10 +5,11 @@
     "text": "Bảy năm lao tù không giết nổi Chí Phèo, nhưng đã bào mòn sạch sẽ gã canh điền hiền lành năm xưa.",
     "url": "/audio/voices/narrator/narrator-intro-1.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.74,
-    "pauseAfterMs": 650
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 11.7,
+    "pauseAfterMs": 650,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-intro-2": {
     "speakerId": "narrator",
@@ -16,10 +17,11 @@
     "text": "Hắn bước về làng với cái đầu trọc lốc, mặt chằng chịt sẹo và mối hận ngùn ngụt nhắm thẳng vào nhà Bá Kiến.",
     "url": "/audio/voices/narrator/narrator-intro-2.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.89,
-    "pauseAfterMs": 650
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 10.84,
+    "pauseAfterMs": 650,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-intro-3": {
     "speakerId": "narrator",
@@ -27,10 +29,11 @@
     "text": "Giữa đêm mưa lạnh chốn hương thôn mục nát, thứ duy nhất hắn còn lại là hơi men rẻ tiền và lời chửi thề trước cổng nhà họ Bá.",
     "url": "/audio/voices/narrator/narrator-intro-3.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 8.28,
-    "pauseAfterMs": 700
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 12.3,
+    "pauseAfterMs": 700,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-intro-4": {
     "speakerId": "narrator",
@@ -38,10 +41,11 @@
     "text": "Tự Lãng bảo cậu Cường có thưởng. Chí đến Nhà Ngang. Trên phản đã có một chén rượu. Sao rượu hôm nay đắng thế?",
     "url": "/audio/voices/narrator/narrator-intro-4.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 10.85,
-    "pauseAfterMs": 700
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 12.23,
+    "pauseAfterMs": 700,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-intro-5": {
     "speakerId": "narrator",
@@ -49,10 +53,11 @@
     "text": "Nền gạch lạnh ngắt. Có tiếng lá chuối sột soạt. Chí cố mở mắt mà không sao nhấc nổi đầu.",
     "url": "/audio/voices/narrator/narrator-intro-5.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 8.69,
-    "pauseAfterMs": 700
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 11.34,
+    "pauseAfterMs": 700,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-intro-6": {
     "speakerId": "narrator",
@@ -60,10 +65,11 @@
     "text": "Chí tỉnh dậy bên xác Lý Cường. Tiếng cụ Bá ngoài hiên vọng vào: Ba ngày. Tìm ra hung thủ, hay để tao giải lên phủ?",
     "url": "/audio/voices/narrator/narrator-intro-6.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 10.78,
-    "pauseAfterMs": 800
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 12.9,
+    "pauseAfterMs": 800,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-ending-1": {
     "speakerId": "narrator",
@@ -71,10 +77,11 @@
     "text": "Gió trở chiều giữa sân dinh họ Bá. Tàn giấy cuốn sổ nợ bay ngược về phía cụ Bá Kiến.",
     "url": "/audio/voices/narrator/narrator-ending-1.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.46,
-    "pauseAfterMs": 750
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 9.43,
+    "pauseAfterMs": 750,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-ending-2": {
     "speakerId": "narrator",
@@ -82,10 +89,11 @@
     "text": "Rạng đông trên sông Châu Giang. Dưới lớp vải điều, những đồng bạc chạm nhau theo nhịp sóng.",
     "url": "/audio/voices/narrator/narrator-ending-2.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.3,
-    "pauseAfterMs": 750
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 9.22,
+    "pauseAfterMs": 750,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-ending-3": {
     "speakerId": "narrator",
@@ -93,10 +101,11 @@
     "text": "Gông gỗ lim khóa chặt ngang cổ trên đường lên phủ. Sau lũy tre, ngọn đèn của Thị Nở vẫn chưa tắt.",
     "url": "/audio/voices/narrator/narrator-ending-3.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 8.38,
-    "pauseAfterMs": 750
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 11.73,
+    "pauseAfterMs": 750,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-ending-4": {
     "speakerId": "narrator",
@@ -104,10 +113,11 @@
     "text": "Cụ Bá đóng triện đỏ lên bản án Đội Tảo. Sau bức mành tả vu, Bà Ba khẽ thở phào.",
     "url": "/audio/voices/narrator/narrator-ending-4.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.66,
-    "pauseAfterMs": 750
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 10.32,
+    "pauseAfterMs": 750,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "narrator-ending-5": {
     "speakerId": "narrator",
@@ -115,10 +125,11 @@
     "text": "Bát cơm nguội dần nơi xóm nghèo. Ngoài ngõ, tiếng mõ tuần đinh mỗi lúc một gần.",
     "url": "/audio/voices/narrator/narrator-ending-5.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.01,
-    "pauseAfterMs": 750
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 9.27,
+    "pauseAfterMs": 750,
+    "model": "gemini-3.8-flash-tts"
   },
   "narrator-ending-6": {
     "speakerId": "narrator",
@@ -126,10 +137,11 @@
     "text": "Mọi con mắt sân đình dồn về phía kẻ thế mạng. Bà Ba lặng lẽ lùi vào bóng tối.",
     "url": "/audio/voices/narrator/narrator-ending-6.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.06,
-    "pauseAfterMs": 750
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 8.8,
+    "pauseAfterMs": 750,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "narrator-ending-7": {
     "speakerId": "narrator",
@@ -137,10 +149,11 @@
     "text": "Tiếng mõ đã tắt từ lâu bên bờ sông. Chí Phèo vẫn nghe tiếng người gọi mình là kẻ giết người.",
     "url": "/audio/voices/narrator/narrator-ending-7.mp3",
     "tone": "cold-noir-narrator",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.39,
-    "pauseAfterMs": 750
+    "provider": "gemini",
+    "voice": "voice_kwhcxvut60ks",
+    "durationSec": 10.32,
+    "pauseAfterMs": 750,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "chi-pheo-wake": {
     "speakerId": "chi-pheo",
@@ -148,10 +161,11 @@
     "text": "Đầu nhức như búa bổ... Ai đổ máu lên áo ông thế này?!",
     "url": "/audio/voices/chi-pheo/chi-pheo-wake.mp3",
     "tone": "raspy-drunk-defiant",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 4.99,
-    "pauseAfterMs": 420
+    "provider": "gemini",
+    "voice": "voice_1uvw0f84yjav",
+    "durationSec": 6.37,
+    "pauseAfterMs": 420,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "chi-pheo-extort": {
     "speakerId": "chi-pheo",
@@ -159,10 +173,11 @@
     "text": "Ối làng nước Vũ Đại ôi! Cả cái làng này hùa nhau gài bẫy giết thằng Chí Phèo này rồi!",
     "url": "/audio/voices/chi-pheo/chi-pheo-extort.mp3",
     "tone": "raspy-drunk-defiant",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 5.98,
-    "pauseAfterMs": 500
+    "provider": "gemini",
+    "voice": "voice_1uvw0f84yjav",
+    "durationSec": 6.82,
+    "pauseAfterMs": 500,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "chi-pheo-confront": {
     "speakerId": "chi-pheo",
@@ -170,10 +185,11 @@
     "text": "Tao muốn làm người lương thiện, nhưng ai cho tao lương thiện?",
     "url": "/audio/voices/chi-pheo/chi-pheo-confront.mp3",
     "tone": "raspy-drunk-defiant",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 3.86,
-    "pauseAfterMs": 420
+    "provider": "gemini",
+    "voice": "voice_1uvw0f84yjav",
+    "durationSec": 4.23,
+    "pauseAfterMs": 420,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-thi-no-greet": {
     "speakerId": "npc-thi-no",
@@ -181,10 +197,11 @@
     "text": "Anh Chí ơi... anh trốn khỏi cái Nhà Ngang đẫm máu ấy được rồi ư?",
     "url": "/audio/voices/npc-thi-no/npc-thi-no-greet.mp3",
     "tone": "warm-earnest-rustic",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 4.58,
-    "pauseAfterMs": 450
+    "provider": "gemini",
+    "voice": "voice_rgrlnlvj9ypm",
+    "durationSec": 5.88,
+    "pauseAfterMs": 450,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-thi-no-care": {
     "speakerId": "npc-thi-no",
@@ -192,10 +209,11 @@
     "text": "Về Lò Gạch húp bát cháo hành nóng của tôi đi, người tỉnh táo đầm tay ngay!",
     "url": "/audio/voices/npc-thi-no/npc-thi-no-care.mp3",
     "tone": "warm-earnest-rustic",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 5.26,
-    "pauseAfterMs": 450
+    "provider": "gemini",
+    "voice": "voice_rgrlnlvj9ypm",
+    "durationSec": 5.04,
+    "pauseAfterMs": 450,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-ba-kien-greet": {
     "speakerId": "npc-ba-kien",
@@ -203,10 +221,11 @@
     "text": "Hừ... Thằng Chí Phèo đấy ư? Tao cho mày đúng bảy mươi hai giờ tìm ra kẻ giết con tao và cuốn Sổ Nợ Gốc!",
     "url": "/audio/voices/npc-ba-kien/npc-ba-kien-greet.mp3",
     "tone": "sly-authoritative-deep",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 9.14,
-    "pauseAfterMs": 500
+    "provider": "gemini",
+    "voice": "voice_jo0joi78zqgh",
+    "durationSec": 10.24,
+    "pauseAfterMs": 500,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-ba-kien-warn": {
     "speakerId": "npc-ba-kien",
@@ -214,10 +233,11 @@
     "text": "Đừng có nhìn láo vào buồng trong! Hết ba ngày thì gông gỗ lim chờ sẵn!",
     "url": "/audio/voices/npc-ba-kien/npc-ba-kien-warn.mp3",
     "tone": "sly-authoritative-deep",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.34,
-    "pauseAfterMs": 500
+    "provider": "gemini",
+    "voice": "voice_jo0joi78zqgh",
+    "durationSec": 6.79,
+    "pauseAfterMs": 500,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-tu-lang-greet": {
     "speakerId": "npc-tu-lang",
@@ -225,10 +245,11 @@
     "text": "Khà khà... Chú Chí đấy à! Không có chén rượu cay thì còn lâu lão mới nhớ ra ai nhắn chú!",
     "url": "/audio/voices/npc-tu-lang/npc-tu-lang-greet.mp3",
     "tone": "tipsy-nasal-sly",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.3,
-    "pauseAfterMs": 380
+    "provider": "gemini",
+    "voice": "voice_voe6dsuzekh3",
+    "durationSec": 10.48,
+    "pauseAfterMs": 380,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-tu-lang-confess": {
     "speakerId": "npc-tu-lang",
@@ -236,10 +257,11 @@
     "text": "Con lạy anh Chí! Là người đàn bà trùm khăn lụa thơm mùi phấn sáp trong dinh cụ Bá thuê lão!",
     "url": "/audio/voices/npc-tu-lang/npc-tu-lang-confess.mp3",
     "tone": "tipsy-nasal-sly",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.41,
-    "pauseAfterMs": 380
+    "provider": "gemini",
+    "voice": "voice_voe6dsuzekh3",
+    "durationSec": 6.97,
+    "pauseAfterMs": 380,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-lao-hac-greet": {
     "speakerId": "npc-lao-hac",
@@ -247,10 +269,11 @@
     "text": "Anh Chí... người cùng khổ ở cái đất Vũ Đại này hễ sẩy chân là bị đẩy xuống vực ngay.",
     "url": "/audio/voices/npc-lao-hac/npc-lao-hac-greet.mp3",
     "tone": "weary-aged-sorrowful",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.17,
-    "pauseAfterMs": 500
+    "provider": "gemini",
+    "voice": "voice_iwok8yuodb6o",
+    "durationSec": 12.41,
+    "pauseAfterMs": 500,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-lao-hac-warn": {
     "speakerId": "npc-lao-hac",
@@ -258,10 +281,11 @@
     "text": "Đàn chó săn vườn cụ Bá thính mũi lắm, phải có nắm cơm nguội ném ra dụ chúng mới êm được.",
     "url": "/audio/voices/npc-lao-hac/npc-lao-hac-warn.mp3",
     "tone": "weary-aged-sorrowful",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.91,
-    "pauseAfterMs": 500
+    "provider": "gemini",
+    "voice": "voice_iwok8yuodb6o",
+    "durationSec": 9.35,
+    "pauseAfterMs": 500,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-ong-giao-greet": {
     "speakerId": "npc-ong-giao",
@@ -269,10 +293,11 @@
     "text": "Anh Chí, nép vào bóng hiên đi! Vết dao không bắn máu mà môi tím ngắt là chết vì thuốc độc từ nhiều giờ trước.",
     "url": "/audio/voices/npc-ong-giao/npc-ong-giao-greet.mp3",
     "tone": "calm-scholarly-clear",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 8.14,
-    "pauseAfterMs": 460
+    "provider": "gemini",
+    "voice": "voice_4dpmatbtjwcr",
+    "durationSec": 7.99,
+    "pauseAfterMs": 460,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-ong-giao-clue": {
     "speakerId": "npc-ong-giao",
@@ -280,10 +305,11 @@
     "text": "Hãy ghim đủ đầu mối lên bức tường Lò Gạch, căng dây nối bốn mắt xích sẽ chỉ thẳng mặt hung thủ.",
     "url": "/audio/voices/npc-ong-giao/npc-ong-giao-clue.mp3",
     "tone": "calm-scholarly-clear",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.14,
-    "pauseAfterMs": 460
+    "provider": "gemini",
+    "voice": "voice_4dpmatbtjwcr",
+    "durationSec": 6.5,
+    "pauseAfterMs": 460,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-doi-tao-greet": {
     "speakerId": "npc-doi-tao",
@@ -291,10 +317,11 @@
     "text": "Hừ! Thằng Chí Phèo tưởng tao sợ cái thói chửi đổng của mày chắc? Lý Cường chết ở nhà lão Bá chứ đâu phải đất tao!",
     "url": "/audio/voices/npc-doi-tao/npc-doi-tao-greet.mp3",
     "tone": "gruff-arrogant-harsh",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 7.85,
-    "pauseAfterMs": 400
+    "provider": "gemini",
+    "voice": "voice_h38df1t8xql0",
+    "durationSec": 7.24,
+    "pauseAfterMs": 400,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-doi-tao-deny": {
     "speakerId": "npc-doi-tao",
@@ -302,10 +329,11 @@
     "text": "Đàn em tao chỉ đứng ngoài tường hóng mua Sổ Nợ Gốc, chưa bước nửa chân vào Nhà Ngang!",
     "url": "/audio/voices/npc-doi-tao/npc-doi-tao-deny.mp3",
     "tone": "gruff-arrogant-harsh",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 4.87,
-    "pauseAfterMs": 400
+    "provider": "gemini",
+    "voice": "voice_h38df1t8xql0",
+    "durationSec": 5.07,
+    "pauseAfterMs": 400,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-truong-tuan-alert": {
     "speakerId": "npc-truong-tuan",
@@ -313,10 +341,11 @@
     "text": "Ai lấp ló ngoài bờ rào kia?! Khua mõ lên, thằng Chí Phèo đang trốn quanh đây!",
     "url": "/audio/voices/npc-truong-tuan/npc-truong-tuan-alert.mp3",
     "tone": "sharp-commanding-watchman",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 5.54,
-    "pauseAfterMs": 360
+    "provider": "gemini",
+    "voice": "voice_4639ws4ewkdx",
+    "durationSec": 4.39,
+    "pauseAfterMs": 360,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-truong-tuan-pursuit": {
     "speakerId": "npc-truong-tuan",
@@ -324,10 +353,11 @@
     "text": "Đứng lại! Khóa gông gỗ lim nó ngay, đừng để nó chạy thoát!",
     "url": "/audio/voices/npc-truong-tuan/npc-truong-tuan-pursuit.mp3",
     "tone": "sharp-commanding-watchman",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 4.42,
-    "pauseAfterMs": 360
+    "provider": "gemini",
+    "voice": "voice_4639ws4ewkdx",
+    "durationSec": 3.24,
+    "pauseAfterMs": 360,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-ba-ba-greet": {
     "speakerId": "npc-ba-ba",
@@ -335,10 +365,11 @@
     "text": "Ấy chết... thằng Chí Phèo mất dạy! Ai cho mày bén mảng lại gần buồng khuê Tả Vu của tao?",
     "url": "/audio/voices/npc-ba-ba/npc-ba-ba-greet.mp3",
     "tone": "sharp-aristocratic-icy",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 6.17,
-    "pauseAfterMs": 420
+    "provider": "gemini",
+    "voice": "voice_ltv2mdqkyaqo",
+    "durationSec": 6.24,
+    "pauseAfterMs": 420,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-ba-ba-warn": {
     "speakerId": "npc-ba-ba",
@@ -346,10 +377,11 @@
     "text": "Biến ngay ra khỏi sân trong trước khi tao hô tuần đinh vào quật gậy bây giờ!",
     "url": "/audio/voices/npc-ba-ba/npc-ba-ba-warn.mp3",
     "tone": "sharp-aristocratic-icy",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 4.44,
-    "pauseAfterMs": 420
+    "provider": "gemini",
+    "voice": "voice_ltv2mdqkyaqo",
+    "durationSec": 4.68,
+    "pauseAfterMs": 420,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-lao-lai-do-greet": {
     "speakerId": "npc-lao-lai-do",
@@ -357,10 +389,11 @@
     "text": "Khẽ cái mồm thôi anh Chí! Lính tuần chốt chặt bốn bến đò sông Châu Giang rồi!",
     "url": "/audio/voices/npc-lao-lai-do/npc-lao-lai-do-greet.mp3",
     "tone": "hushed-river-weathered",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.58,
-    "pauseAfterMs": 450
+    "provider": "gemini",
+    "voice": "voice_6snnlafzffy7",
+    "durationSec": 4.73,
+    "pauseAfterMs": 450,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-lao-lai-do-warn": {
     "speakerId": "npc-lao-lai-do",
@@ -368,10 +401,11 @@
     "text": "Ngoài đường gạch còn giả say qua mắt được, chứ chui vào dinh cụ Bá thì không cứu nổi đâu.",
     "url": "/audio/voices/npc-lao-lai-do/npc-lao-lai-do-warn.mp3",
     "tone": "hushed-river-weathered",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.22,
-    "pauseAfterMs": 450
+    "provider": "gemini",
+    "voice": "voice_6snnlafzffy7",
+    "durationSec": 6.84,
+    "pauseAfterMs": 450,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-ba-hang-nuoc-greet": {
     "speakerId": "npc-ba-hang-nuoc",
@@ -379,10 +413,11 @@
     "text": "Ối giời ơi, bác Chí đấy ư?! Cả làng đang khua mõ ầm ĩ bảo bác đâm chết cậu Lý Cường đấy!",
     "url": "/audio/voices/npc-ba-hang-nuoc/npc-ba-hang-nuoc-greet.mp3",
     "tone": "chatty-market-gossip",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 6.5,
-    "pauseAfterMs": 360
+    "provider": "gemini",
+    "voice": "voice_u32rcigmjpx5",
+    "durationSec": 4.47,
+    "pauseAfterMs": 360,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-ba-hang-nuoc-gossip": {
     "speakerId": "npc-ba-hang-nuoc",
@@ -390,10 +425,11 @@
     "text": "Chiều qua tôi thấy con ở buồng Bà Ba lén ra đầu chợ hỏi tìm lão Tự Lãng với bầu rượu nếp.",
     "url": "/audio/voices/npc-ba-hang-nuoc/npc-ba-hang-nuoc-gossip.mp3",
     "tone": "chatty-market-gossip",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 5.16,
-    "pauseAfterMs": 360
+    "provider": "gemini",
+    "voice": "voice_u32rcigmjpx5",
+    "durationSec": 5.3,
+    "pauseAfterMs": 360,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-ba-ban-rong-greet": {
     "speakerId": "npc-ba-ban-rong",
@@ -401,10 +437,11 @@
     "text": "Này anh Chí, mua chén trà nóng hay hỏi chuyện chợ thì khẽ thôi, tuần đinh vừa lượn qua đầu đình!",
     "url": "/audio/voices/npc-ba-ban-rong/npc-ba-ban-rong-greet.mp3",
     "tone": "hushed-street-vendor",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 5.98,
-    "pauseAfterMs": 400
+    "provider": "gemini",
+    "voice": "voice_9dlmu4yi6xfh",
+    "durationSec": 6.43,
+    "pauseAfterMs": 400,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-ba-ban-rong-warn": {
     "speakerId": "npc-ba-ban-rong",
@@ -412,10 +449,11 @@
     "text": "Hễ nhặt được tang vật gì nhà cụ Bá thì mang về Lò Gạch cất ngay kẻo bị lục thu!",
     "url": "/audio/voices/npc-ba-ban-rong/npc-ba-ban-rong-warn.mp3",
     "tone": "hushed-street-vendor",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 4.97,
-    "pauseAfterMs": 400
+    "provider": "gemini",
+    "voice": "voice_9dlmu4yi6xfh",
+    "durationSec": 4.73,
+    "pauseAfterMs": 400,
+    "model": "gemini-3.8-flash-lite-tts"
   },
   "npc-ong-tu-dinh-greet": {
     "speakerId": "npc-ong-tu-dinh",
@@ -423,10 +461,11 @@
     "text": "Nam mô A Di Đà Phật... Ba ngày bảy mươi hai tiếng ngắn chẳng tày gang, chớ để tuần đinh quật gậy.",
     "url": "/audio/voices/npc-ong-tu-dinh/npc-ong-tu-dinh-greet.mp3",
     "tone": "solemn-temple-elder",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 9.02,
-    "pauseAfterMs": 500
+    "provider": "gemini",
+    "voice": "voice_ht2h017fba8b",
+    "durationSec": 12.77,
+    "pauseAfterMs": 500,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-ong-tu-dinh-clue": {
     "speakerId": "npc-ong-tu-dinh",
@@ -434,10 +473,11 @@
     "text": "Canh Một, Canh Hai trời khô ráo, mãi cuối Canh Ba mưa phùn mới đổ. Cứ lấy mốc mưa ấy mà vạch mặt!",
     "url": "/audio/voices/npc-ong-tu-dinh/npc-ong-tu-dinh-clue.mp3",
     "tone": "solemn-temple-elder",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.0,
-    "pauseAfterMs": 500
+    "provider": "gemini",
+    "voice": "voice_ht2h017fba8b",
+    "durationSec": 10.32,
+    "pauseAfterMs": 500,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-lang-ky-greet": {
     "speakerId": "npc-lang-ky",
@@ -445,10 +485,11 @@
     "text": "Chiều qua cậu Lý Cường chỉ bốc thang lục vị bổ thận lành tính; môi tím ngắt không nôn chắc chắn trúng độc Lá ngón!",
     "url": "/audio/voices/npc-lang-ky/npc-lang-ky-greet.mp3",
     "tone": "measured-herbalist",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 6.94,
-    "pauseAfterMs": 440
+    "provider": "gemini",
+    "voice": "voice_h2rwxhpey7xv",
+    "durationSec": 11.57,
+    "pauseAfterMs": 440,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-ong-an-xin-greet": {
     "speakerId": "npc-ong-an-xin",
@@ -456,10 +497,11 @@
     "text": "Cậu Chí đi khẽ thôi! Lão Tự Lãng mọi ngày rách mướp mà đêm qua tự dưng xóc leng keng hai đồng hào bạc trắng!",
     "url": "/audio/voices/npc-ong-an-xin/npc-ong-an-xin-greet.mp3",
     "tone": "frail-whispering-beggar",
-    "provider": "edge",
-    "voice": "vi-VN-NamMinhNeural",
-    "durationSec": 8.88,
-    "pauseAfterMs": 450
+    "provider": "gemini",
+    "voice": "voice_ce8ryjfqug5n",
+    "durationSec": 12.98,
+    "pauseAfterMs": 450,
+    "model": "gemini-3.8-flash-tts"
   },
   "npc-thang-co-greet": {
     "speakerId": "npc-thang-co",
@@ -467,9 +509,10 @@
     "text": "Chú Chí ơi! Tối qua cháu nấp bờ tre thấy Nhà Ngang sáng đèn mà đàn chó dữ nằm im re không sủa tiếng nào!",
     "url": "/audio/voices/npc-thang-co/npc-thang-co-greet.mp3",
     "tone": "eager-young-boy",
-    "provider": "edge",
-    "voice": "vi-VN-HoaiMyNeural",
-    "durationSec": 6.74,
-    "pauseAfterMs": 360
+    "provider": "gemini",
+    "voice": "voice_jk2x7lp5woqx",
+    "durationSec": 8.1,
+    "pauseAfterMs": 360,
+    "model": "gemini-3.8-flash-tts"
   }
 }

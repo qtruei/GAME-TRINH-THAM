@@ -88,6 +88,9 @@ const headersContent = `/asset/*
 
 /data/*
   Cache-Control: no-cache
+
+/audio/voices/*
+  Cache-Control: no-cache
 `;
 fs.writeFileSync(path.join(DIST, '_headers'), headersContent, 'utf8');
 
