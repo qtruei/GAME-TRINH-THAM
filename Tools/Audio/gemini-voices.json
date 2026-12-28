@@ -1,15 +1,17 @@
 {
   "narrator": {
-    "voice_id": "voice_kwhcxvut60ks",
+    "voice_id": "voice_umijkfobiozs",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T02:13:24.457202524Z",
-    "prompt": "A deep, weathered Northern Vietnamese male narrator in his late 40s. Measured, somber, slightly raspy baritone with crisp Hanoi literary diction. Calm, cold noir storytelling timbre, controlled breathing, no theatrical exaggeration."
+    "expire_time": "2027-12-28T05:35:58.980248245Z",
+    "prompt": "A deep, weathered Northern Vietnamese male narrator in his late 40s. Measured, somber, slightly raspy baritone with crisp Hanoi literary diction. Calm, cold noir storytelling timbre, controlled breathing, no theatrical exaggeration.",
+    "key_tag": "97462496be"
   },
   "chi-pheo": {
-    "voice_id": "voice_1uvw0f84yjav",
+    "voice_id": "voice_xom8bd55z05w",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T02:17:40.567527606Z",
-    "prompt": "A gritty, coarse Northern Vietnamese man in his mid-30s. Rough, slightly hoarse baritone worn down by cheap rice wine and hard prison years. Raw, defiant rural edge, capable of shifting from bitter sarcasm to sharp intensity."
+    "expire_time": "2027-12-28T05:40:20.759541848Z",
+    "prompt": "A gritty, coarse Northern Vietnamese man in his mid-30s. Rough, slightly hoarse baritone worn down by cheap rice wine and hard prison years. Raw, defiant rural edge, capable of shifting from bitter sarcasm to sharp intensity.",
+    "key_tag": "d0b5c68801"
   },
   "npc-thi-no": {
     "voice_id": "voice_rgrlnlvj9ypm",
@@ -19,58 +21,60 @@
     "key_tag": "97462496be"
   },
   "npc-ba-kien": {
-    "voice_id": "voice_jo0joi78zqgh",
+    "voice_id": "voice_dkk4ohefx1k6",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T02:18:29.525694686Z",
-    "prompt": "An authoritative, elderly Northern Vietnamese patriarch in his mid-60s. Deep, resonant, commanding bass-baritone with slow, calculated aristocratic village cadence. Smooth and silky on the surface, laced with cold menace and sly condescension."
+    "expire_time": "2027-12-28T05:35:31.821731740Z",
+    "prompt": "An authoritative, elderly Northern Vietnamese patriarch in his mid-60s. Deep, resonant, commanding bass-baritone with slow, calculated aristocratic village cadence. Smooth and silky on the surface, laced with cold menace and sly condescension.",
+    "key_tag": "97462496be"
   },
   "npc-tu-lang": {
-    "voice_id": "voice_voe6dsuzekh3",
+    "voice_id": "voice_mt47zre9ler5",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T02:20:19.460382902Z",
-    "prompt": "A sleazy, eccentric Northern Vietnamese man in his mid-50s. Slightly nasal, slurred, sing-song raspy voice of an alcoholic village fortune-teller. Crafty, wheezing, slippery and cowardly when cornered."
+    "expire_time": "2027-12-28T05:38:05.694503859Z",
+    "prompt": "A sleazy, eccentric Northern Vietnamese man in his mid-50s. Slightly nasal, slurred, sing-song raspy voice of an alcoholic village fortune-teller. Crafty, wheezing, slippery and cowardly when cornered.",
+    "key_tag": "97462496be"
   },
   "npc-lao-hac": {
-    "voice_id": "voice_iwok8yuodb6o",
+    "voice_id": "voice_u5x9ln8697l5",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T03:16:11.053838665Z",
+    "expire_time": "2027-12-28T05:42:12.732775941Z",
     "prompt": "A frail, elderly Northern Vietnamese peasant man in his early 70s. Thin, slightly quavering, breathy voice worn thin by poverty and grief. Slow, sorrowful, humble and tender.",
-    "key_tag": "a01fb85650"
+    "key_tag": "d0b5c68801"
   },
   "npc-ong-giao": {
-    "voice_id": "voice_4dpmatbtjwcr",
+    "voice_id": "voice_6a5sfqruzeoo",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T03:16:37.621952220Z",
+    "expire_time": "2027-12-28T05:42:41.829957588Z",
     "prompt": "A thoughtful, soft-spoken Northern Vietnamese intellectual man in his late 30s. Clear, articulate Hanoi scholarly tenor-baritone, gentle and measured, carrying quiet melancholy and steady moral gravity.",
-    "key_tag": "a01fb85650"
+    "key_tag": "d0b5c68801"
   },
   "npc-doi-tao": {
-    "voice_id": "voice_h38df1t8xql0",
+    "voice_id": "voice_dixbg6jga5jv",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T03:17:01.604195478Z",
+    "expire_time": "2027-12-28T05:41:46.455981826Z",
     "prompt": "A burly, gruff Northern Vietnamese village strongman in his early 50s. Heavy, blunt, gravelly baritone, loud and combative. Rough, short-tempered, proud and intimidating.",
-    "key_tag": "a01fb85650"
+    "key_tag": "d0b5c68801"
   },
   "npc-truong-tuan": {
-    "voice_id": "voice_4639ws4ewkdx",
+    "voice_id": "voice_44s6qka7jbsn",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T03:18:00.339669569Z",
+    "expire_time": "2027-12-28T05:36:18.144277108Z",
     "prompt": "A loud, stern Northern Vietnamese man in his late 30s. Firm, resonant, brisk mid-high voice of a village night-watch captain. Sharp, authoritative, crisp commanding projection.",
-    "key_tag": "a01fb85650"
+    "key_tag": "97462496be"
   },
   "npc-ba-ba": {
-    "voice_id": "voice_ltv2mdqkyaqo",
+    "voice_id": "voice_u73fy8kz4p47",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T03:18:27.653381554Z",
+    "expire_time": "2027-12-28T05:36:41.984470704Z",
     "prompt": "A sharp, poised young Northern Vietnamese woman in her mid-20s with a pampered, aristocratic rural-gentry tone. Clear, slightly bright soprano-mezzo, coquettish when feigning innocence, turning venomous, haughty, and razor-sharp when threatened.",
-    "key_tag": "a01fb85650"
+    "key_tag": "97462496be"
   },
   "npc-lao-lai-do": {
-    "voice_id": "voice_6snnlafzffy7",
+    "voice_id": "voice_fvol6uue7lod",
     "model": "gemini-3.8-flash-tts",
-    "expire_time": "2027-12-28T03:18:53.965463644Z",
+    "expire_time": "2027-12-28T05:40:55.631412795Z",
     "prompt": "A weather-beaten Northern Vietnamese riverboatman in his early 60s. Low, gravelly, muted baritone shaped by night river wind. Laconic, wary, speaks low as if always watching the riverbank.",
-    "key_tag": "a01fb85650"
+    "key_tag": "d0b5c68801"
   },
   "npc-ba-hang-nuoc": {
     "voice_id": "voice_u32rcigmjpx5",

@@ -75,7 +75,7 @@ function sampleHandheldRig(t, posAmp = 0.025, rollAmp = 0.014, stepFreq = 0) {
     Math.cos(t * 4.13) * 0.14;
   _shakeOut.x = bx * posAmp;
   _shakeOut.y = (by + stepImpact) * posAmp;
-  _shakeOut.roll = br * rollAmp;
+  _shakeOut.roll = br * rollAmp * 0.48;
   return _shakeOut;
 }
 
@@ -140,6 +140,8 @@ function buildExtortSubtitles(targetNpcId) {
       {
         start: 0.08,
         end: 2.02,
+        lineId: 'extort-tulang-0',
+        speakerId: 'chi-pheo',
         location: 'MIẾU THỔ THẦN CỔ · BỜ BẮC SÔNG CHÂU GIANG',
         speaker: 'CHÍ PHÈO ĐẬP VÒ SÀNH GÀO CHỬI',
         text: '“Ối làng nước Vũ Đại ôi! Lão Tự Lãng nhận bạc đâm thuê, lừa ông xuống Nhà Ngang uống rượu độc để gài án chém đầu cho ông đây này!”',
@@ -147,6 +149,8 @@ function buildExtortSubtitles(targetNpcId) {
       {
         start: 2.12,
         end: 4.08,
+        lineId: 'extort-tulang-1',
+        speakerId: 'chi-pheo',
         location: 'MIẾU THỔ THẦN CỔ · MÁU ĐỔ TRƯỚC HƯƠNG ÁN',
         speaker: 'VUNG MẢNH SÀNH RẠCH MẶT ĂN VẠ',
         text: 'Xoẹt! Chí Phèo nghiến răng rạch mảnh sành ngang má, máu nóng văng đỏ mặt: “Ông nằm chết vạ ngay trước miếu — mày không khai đứa nào thuê thì cả lò nhà mày mọt gông!”',
@@ -154,6 +158,8 @@ function buildExtortSubtitles(targetNpcId) {
       {
         start: 4.18,
         end: 6.36,
+        lineId: 'npc-tu-lang-confess',
+        speakerId: 'npc-tu-lang',
         location: 'THU ĐƯỢC +2 HÀO BẠC, +1 BẦU RƯỢU · MỞ KHÓA MANH MỐI [M13/ĐC1]',
         speaker: 'THẦY CÚNG TỰ LÃNG QUỲ SỤP KHAI THẬT',
         text: 'Tự Lãng xanh mặt quỳ thụp đẩy 2 hào bạc trắng cùng bầu rượu ra đất: “Con lạy anh Chí! Là người đàn bà trùm khăn lụa thơm mùi phấn sáp trong dinh cụ Bá thuê lão!”',
@@ -165,6 +171,8 @@ function buildExtortSubtitles(targetNpcId) {
       {
         start: 0.08,
         end: 2.02,
+        lineId: 'extort-doitao-0',
+        speakerId: 'chi-pheo',
         location: 'GIA TRANG ĐỘI TẢO · XÓM BẮC LÀNG VŨ ĐẠI',
         speaker: 'CHÍ PHÈO ĐẬP MẢNH CHAI LA LÀNG',
         text: '“Ối làng nước ôi! Thằng Đội Tảo cho đàn em rình bờ tường vườn chuối định đổ vấy án giết thằng Lý Cường lên cổ bố mày đây này!”',
@@ -172,6 +180,8 @@ function buildExtortSubtitles(targetNpcId) {
       {
         start: 2.12,
         end: 4.08,
+        lineId: 'extort-doitao-1',
+        speakerId: 'chi-pheo',
         location: 'SÂN GẠCH GIA TRANG · RẠCH MẶT ĐỔ MÁU',
         speaker: 'VUNG MẢNH SÀNH RẠCH MẶT ĂN VẠ',
         text: 'Xoẹt! Chí vung mảnh sành rạch toạc gò má đầy sẹo: “Hôm nay ông đổ máu nằm vạ ngay giữa cổng nhà mày cho tuần đinh cả tổng kéo tới khám nhà!”',
@@ -179,6 +189,8 @@ function buildExtortSubtitles(targetNpcId) {
       {
         start: 4.18,
         end: 6.36,
+        lineId: 'npc-doi-tao-deny',
+        speakerId: 'npc-doi-tao',
         location: 'THU ĐƯỢC +2 HÀO BẠC, +1 BẦU RƯỢU · MỞ KHÓA MANH MỐI [BẪY 1]',
         speaker: 'ĐỘI TẢO TÁI MẶT QUĂNG BẠC ĐUỔI KHÉO',
         text: 'Đội Tảo tái mặt quăng vội 2 hào bạc trắng và bầu rượu: “Cầm lấy rồi cút ngay! Đàn em tao chỉ đứng ngoài tường hóng mua Sổ Nợ Gốc chứ chưa bước nửa chân vào Nhà Ngang!”',
@@ -189,6 +201,8 @@ function buildExtortSubtitles(targetNpcId) {
     {
       start: 0.08,
       end: 2.02,
+      lineId: 'chi-pheo-extort',
+      speakerId: 'chi-pheo',
       location: 'ĐƯỜNG LÀNG VŨ ĐẠI · ĐÊM CANH TƯ',
       speaker: 'CHÍ PHÈO ĐẬP MẢNH SÀNH CHỬI ĐỔNG',
       text: '“Ối làng nước Vũ Đại ôi! Cả cái làng này hùa nhau gài bẫy giết thằng Chí Phèo này rồi!”',
@@ -225,12 +239,16 @@ const CAPTURE_SUBTITLE_CUE_LIST = [
   {
     start: 0.12,
     end: 2.12,
+    lineId: 'narrator-capture-1',
+    speakerId: 'narrator',
     speaker: 'SA LƯỚI TUẦN ĐINH',
     text: 'Ánh đèn tre rọi chói lòa — gậy tuần đinh vung xuống quật Chí Phèo ngã sấp xuống nền đất lạnh!',
   },
   {
     start: 2.28,
     end: 5.78,
+    lineId: 'narrator-capture-2',
+    speakerId: 'narrator',
     speaker: 'GÔNG LIM KHÓA CỔ · HẾT ĐƯỜNG SỐNG',
     text: 'Quỹ 72 giờ đã cạn hoặc nghi ngờ chạm đỉnh! Gông gỗ lim sập khóa chặt ngang cổ — giải thẳng lên phủ đường xử trảm!',
   },
@@ -240,6 +258,8 @@ const SOFT_FAIL_SUBTITLE_CUE_LIST = [
   {
     start: 0.08,
     end: 2.55,
+    lineId: 'narrator-soft-fail-1',
+    speakerId: 'narrator',
     speaker: 'VỤT GẬY TRE · TỊCH THU TANG VẬT CHƯA GHIM',
     text: 'Tuần đinh lục soát tịch thu tang vật trong vạt áo, quẳng xác Chí về Lò Gạch Cũ — Mất trắng 6 Giờ trong quỹ 72 Giờ!',
   },
@@ -385,7 +405,7 @@ export function createIntroCutsceneDirector({
   let subTextEl = null;
   let alarmBannerEl = null;
   let domAbort = null;
-  let filmGateSeed = 1;
+
   const hiddenClueGlints = [];
 
   function setClueGlintsHidden(hide) {
@@ -579,16 +599,7 @@ export function createIntroCutsceneDirector({
     const h = filmCanvasEl.height;
     filmCtx.clearRect(0, 0, w, h);
 
-    // 1. 24fps 35mm Nitrate Film Gate Flicker & Warm Edge Halation
-    const frame24 = Math.floor(tSec * 24);
-    filmGateSeed = (frame24 * 1664525 + 1013904223) >>> 0;
-    const rand01 = (salt) => (((filmGateSeed ^ (salt * 374761393)) >>> 0) % 10000) / 10000;
-
     if (phase === 'playing' || phase === 'capture_playing' || phase === 'extort_playing') {
-      const flickerAlpha = 0.025 + rand01(1) * 0.032;
-      filmCtx.fillStyle = `rgba(18, 12, 7, ${flickerAlpha.toFixed(3)})`;
-      filmCtx.fillRect(0, 0, w, h);
-
       // Warm sepia-amber edge vignette burn
       const edgeGrad = filmCtx.createRadialGradient(
         w * 0.5,
@@ -600,34 +611,10 @@ export function createIntroCutsceneDirector({
       );
       edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
       edgeGrad.addColorStop(0.74, 'rgba(18, 10, 5, 0.14)');
-      edgeGrad.addColorStop(1, 'rgba(6, 3, 2, 0.54)');
+      edgeGrad.addColorStop(1, 'rgba(6, 3, 2, 0.32)');
       filmCtx.fillStyle = edgeGrad;
       filmCtx.fillRect(0, 0, w, h);
 
-      // 1-2 ultra-fine 35mm vertical emulsion scratches
-      const scratchCount = rand01(2) > 0.35 ? 2 : 1;
-      for (let s = 0; s < scratchCount; s++) {
-        const sx = (0.14 + rand01(10 + s) * 0.72) * w + Math.sin(tSec * 9 + s) * 1.5;
-        const sa = 0.035 + rand01(20 + s) * 0.055;
-        filmCtx.strokeStyle =
-          s === 0 ? `rgba(244, 222, 182, ${sa.toFixed(3)})` : `rgba(12, 9, 6, ${(sa * 1.4).toFixed(3)})`;
-        filmCtx.lineWidth = 0.75;
-        filmCtx.beginPath();
-        filmCtx.moveTo(sx, 0);
-        filmCtx.lineTo(sx + (rand01(30 + s) - 0.5) * 3.0, h);
-        filmCtx.stroke();
-      }
-
-      // Rare projector dust speck
-      if (rand01(41) > 0.72) {
-        const dx = rand01(42) * w;
-        const dy = rand01(43) * h;
-        const dr = 0.8 + rand01(44) * 1.6;
-        filmCtx.fillStyle = 'rgba(235, 212, 170, 0.14)';
-        filmCtx.beginPath();
-        filmCtx.arc(dx, dy, dr, 0, Math.PI * 2);
-        filmCtx.fill();
-      }
     }
 
     // 2. Cold Night Rain Streaks on Camera Lens (active in exterior rain shots)
@@ -839,28 +826,39 @@ export function createIntroCutsceneDirector({
 
   function buildSyncedExtortTimeline(targetNpcId) {
     const base = buildExtortSubtitles(targetNpcId);
-    const baseBeat1Dur = Math.max(1.94, (base[0]?.end || 2.02) - (base[0]?.start || 0.08));
-    const voiceTotal = getVoiceTotalSec('chi-pheo-extort', 'chi-pheo', base[0]?.text || '');
-    const beat1Dur = Math.max(baseBeat1Dur, voiceTotal);
-    extortBeat1End = Math.max(2.10, 0.08 + beat1Dur + 0.08);
-    extortBeat2End = extortBeat1End + 2.05;
-    extortTotalDuration = extortBeat2End + 2.30;
+    const durs = base.map((cue, idx) => {
+      const baseDur = Math.max(idx === 2 ? 2.15 : 1.94, (cue.end || 2.0) - (cue.start || 0.08));
+      const voiceTotal = cue.lineId
+        ? getVoiceTotalSec(cue.lineId, cue.speakerId || 'chi-pheo', cue.text || '')
+        : 0;
+      return Math.max(baseDur, voiceTotal);
+    });
+    const b0Start = 0.08;
+    const b0End = b0Start + durs[0];
+    extortBeat1End = Math.max(2.10, b0End + 0.08);
+    const b1Start = extortBeat1End + 0.02;
+    const b1End = b1Start + durs[1];
+    extortBeat2End = Math.max(extortBeat1End + 2.05, b1End + 0.07);
+    const b2Start = extortBeat2End + 0.03;
+    const b2End = b2Start + durs[2];
+    extortTotalDuration = Math.max(extortBeat2End + 2.30, b2End + 0.12);
     extortCues = [
-      { ...base[0], start: 0.08, end: extortBeat1End - 0.08 },
-      { ...base[1], start: extortBeat1End + 0.02, end: extortBeat2End - 0.07 },
-      { ...base[2], start: extortBeat2End + 0.03, end: extortTotalDuration - 0.09 },
+      { ...base[0], start: b0Start, end: extortBeat1End - 0.06 },
+      { ...base[1], start: b1Start, end: extortBeat2End - 0.06 },
+      { ...base[2], start: b2Start, end: extortTotalDuration - 0.09 },
     ];
   }
 
-  function extendExtortBeat1(extraSec) {
+  function extendExtortFromCue(cueIdx, extraSec) {
     if (!Number.isFinite(extraSec) || extraSec <= 0.001 || extortCues.length < 3) return;
-    extortCues[0].end += extraSec;
-    extortCues[1].start += extraSec;
-    extortCues[1].end += extraSec;
-    extortCues[2].start += extraSec;
-    extortCues[2].end += extraSec;
-    extortBeat1End += extraSec;
-    extortBeat2End += extraSec;
+    if (cueIdx < 0 || cueIdx >= extortCues.length) return;
+    extortCues[cueIdx].end += extraSec;
+    for (let j = cueIdx + 1; j < extortCues.length; j++) {
+      extortCues[j].start += extraSec;
+      extortCues[j].end += extraSec;
+    }
+    if (cueIdx === 0) extortBeat1End += extraSec;
+    if (cueIdx <= 1) extortBeat2End += extraSec;
     extortTotalDuration += extraSec;
   }
 
@@ -873,7 +871,7 @@ export function createIntroCutsceneDirector({
     if (!voice?.speakLine) return;
     voiceBeatToken += 1;
     const token = voiceBeatToken;
-    const tracker = { token, mode, cueIdx, pending: true, holdCapRemaining: 6.0 };
+    const tracker = { token, mode, cueIdx, pending: true, holdCapRemaining: mode === 'capture' ? 10.0 : 6.0 };
     activeBeatVoice = tracker;
     Promise.resolve(
       voice.speakLine(lineId, {
@@ -898,10 +896,10 @@ export function createIntroCutsceneDirector({
             if (handleTotal > plannedDur + 0.05) {
               extendPrologueFromCue(cueIdx, handleTotal - plannedDur);
             }
-          } else if (mode === 'extort' && cueIdx === 0 && extortCues[0]) {
-            const plannedDur = extortCues[0].end - extortCues[0].start;
+          } else if (mode === 'extort' && extortCues[cueIdx]) {
+            const plannedDur = extortCues[cueIdx].end - extortCues[cueIdx].start;
             if (handleTotal > plannedDur + 0.05) {
-              extendExtortBeat1(handleTotal - plannedDur);
+              extendExtortFromCue(cueIdx, handleTotal - plannedDur);
             }
           }
         }
@@ -956,12 +954,20 @@ export function createIntroCutsceneDirector({
           speakerId: 'narrator',
           text: activeCue.text,
         });
-      } else if (phase === 'extort_playing' && foundIdx === 0) {
+      } else if (phase === 'extort_playing' && activeCue.lineId) {
         triggerSyncedBeatVoice({
           mode: 'extort',
-          cueIdx: 0,
-          lineId: 'chi-pheo-extort',
-          speakerId: 'chi-pheo',
+          cueIdx: foundIdx,
+          lineId: activeCue.lineId,
+          speakerId: activeCue.speakerId || 'chi-pheo',
+          text: activeCue.text,
+        });
+      } else if (phase === 'capture_playing' && activeCue.lineId) {
+        triggerSyncedBeatVoice({
+          mode: 'capture',
+          cueIdx: foundIdx,
+          lineId: activeCue.lineId,
+          speakerId: activeCue.speakerId || 'narrator',
           text: activeCue.text,
         });
       }
@@ -1301,6 +1307,8 @@ export function createIntroCutsceneDirector({
           {
             start: 0.08,
             end: TOTAL_SOFT_FAIL_DURATION - 0.08,
+            lineId: 'narrator-soft-fail-1',
+            speakerId: 'narrator',
             speaker: 'VỤT GẬY TRE · QUẲNG VỀ LÒ GẠCH CŨ (-6 GIỜ)',
             text: String(softFailMessage),
           },
@@ -1487,10 +1495,14 @@ export function createIntroCutsceneDirector({
         new Promise((resolve) => setTimeout(resolve, 350)),
       ]).then((loaded) => {
         if (!loaded || phase !== 'extort_playing' || extortCues.length < 3) return;
-        const voiceTotal = getVoiceTotalSec('chi-pheo-extort', 'chi-pheo', extortCues[0]?.text || '');
-        const plannedDur = extortCues[0].end - extortCues[0].start;
-        if (voiceTotal > plannedDur + 0.05) {
-          extendExtortBeat1(voiceTotal - plannedDur);
+        for (let idx = 0; idx < extortCues.length; idx++) {
+          const cue = extortCues[idx];
+          if (!cue?.lineId) continue;
+          const voiceTotal = getVoiceTotalSec(cue.lineId, cue.speakerId || 'chi-pheo', cue.text || '');
+          const plannedDur = cue.end - cue.start;
+          if (voiceTotal > plannedDur + 0.05) {
+            extendExtortFromCue(idx, voiceTotal - plannedDur);
+          }
         }
       });
     }
@@ -1586,14 +1598,13 @@ export function createIntroCutsceneDirector({
       if (
         activeBeatVoice &&
         activeBeatVoice.mode === 'extort' &&
-        activeBeatVoice.cueIdx === 0 &&
         activeBeatVoice.pending &&
         activeBeatVoice.holdCapRemaining > 0 &&
         !voice?.isMuted?.() &&
-        extortCues[0] &&
-        extortElapsed >= extortCues[0].end - 0.06
+        extortCues[activeBeatVoice.cueIdx] &&
+        extortElapsed >= extortCues[activeBeatVoice.cueIdx].end - 0.06
       ) {
-        extendExtortBeat1(safeDt);
+        extendExtortFromCue(activeBeatVoice.cueIdx, safeDt);
         activeBeatVoice.holdCapRemaining = Math.max(0, activeBeatVoice.holdCapRemaining - safeDt);
       }
       if (extortElapsed >= extortTotalDuration) {
@@ -1877,7 +1888,21 @@ export function createIntroCutsceneDirector({
     }
 
     if (phase === 'capture_playing') {
-      captureElapsed += safeDt;
+      const capVoiceHold =
+        activeBeatVoice &&
+        activeBeatVoice.mode === 'capture' &&
+        activeBeatVoice.pending &&
+        activeBeatVoice.holdCapRemaining > 0 &&
+        !voice?.isMuted?.();
+      const capActiveList = captureSoftFailMode
+        ? customSoftFailCue || SOFT_FAIL_SUBTITLE_CUE_LIST
+        : CAPTURE_SUBTITLE_CUE_LIST;
+      const capActiveCue = capVoiceHold ? capActiveList[activeBeatVoice.cueIdx] : null;
+      if (capActiveCue && captureElapsed >= capActiveCue.end - 0.14) {
+        activeBeatVoice.holdCapRemaining = Math.max(0, activeBeatVoice.holdCapRemaining - safeDt);
+      } else {
+        captureElapsed += safeDt;
+      }
       const npc = resolveNpc();
       const capData = npc?.getCaptureSceneData?.();
       const stageGroup = capData?.stageGroup;
@@ -2307,6 +2332,8 @@ export function createIntroCutsceneDirector({
         rig.roll,
         lerp(55, 51, u)
       );
+      // Keep the actor sharp even while the framing includes the arch beyond him.
+      camera.userData.focusDistance = Math.hypot(camX - chiX, camZ - chiZ);
       onSetDread?.(0.18 + u * 0.08);
     } else if (elapsed < s2End) {
       // =======================================================================
@@ -2330,19 +2357,23 @@ export function createIntroCutsceneDirector({
       // Lurching pause mid-shot to glare bitterly at Bá Kiến's Tam Quan gate
       const glareHold =
         frac > 0.33 && frac < 0.64 ? Math.sin(((frac - 0.33) / 0.31) * Math.PI) : 0;
-      const walkProgress = Math.max(0, Math.min(1, u - glareHold * 0.09));
-      const chiX = lerp(-17.8, -22.35, walkProgress) + Math.sin(elapsed * 2.35) * 0.15;
+      // The feet stay planted during the look up at the gate.
+      const paused = frac >= 0.40 && frac <= 0.57;
+      const step = frac < 0.40 ? frac / 0.40 : Math.max(0, (frac - 0.57) / 0.43);
+      const walkProgress = frac < 0.40 ? 0.48 * smooth01(step) : 0.48 + 0.52 * smooth01(step);
+      const stride = 4 * step * (1 - step);
+      const chiX = lerp(-17.8, -22.35, walkProgress) + Math.sin(elapsed * 2.35) * 0.11 * stride;
       const chiZ = lerp(-12.2, -9.25, walkProgress);
       const glareYaw = Math.atan2(-25.5 - chiX, -17.5 - chiZ);
       chiActor?.setHeadDrop?.(lerp(0.08, -0.22, glareHold));
       chiActor?.setPose?.(
         chiX,
         chiZ,
-        glareYaw,
-        glareHold > 0.62 ? 'idle' : 'walk',
-        Math.sin(elapsed * 2.45) * 0.068
+        lerp(Math.atan2(-4.55, 2.95), glareYaw, glareHold),
+        paused ? 'idle' : 'walk',
+        Math.sin(elapsed * 4.9) * 0.028 * stride
       );
-      chiActor?.updateMixer?.(safeDt, glareHold > 0.62 ? 0.52 : 0.74);
+      chiActor?.updateMixer?.(safeDt, paused ? 0.68 : 0.25 + stride * 0.85);
       shadowActor?.setPose?.(0, 0, 0, false);
 
       const rig = sampleHandheldRig(elapsed + 11.0, 0.028, 0.022, 3.4);
@@ -2360,6 +2391,8 @@ export function createIntroCutsceneDirector({
         rig.roll + Math.sin(elapsed * 1.55) * 0.024,
         lerp(53, 47.5, u)
       );
+      camera.userData.focusDistance = lerp(Math.hypot(camX - chiX, camZ - chiZ),
+        camera.userData.focusDistance, glareHold);
       onSetDread?.(0.28 + u * 0.14);
     } else if (elapsed < s3End) {
       // =======================================================================
