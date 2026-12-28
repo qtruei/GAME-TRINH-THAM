@@ -66,6 +66,8 @@ import {
 } from './ui/forensicSketchPlates.js';
 
 async function initLangVuDai() {
+  const sessionAbort = new AbortController();
+  const { signal: sessionSignal } = sessionAbort;
   // Canvas textures keep the first rasterized glyphs until the scene is rebuilt.
   if (document.fonts) {
     const sample = 'Chí sắp quá chén · Uống thêm · Ổ rơm · Vũ Đại';
@@ -138,6 +140,9 @@ const pillVoice = document.getElementById('pill-voice');
     inspectorSpecimenCaption.id = 'inspector-specimen-caption';
     inspectorSpecimenCaption.className = 'inspector-specimen-caption';
     inspectorSpecimenFrame.append(inspectorSpecimenImg, inspectorSpecimenCaption);
+    inspectorPanel.insertBefore(inspectorSpecimenFrame, inspectorPanel.firstChild);
+  }
+  if (inspectorSpecimenFrame && inspectorPanel) {
     const toggleZoom = (ev) => {
       if (mobileControls.isTouchActive()) return;
       ev?.stopPropagation?.();
@@ -149,14 +154,13 @@ const pillVoice = document.getElementById('pill-voice');
           : inspectorSpecimenFrame.classList.contains('is-washed-silk') ? 'Đã lộ tơ Hoa Hiên · Chạm để phóng to' : 'Chạm để phóng to';
       }
     };
-    inspectorSpecimenFrame.addEventListener('click', toggleZoom);
+    inspectorSpecimenFrame.addEventListener('click', toggleZoom, { signal: sessionSignal });
     inspectorSpecimenFrame.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
         toggleZoom(ev);
       }
-    });
-    inspectorPanel.insertBefore(inspectorSpecimenFrame, inspectorPanel.firstChild);
+    }, { signal: sessionSignal });
   }
 
   const notebookModal = document.getElementById('notebook-modal');
@@ -342,9 +346,6 @@ const pillVoice = document.getElementById('pill-voice');
     return true;
   }
 
-  // Session lifecycle controller: aborts 100% of DOM/window listeners and timers when leaving/re-entering the map
-  const sessionAbort = new AbortController();
-  const { signal: sessionSignal } = sessionAbort;
   const frameMeter = createFrameMeter(pillQuality, hud, sessionSignal);
   let rafId = 0;
   let pbrTimerId = 0;
@@ -1012,7 +1013,8 @@ const pillVoice = document.getElementById('pill-voice');
   let savedMapLayout = null;
   let isStandaloneStaticMode = false;
 
-  const [manifestRes, stateRes, layoutRes] = await Promise.all([
+  const [manifestRes, stateRes, layoutRes] = document.documentElement.hasAttribute('data-static-village')
+    ? [] : await Promise.all([
     fetch('/api/world/manifest').catch(() => null),
     fetch('/api/world/save', { cache: 'no-store' }).catch(() => null),
     fetch('/api/world/layout').catch(() => null),
@@ -7164,7 +7166,7 @@ const pillVoice = document.getElementById('pill-voice');
     warmRt.dispose();
     warmScene.clear();
     assetManager.dispose();
-    renderer.renderLists?.dispose?.();
+    renderer.dispose();
     return {
       disposed: true,
       geometriesAfterDispose: renderer.info.memory.geometries,

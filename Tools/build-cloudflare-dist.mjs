@@ -106,6 +106,13 @@ const headersContent = `/asset/*
 `;
 fs.writeFileSync(path.join(DIST, '_headers'), headersContent, 'utf8');
 
+// Only the standalone output has no MVC routes. Keep the source entry usable on MVC.
+const entryPage = path.join(DIST, 'index.html');
+if (fs.existsSync(entryPage)) {
+  const html = fs.readFileSync(entryPage, 'utf8');
+  fs.writeFileSync(entryPage, html.replace(/<html\b/i, '<html data-static-village'));
+}
+
 // Count final files once, including generated headers and optional layout overrides.
 const sizes = fs.readdirSync(DIST, { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile())
