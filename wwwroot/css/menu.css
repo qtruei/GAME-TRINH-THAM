@@ -1430,3 +1430,6 @@ html.is-mobile-touch #start-overlay.menu-overlay.is-boot-mode.is-boot-ready #btn
   padding: 12px 30px;
   font-size: 1rem;
 }
+
+#start-overlay.menu-overlay:not(.is-boot-mode) :is(.menu-rail-meta,.menu-panel-kicker,.hero-subtitle,.menu-synopsis-block,.menu-footer-stamp,.menu-zone-desc),
+#start-overlay.menu-overlay .menu-brand-copy .eyebrow { display:none; }

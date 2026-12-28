@@ -1,3 +1,4 @@
+import { mountCaseDesk } from './ui/caseDesk.js';
 import { createFrameMeter } from './gameplay/frameMeter.js';
 import { createMobileWall } from './ui/mobileWall.js';
 import { placeCaseProps, visibleProp } from './world/systems/caseProps.js';
@@ -246,15 +247,15 @@ const pillVoice = document.getElementById('pill-voice');
   const WHISPER_TONE_PRIORITY = { danger: 3, fear: 2, ally: 2, neutral: 1 };
   const inspectorOpenedAtPos = new THREE.Vector3();
   let pendingMoAlarmOnInspectorClose = false;
-  let suppressUnlockPauseForInspector = false;
+  let suppressUiUnlockPause = false;
   let activeInspectorClueRef = null;
   let activeInspectorTabCount = 0;
   let lastInteractShown = false;
   let lastInteractLabel = '';
 
-  function releasePointerLockForInspector() {
+  function releasePointerLockForUi() {
     if (controls.isLocked || (typeof document !== 'undefined' && document.pointerLockElement === canvas)) {
-      suppressUnlockPauseForInspector = true;
+      suppressUiUnlockPause = true;
       controls.unlock();
     }
   }
@@ -772,6 +773,8 @@ const pillVoice = document.getElementById('pill-voice');
         activeRenderer.setRenderTarget(msaaSceneRt);
         activeRenderer.clear(true, true, false);
         activeRenderer.render(scene, camera);
+        lastSceneCalls = activeRenderer.info.render.calls;
+        lastSceneTriangles = activeRenderer.info.render.triangles;
 
         fogUniforms.uFogCameraPos.value.copy(camera.position);
         fogUniforms.uFogProjInv.value.copy(camera.projectionMatrixInverse);
@@ -791,6 +794,8 @@ const pillVoice = document.getElementById('pill-voice');
           scene.matrixWorldAutoUpdate = false;
           try {
             activeRenderer.render(scene, camera);
+            lastSceneCalls += activeRenderer.info.render.calls;
+            lastSceneTriangles += activeRenderer.info.render.triangles;
           } finally {
             scene.matrixWorldAutoUpdate = autoUpdate;
           }
@@ -803,6 +808,8 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   let retainedSheet = null;
+  let lastSceneCalls = 0;
+  let lastSceneTriangles = 0;
   function applyRenderResolution() {
     // Resizing clears the canvas, including the retained background under a sheet.
     if (retainedSheet) wakeVillage();
@@ -931,7 +938,14 @@ const pillVoice = document.getElementById('pill-voice');
       });
       composer = new EffectComposer(renderer, renderTarget);
       composer.renderTarget1.samples = 0;
-      composer.addPass(new RenderPass(scene, camera));
+      const scenePass = new RenderPass(scene, camera);
+      const renderScene = scenePass.render.bind(scenePass);
+      scenePass.render = (...args) => {
+        renderScene(...args);
+        lastSceneCalls = renderer.info.render.calls;
+        lastSceneTriangles = renderer.info.render.triangles;
+      };
+      composer.addPass(scenePass);
     }
 
     bloomPass = new UnrealBloomPass(
@@ -1769,7 +1783,7 @@ const pillVoice = document.getElementById('pill-voice');
     activeInspectorClueId = null;
     activeInspectorClueRef = null;
     activeInspectorTabCount = 0;
-    suppressUnlockPauseForInspector = false;
+    suppressUiUnlockPause = false;
     if (reopenWall) {
       openBrickWallModal(false);
       return;
@@ -2068,7 +2082,7 @@ const pillVoice = document.getElementById('pill-voice');
     mobileControls?.setVisible?.(false);
     keys.forward = keys.backward = keys.left = keys.right = keys.sprint = keys.crouch = false;
     storyDialog.show(screen, accept);
-    if (controls.isLocked) controls.unlock();
+    if (controls.isLocked || document.pointerLockElement === canvas) controls.unlock();
   }
 
   function resolveLedgerChoice(done = enterFirstPerson) {
@@ -2276,7 +2290,11 @@ const pillVoice = document.getElementById('pill-voice');
     if (survivalWatchPill) {
       if (watchTxt !== prevWatchText) {
         prevWatchText = watchTxt;
-        survivalWatchPill.textContent = watchTxt;
+        const period = document.createElement('span');
+        period.className = 'watch-period';
+        period.textContent = watchTxt.slice(watchTxt.indexOf(' ·'));
+        survivalWatchPill.replaceChildren(watchTxt.split(' ·')[0].replace(',0 giờ', ' giờ'), period);
+        survivalWatchPill.title = watchTxt;
       }
       if (isUrgent !== prevWatchUrgent) {
         prevWatchUrgent = isUrgent;
@@ -2298,14 +2316,14 @@ const pillVoice = document.getElementById('pill-voice');
     // 3. Stealth Alert Pill (reflecting 3-tier lamp & dog-bait calm)
     let alertText =
       currentLanternMode === 2
-        ? 'Đèn khêu sáng · Soi vi mô (Dễ lộ)'
+        ? 'Đèn sáng · Dễ lộ'
         : currentLanternMode === 1
-          ? 'Che vạt áo · Ánh đèn thấp'
-          : 'Đèn tắt · Ẩn mình trong sương';
+          ? 'Đèn che'
+          : 'Đèn tắt';
     if (inBanana) {
-      alertText = 'Tàu chuối che khuất 80% tầm mắt';
+      alertText = 'Đang ẩn nấp';
     } else if (dogBaitCalmRemainSec > 0) {
-      alertText = `Chó đang ăn cơm nguội (${Math.ceil(dogBaitCalmRemainSec)}s)`;
+      alertText = `Chó ăn · ${Math.ceil(dogBaitCalmRemainSec)}s`;
     } else if (wasLanternDousedByWater && latestLocomotionMode === 'swim') {
       alertText = 'Đang bơi · Đèn tắt tránh tuần đinh';
     }
@@ -2360,7 +2378,10 @@ const pillVoice = document.getElementById('pill-voice');
     if (sobInt !== prevSobrietyInt || sobZone !== prevSobrietyZone) {
       prevSobrietyInt = sobInt;
       prevSobrietyZone = sobZone;
-      if (meterSobrietyEl) meterSobrietyEl.dataset.zone = sobZone;
+      if (meterSobrietyEl) {
+        meterSobrietyEl.dataset.zone = sobZone;
+        meterSobrietyEl.title = getSobrietyZoneShortLabel(sobZone);
+      }
       if (sobrietyLabelEl) {
         const label = document.createElement('span');
         label.className = 'sobriety-description';
@@ -2393,6 +2414,7 @@ const pillVoice = document.getElementById('pill-voice');
     const exhausted = Boolean(playerPhysics.isExhausted || staminaPct < 20);
     if (staminaPct !== prevStaminaPct) {
       prevStaminaPct = staminaPct;
+      staminaTrack?.closest('.survival-meter-item')?.classList.toggle('is-full', staminaPct === 100);
       if (staminaFill) staminaFill.style.width = `${staminaPct}%`;
       if (staminaLabelEl) {
         staminaLabelEl.textContent = staminaPct < 20 ? `${staminaPct}% · Khò khè` : `${staminaPct}%`;
@@ -2426,6 +2448,7 @@ const pillVoice = document.getElementById('pill-voice');
     }
     if (cCount !== prevCoinCount) {
       prevCoinCount = cCount;
+      beltCoinCountEl?.parentElement?.classList.toggle('is-empty', cCount === 0);
       if (beltCoinCountEl) beltCoinCountEl.textContent = String(cCount);
     }
   }
@@ -3959,7 +3982,7 @@ const pillVoice = document.getElementById('pill-voice');
       hadPointerLock = false;
       keys.forward = keys.backward = keys.left = keys.right = keys.sprint = keys.crouch = false;
       activeCandidate = null;
-      releasePointerLockForInspector();
+      releasePointerLockForUi();
       lantern.rig.visible = false;
       trialModal?.classList.add('hidden');
       victoryModal?.classList.add('hidden');
@@ -4307,12 +4330,14 @@ const pillVoice = document.getElementById('pill-voice');
 
   async function timeSliceInitTextures(onlyVisible, isStage1) {
     const pendingTex = [];
+    const seenMaterials = new WeakSet();
     const visit = (obj) => {
       if (!obj.material) return;
       const arr = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (let i = 0; i < arr.length; i++) {
         const m = arr[i];
-        if (!m) continue;
+        if (!m || seenMaterials.has(m)) continue;
+        seenMaterials.add(m);
         for (let s = 0; s < TEX_SLOTS.length; s++) {
           const t = m[TEX_SLOTS[s]];
           if (t && !t.userData?.isPlaceholder && !seenWarmTex.has(t)) {
@@ -4595,7 +4620,10 @@ const pillVoice = document.getElementById('pill-voice');
     // Async parallel shader + shadow-depth compile batches (polls isReady() across rAF ticks -> 0ms link stalls!)
     warmScene.fog = scene.fog;
     warmScene.environment = scene.environment;
-    const SHADER_BATCH_SIZE = isBlockingMode ? 8 : 4;
+    // Submit enough work to keep parallel shader compilers busy before polling.
+    // Limit peak memory on phones and keep non-blocking streaming responsive.
+    const parallelDesktop = hasParallelCompileExt && !isMobileTouchGpu();
+    const SHADER_BATCH_SIZE = isBlockingMode ? (parallelDesktop ? 64 : 8) : 4;
     for (let i = 0; i < shaderJobs.length; i += SHADER_BATCH_SIZE) {
       if (isSessionDisposed) return;
       warmBatchGroup.clear();
@@ -4636,6 +4664,8 @@ const pillVoice = document.getElementById('pill-voice');
 
     // Upload remaining unique BufferGeometries (shaders already hot -> ~0.15ms per geometry, 14 per tick)
     const GEO_BATCH_SIZE = 14;
+    // Keep the same warm-up draws. Yield on a time budget instead of per tiny batch.
+    let batchStart = performance.now();
     for (let i = 0; i < geoOnlyJobs.length; i += GEO_BATCH_SIZE) {
       if (isSessionDisposed) return;
       warmBatchGroup.clear();
@@ -4653,7 +4683,10 @@ const pillVoice = document.getElementById('pill-voice');
         renderer.setRenderTarget(null);
         warmBatchGroup.clear();
       }
-      await (isBlockingMode ? yieldToPaint() : yieldToNextRaf());
+      if (!isBlockingMode || performance.now() - batchStart >= 5) {
+        await (isBlockingMode ? yieldToPaint() : yieldToNextRaf());
+        batchStart = performance.now();
+      }
     }
     if (isSessionDisposed) return;
 
@@ -4832,12 +4865,24 @@ const pillVoice = document.getElementById('pill-voice');
     }
   }
 
+  const zoneLabels = {
+    'ben-song': 'Cổng làng', 'xom-ngheo': 'Xóm gốm', 'lo-gach': 'Lò gạch ven sông',
+    'ba-kien': 'Dinh Bá Kiến', 'trung-tam': 'Đình làng', 'cho-que': 'Chợ phiên',
+    'ao-lang': 'Ao đình', 'xom-giua': 'Nhà nho', 'dan-thuong': 'Xóm Nam',
+    'xom-bac': 'Nhà họ Nguyễn', 'lo-gach-dong-lua': 'Lò gạch giữa đồng',
+  };
+
   function bindZoneGrid() {
     if (!zoneGrid) return;
     zoneGrid.querySelectorAll('.zone-tile-desc').forEach(el => el.remove());
     const existingTiles = zoneGrid.querySelectorAll('.zone-tile[data-zone-id]');
     if (existingTiles.length > 0) {
       existingTiles.forEach((btn) => {
+        const zone = ZONES.find(z => z.id === btn.dataset.zoneId);
+        if (zone) {
+          btn.title = zone.name;
+          btn.querySelector('.zone-tile-title').textContent = zoneLabels[zone.id] || zone.name;
+        }
         btn.addEventListener(
           'click',
           () => {
@@ -4860,9 +4905,10 @@ const pillVoice = document.getElementById('pill-voice');
       btn.type = 'button';
       btn.className = 'zone-tile';
       btn.dataset.zoneId = z.id;
+      btn.title = z.name;
       btn.innerHTML = `
         <div class="zone-tile-code">${z.code}</div>
-        <div class="zone-tile-title">${z.name}</div>
+        <div class="zone-tile-title">${zoneLabels[z.id] || z.name}</div>
 
       `;
       btn.addEventListener(
@@ -5111,13 +5157,13 @@ const pillVoice = document.getElementById('pill-voice');
     brickWallTwineSvg.innerHTML = parts.join('');
   }
 
+  let refreshCaseDesk;
   function renderBrickWallModal() {
     saveProgress();
     if (!brickWallModal) return;
     const phone = mobileControls.isTouchActive();
     const heading = brickWallModal.querySelector('#brick-wall-heading');
-    heading.dataset.fullTitle ??= heading.textContent;
-    heading.textContent = phone ? 'Hồ sơ vụ án' : heading.dataset.fullTitle;
+    heading.textContent = 'Hồ sơ vụ án';
     const st = getMysteryStateSnapshot();
     const surv = st.survival;
     const wallCheck = checkBrickWallDeductionAllowed();
@@ -5133,9 +5179,7 @@ const pillVoice = document.getElementById('pill-voice');
 
     if (btnWallEatChao) {
       btnWallEatChao.disabled = !surv.chaoHanhAvailableToday && surv.isGoldenZone;
-      btnWallEatChao.textContent = surv.chaoHanhAvailableToday
-        ? (phone ? 'Ăn cháo' : 'Ăn Cháo Hành Thị Nở')
-        : (phone ? 'Hết cháo' : 'Nồi cháo đã cạn');
+      btnWallEatChao.textContent = surv.chaoHanhAvailableToday ? 'Ăn cháo' : 'Hết cháo';
     }
 
     const linkedClues = new Set();
@@ -5156,10 +5200,8 @@ const pillVoice = document.getElementById('pill-voice');
       const accusedObj = suspects.find((s) => s.id === st.accusedSuspectId);
       brickWallSuspectsStrip.innerHTML = `
         <div class="brick-suspects-head">
-          <span><strong>BẢNG 9 NGHI PHẠM LÀNG VŨ ĐẠI</strong> · Đã gạch loại trừ: ${clearedCnt} / 9 · Đang chốt buộc tội: <strong>${
-            accusedObj ? accusedObj.name : 'Chưa chỉ mặt'
-          }</strong></span>
-          <span>Bấm con dấu gỗ dưới mỗi chân dung để đổi: <strong>? Nghi vấn → ✕ Loại trừ → ☠ Chốt hung thủ</strong></span>
+          <span>Đã loại ${clearedCnt}/${suspects.length} · Buộc tội: ${accusedObj?.name || 'Chưa chọn'}</span>
+          <span>Bấm dấu để đổi trạng thái</span>
         </div>
         <div class="brick-suspects-grid"></div>
       `;
@@ -5175,10 +5217,10 @@ const pillVoice = document.getElementById('pill-voice');
         const portUrl = getSuspectPortraitDataUrl(susp.id);
         const stampLbl =
           stamp === 'cleared'
-            ? '✕ ĐÃ LOẠI TRỪ'
+            ? '✕ Đã loại'
             : stamp === 'accused'
-              ? '☠ CHỐT HUNG THỦ'
-              : '? DIỆN NGHI VẤN';
+              ? 'Buộc tội'
+              : '? Nghi vấn';
         cardEl.innerHTML = `
           <div class="suspect-portrait-img-wrap" title="${susp.name}">
             <img class="suspect-portrait-img" src="${portUrl}" alt="${susp.name}" />
@@ -5216,30 +5258,30 @@ const pillVoice = document.getElementById('pill-voice');
 
       brickWallIndictmentBox.innerHTML = `
         <div class="indictment-scroll-title">Bản cáo trạng</div>
-        <div class="indictment-scroll-sub">Chí sẽ nói gì trước dân làng?</div>
+
         <div class="indictment-sentence-grid">
           <div class="indictment-field">
-            <label for="indict-sel-culprit">1. Hung thủ thực sự</label>
+            <label for="indict-sel-culprit">Hung thủ</label>
             <select id="indict-sel-culprit" class="indictment-select" data-indict-slot="culprit">
-              ${mkOpts(opts.culprit, ind.culprit, '-- Chọn 1 trong 9 nghi phạm --')}
+              ${mkOpts(opts.culprit, ind.culprit, 'Chọn người')}
             </select>
           </div>
           <div class="indictment-field">
-            <label for="indict-sel-weapon">2. Hung khí đoạt mạng thật</label>
+            <label for="indict-sel-weapon">Hung khí</label>
             <select id="indict-sel-weapon" class="indictment-select" data-indict-slot="weapon">
-              ${mkOpts(opts.weapon, ind.weapon, '-- Chọn hung khí / độc dược --')}
+              ${mkOpts(opts.weapon, ind.weapon, 'Chọn hung khí')}
             </select>
           </div>
           <div class="indictment-field">
-            <label for="indict-sel-tod">3. Thời điểm tử vong thật</label>
+            <label for="indict-sel-tod">Thời điểm</label>
             <select id="indict-sel-tod" class="indictment-select" data-indict-slot="tod">
-              ${mkOpts(opts.tod, ind.tod, '-- Chọn canh giờ tử vong --')}
+              ${mkOpts(opts.tod, ind.tod, 'Chọn giờ')}
             </select>
           </div>
           <div class="indictment-field">
-            <label for="indict-sel-motive">4. Động cơ gây án cốt lõi</label>
+            <label for="indict-sel-motive">Động cơ</label>
             <select id="indict-sel-motive" class="indictment-select" data-indict-slot="motive">
-              ${mkOpts(opts.motive, ind.motive, '-- Chọn động cơ gây án --')}
+              ${mkOpts(opts.motive, ind.motive, 'Chọn động cơ')}
             </select>
           </div>
         </div>
@@ -5248,10 +5290,10 @@ const pillVoice = document.getElementById('pill-voice');
         }>
           ${
             st.drumUnlocked
-              ? `Cầm Cáo Trạng Ra Sân Bá Kiến Đối Chất Ngay! ${
+              ? `Đối chất ${
                   ind.culpritLabel ? `(Buộc tội: ${ind.culpritLabel})` : ''
                 }`
-              : '🔒 Khóa ít nhất 2 Mắt xích (hoặc đóng dấu Chốt Hung Thủ) để mở Đối Chất'
+              : 'Giải 2 mắt xích hoặc chọn người buộc tội'
           }
         </button>
       `;
@@ -5275,14 +5317,14 @@ const pillVoice = document.getElementById('pill-voice');
       (c) => pinnedSet.has(c.id) || discoveredClues.has(c.id)
     ).length;
     if (brickWallPinnedSummary) {
-      brickWallPinnedSummary.textContent = `Đã ghim an toàn lên vách lò: ${pinnedCanonCount} tờ ký họa than củi`;
+      brickWallPinnedSummary.textContent = `Manh mối · ${pinnedCanonCount}`;
     }
     if (brickWallGatesSummary) {
       const hypCnt = st.hypothesisGates?.length || 0;
       brickWallGatesSummary.textContent =
         hypCnt > 0
-          ? `Dây gai đỏ: ${st.solvedGates.length}/${gates.length} · Dây đay xám (Giả thuyết nghi vấn): ${hypCnt}`
-          : `Căng dây gai đỏ: ${st.solvedGates.length} / ${gates.length} Mắt xích`;
+          ? `Đã giải ${st.solvedGates.length}/${gates.length} · ${hypCnt} giả thuyết`
+          : `Đã giải ${st.solvedGates.length}/${gates.length}`;
     }
 
     const wallClues = [];
@@ -5299,6 +5341,7 @@ const pillVoice = document.getElementById('pill-voice');
           linkedClues.has(rec.id) ? 'is-gate-linked' : ''
         }`.trim();
         card.dataset.wallClueId = rec.id;
+        card.title = rec.zone + ' · Xem chi tiết';
         const plateUrl = isPinned
           ? getForensicPlateDataUrl(rec.id, { washedSilk, highRes: false, unmarked:phone })
           : '';
@@ -5315,12 +5358,14 @@ const pillVoice = document.getElementById('pill-voice');
           <div class="brick-pin-title">${
             isPinned ? rec.title : `Ô gạch trống #${idx + 1} — Chưa thu thập`
           }</div>
-          <div class="brick-pin-zone">${rec.zone}</div>
+
         `;
         if (isPinned) {
           card.addEventListener('click', () => {
-            closeBrickWallModal();
-            returnToWall = phone;
+            // Stay in the investigation UI; entering first person would capture the pointer.
+            brickWallModal.classList.add('hidden');
+            brickWallGlideRemainSec = 0;
+            returnToWall = true;
             openForensicClueInspector(rec, false, '');
           });
         }
@@ -5345,20 +5390,19 @@ const pillVoice = document.getElementById('pill-voice');
           isHypothesis ? 'is-hypothesis' : ''
         }`.trim();
         card.dataset.gateId = gId;
-        const actTag = g.actLabel || g.code || g.act || gId.toUpperCase();
         const [subject, question] = questions[gId] || ['Ghi chép', ''];
-        const gTitle = isSolved ? g.title : subject;
+        const gTitle = subject;
         const gQuestion = isSolved ? '' : question;
         const statusBadge = isSolved
-          ? '· ✓ DÂY GAI ĐỎ (CHÂN TƯỚNG)'
+          ? '✓ Đã giải'
           : isHypothesis
-            ? '· ⚠ DÂY ĐAY XÁM (GIẢ THUYẾT CÓ KẼ HỞ)'
-            : '· CHƯA NỐI DÂY';
+            ? 'Cần kiểm chứng'
+            : '';
 
         card.innerHTML = `
           <div class="deduction-gate-head">
             <div>
-              <div class="deduction-gate-act">${actTag} ${statusBadge}</div>
+              <div class="deduction-gate-act">${statusBadge}</div>
               <h3 class="deduction-gate-title">${gTitle}</h3>
             </div>
           </div>
@@ -5389,7 +5433,7 @@ const pillVoice = document.getElementById('pill-voice');
             sel.setAttribute('aria-label', `Ghim tờ ký họa ${sIdx + 1} cho ${gTitle}`);
             const blankOpt = document.createElement('option');
             blankOpt.value = '';
-            blankOpt.textContent = phone ? `Ký họa ${sIdx + 1}` : `-- Chọn tờ ký họa #${sIdx + 1} --`;
+            blankOpt.textContent = `Manh mối ${sIdx + 1}`;
             sel.appendChild(blankOpt);
 
             for (const optRec of pinnedOptions) {
@@ -5432,7 +5476,7 @@ const pillVoice = document.getElementById('pill-voice');
             ? 'Chưa thể nối dây'
             : isHypothesis
               ? 'Nối lại ký họa'
-              : 'Nối ba ký họa';
+              : 'Kiểm tra';
           verifyBtn.addEventListener('click', () => {
             const chosen = selects.map((s) => s.value);
             gateDraftSelections.set(gId, chosen);
@@ -5450,9 +5494,11 @@ const pillVoice = document.getElementById('pill-voice');
           fbRec?.text ||
           '';
         if (isSolved && solvedConclusion) {
-          const fbDiv = document.createElement('div');
+          const fbDiv = document.createElement('details');
           fbDiv.className = 'deduction-feedback is-conclusion';
-          fbDiv.textContent = solvedConclusion;
+          const summary = document.createElement('summary');
+          summary.textContent = 'Xem kết luận';
+          fbDiv.append(summary, solvedConclusion);
           card.appendChild(fbDiv);
         } else if (isHypothesis && hypObj) {
           const fbDiv = document.createElement('div');
@@ -5485,7 +5531,8 @@ const pillVoice = document.getElementById('pill-voice');
       if (!wallClues.length) brickWallCardsGrid.textContent = 'Chưa có ký họa nào trên vách lò.';
       return;
     }
-    drawBrickWallTwineSvg();
+    refreshCaseDesk ??= mountCaseDesk(brickWallModal, questions, drawBrickWallTwineSvg, sessionSignal);
+    refreshCaseDesk();
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => {
         if (isBrickWallOpen()) drawBrickWallTwineSvg();
@@ -5547,7 +5594,7 @@ const pillVoice = document.getElementById('pill-voice');
     const gates = getNormalizedLogicGates();
 
     if (tabBtnEvidence) {
-      tabBtnEvidence.textContent = `Vạt Áo & Ký Ức (${foundCount})`;
+      tabBtnEvidence.textContent = `Manh mối (${foundCount})`;
     }
     if (tabBtnDeduction) {
       tabBtnDeduction.textContent = `Suy luận (${st.solvedGates.length} / ${gates.length})`;
@@ -5569,8 +5616,8 @@ const pillVoice = document.getElementById('pill-voice');
         `Độ Rượu: ${Math.round(surv.sobriety)} (${getSobrietyZoneShortLabel(surv.sobrietyZone)})`,
         surv.isGoldenZone ? 'is-unlocked' : 'is-warn'
       );
-      addBadge(
-        `Trong áo: ${st.carriedTangibles.length} · Đã ghim: ${st.pinnedClueIds.length}`,
+      if (st.carriedTangibles.length || st.pinnedClueIds.length) addBadge(
+        `Mang theo ${st.carriedTangibles.length} · Đã ghim ${st.pinnedClueIds.length}`,
         st.carriedTangibles.length > 0 ? 'is-warn' : 'is-unlocked'
       );
       if (st.raw.story?.metTao || st.hasBrassKey) addBadge(
@@ -5582,7 +5629,7 @@ const pillVoice = document.getElementById('pill-voice');
         const wineBtn = document.createElement('button');
         wineBtn.type = 'button';
         wineBtn.className = 'forensic-exp-btn';
-        wineBtn.textContent = `Nhấp rượu (còn ${surv.inventory.wineSips})`;
+        wineBtn.textContent = `Uống rượu (${surv.inventory.wineSips})`;
         wineBtn.addEventListener('click', () => drinkWineAction(false));
         notebookStatusBar.appendChild(wineBtn);
       }
@@ -5665,11 +5712,20 @@ const pillVoice = document.getElementById('pill-voice');
           art.innerHTML = `
             ${plateHtml}
             <h4>${rec.title}</h4>
-            <p>${rec.body}</p>
+
             ${chipsHtml}
           `;
           if (found) {
             art.dataset.notedClue = rec.id;
+            art.tabIndex = 0;
+            art.setAttribute('role', 'button');
+            art.addEventListener('keydown', e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                art.click();
+              }
+            });
             for (const observation of fieldNotes.get(rec.id) || []) {
               const line = document.createElement('p');
               line.textContent = '✎ ' + observation;
@@ -5691,22 +5747,16 @@ const pillVoice = document.getElementById('pill-voice');
         notebookList.appendChild(sec);
       }
 
-      const witnessSec = document.createElement('section');
-      witnessSec.className = 'notebook-witness-section';
-      witnessSec.innerHTML = `<div class="notebook-zone-title">Lời khai (${witnessNotesMap.size})</div>`;
-      if (witnessNotesMap.size === 0) {
-        const emptyP = document.createElement('p');
-        emptyP.className = 'modal-hint';
-        emptyP.textContent =
-          'Chưa ghi lời kể nào.';
-        witnessSec.appendChild(emptyP);
-      } else {
+      if (witnessNotesMap.size) {
+        const witnessSec = document.createElement('section');
+        witnessSec.className = 'notebook-witness-section';
+        witnessSec.innerHTML = `<div class="notebook-zone-title">Lời khai (${witnessNotesMap.size})</div>`;
         const wGrid = document.createElement('div');
         wGrid.className = 'notebook-witness-grid';
         for (const note of witnessNotesMap.values()) {
-          const wCard = document.createElement('div');
+          const wCard = document.createElement('details');
           wCard.className = 'witness-note-card';
-          const name = document.createElement('div');
+          const name = document.createElement('summary');
           name.className = 'witness-note-name';
           name.textContent = [note.speaker, note.role].filter(Boolean).join(' · ');
           wCard.appendChild(name);
@@ -5719,8 +5769,8 @@ const pillVoice = document.getElementById('pill-voice');
           wGrid.appendChild(wCard);
         }
         witnessSec.appendChild(wGrid);
+        notebookList.appendChild(witnessSec);
       }
-      notebookList.appendChild(witnessSec);
     }
 
     if (notebookDeductionBoard) {
@@ -5730,9 +5780,8 @@ const pillVoice = document.getElementById('pill-voice');
         const isSolved = st.solvedGatesSet.has(gId);
         const card = document.createElement('article');
         card.className = `deduction-gate-card ${isSolved ? 'is-solved' : ''}`;
-        const actTag = g.actLabel || g.code || gId.toUpperCase();
         const [subject, question] = questions[gId] || ['Ghi chép', ''];
-        const gTitle = isSolved ? g.title : subject;
+        const gTitle = subject;
         const gQuestion = isSolved ? '' : question;
         const solvedConclusion =
           (g.conclusionTitle && g.conclusionText
@@ -5742,8 +5791,8 @@ const pillVoice = document.getElementById('pill-voice');
         card.innerHTML = `
           <div class="deduction-gate-head">
             <div>
-              <div class="deduction-gate-act">${actTag} ${
-                isSolved ? '· ✓ ĐÃ CĂNG DÂY TRÊN TƯỜNG LÒ GẠCH' : '· CHỜ GHIM TẠI TƯỜNG LÒ GẠCH'
+              <div class="deduction-gate-act">${
+                isSolved ? '✓ Đã giải' : ''
               }</div>
               <h3 class="deduction-gate-title">${gTitle}</h3>
             </div>
@@ -5751,7 +5800,7 @@ const pillVoice = document.getElementById('pill-voice');
           <p class="deduction-gate-question">${gQuestion}</p>
           ${
             isSolved && solvedConclusion
-              ? `<div class="deduction-feedback is-conclusion">${solvedConclusion}</div>`
+              ? `<details class="deduction-feedback is-conclusion"><summary>Xem kết luận</summary>${solvedConclusion}</details>`
               : ''
           }
         `;
@@ -5796,7 +5845,7 @@ const pillVoice = document.getElementById('pill-voice');
     }
     hud?.classList.add('is-inspector-open');
     inspectorPanel.classList.remove('hidden');
-    releasePointerLockForInspector();
+    releasePointerLockForUi();
   }
 
   function showInspector(tag, title, body) {
@@ -5939,7 +5988,7 @@ const pillVoice = document.getElementById('pill-voice');
     if (mobileControls.isTouchActive()) {
       updateMobilePlate({clueId, title:rec.title, body:activeTab.body, washedSilk, keepCurrentTab});
     }
-    releasePointerLockForInspector();
+    releasePointerLockForUi();
   }
 
   function openKilnSafeHouseInspector(mode = 'straw_bed') {
@@ -6577,7 +6626,7 @@ const pillVoice = document.getElementById('pill-voice');
       mobileControls.setVisible(false);
       hideNpcWhisperImmediate();
       hideInteractPromptImmediate();
-      releasePointerLockForInspector();
+      releasePointerLockForUi();
       frameMeter.tick(0, false);
       propViewer.show(activeCandidate.item);
       return;
@@ -6836,7 +6885,16 @@ const pillVoice = document.getElementById('pill-voice');
     { signal: sessionSignal }
   );
 
+  document.addEventListener('pointerlockchange', () => {
+    hud.classList.toggle('has-look-lock', document.pointerLockElement === canvas);
+  }, { signal: sessionSignal });
+
   controls.addEventListener('lock', () => {
+    // An earlier request can finish after a choice dialog has taken focus.
+    if (storyDialog.open) {
+      controls.unlock();
+      return;
+    }
     hadPointerLock = true;
     isExploringVillage = true;
     startOverlay.classList.add('hidden');
@@ -6847,8 +6905,8 @@ const pillVoice = document.getElementById('pill-voice');
   });
 
   controls.addEventListener('unlock', () => {
-    if (suppressUnlockPauseForInspector || isInspectorOpen()) {
-      suppressUnlockPauseForInspector = false;
+    if (suppressUiUnlockPause || isInspectorOpen()) {
+      suppressUiUnlockPause = false;
       return;
     }
     const modalOpen =
@@ -7032,6 +7090,18 @@ const pillVoice = document.getElementById('pill-voice');
     if (e.code === 'KeyM') {
       e.preventDefault();
       toggleMapModal();
+      return;
+    }
+    // While locked, the browser routes mouse clicks to the 3D canvas, even over HUD buttons.
+    if (e.code === 'KeyB' && !isTyping && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey &&
+        isExploringVillage && !isInspectorOpen() && !isMobileTouchGpu() && !isInCutsceneCameraControl) {
+      e.preventDefault();
+      if (document.pointerLockElement === canvas) {
+        isDraggingLook = isZooming = false;
+        releasePointerLockForUi();
+      } else {
+        safeRequestPointerLock();
+      }
       return;
     }
     if (e.code === 'KeyP') {
@@ -7532,7 +7602,10 @@ const pillVoice = document.getElementById('pill-voice');
       );
     // Static DOM overlays remain interactive without redrawing the village.
     // Let the wall camera move first, and keep live conversations and films animated.
-    const sheet = !isPrologueActive && mobileControls.isTouchActive() && !storyDialog.open &&
+    const touchSheet = mobileControls.isTouchActive();
+    const staticDesktopSheet = !isExploringVillage && !isBrickWallOpen() &&
+      (!mapModal.classList.contains('hidden') || !notebookModal.classList.contains('hidden'));
+    const sheet = !isPrologueActive && (touchSheet || staticDesktopSheet) && !storyDialog.open &&
       (isBrickWallOpen() ? brickWallModal :
        !notebookModal.classList.contains('hidden') ? notebookModal :
        !mapModal.classList.contains('hidden') ? mapModal :
@@ -8056,7 +8129,11 @@ const pillVoice = document.getElementById('pill-voice');
     // never toggle `TONE_MAPPING` #defines (eliminating the 11.65s [G] shader-recompile freeze!).
     try {
       if (composer) composer.render();
-      else renderer.render(scene, camera);
+      else {
+        renderer.render(scene, camera);
+        lastSceneCalls = renderer.info.render.calls;
+        lastSceneTriangles = renderer.info.render.triangles;
+      }
     } finally {
       if (shot.active) {
         camera.quaternion.copy(shot.player);
@@ -8610,30 +8687,10 @@ const pillVoice = document.getElementById('pill-voice');
       width: canvas.width, height: canvas.height,
     }),
     getPerfStats() {
-      // Measure real scene drawCalls & triangles into offscreen scene target (avoids null-target TONE_MAPPING recompile!)
-      let sceneCalls = 0;
-      let sceneTris = 0;
-      if (composer) {
-        const targetRt = screenSpaceFogActive && msaaSceneRt ? msaaSceneRt : composer.readBuffer;
-        const prevMask = camera.layers.mask;
-        camera.layers.enableAll();
-        renderer.setRenderTarget(targetRt);
-        renderer.render(scene, camera);
-        renderer.setRenderTarget(null);
-        camera.layers.mask = prevMask;
-        sceneCalls = renderer.info.render.calls;
-        sceneTris = renderer.info.render.triangles;
-      } else {
-        renderer.render(scene, camera);
-        sceneCalls = renderer.info.render.calls;
-        sceneTris = renderer.info.render.triangles;
-      }
-      const t0 = performance.now();
-      for (let i = 0; i < 3; i++) {
-        if (composer) composer.render();
-        else renderer.render(scene, camera);
-      }
-      const avgMs = (performance.now() - t0) / 3;
+      // Reading telemetry must never submit an extra WebGL frame.
+      let totalMs = 0;
+      for (let i = 0; i < rafSampleCount; i++) totalMs += rafDeltaRing[i];
+      const avgMs = rafSampleCount ? totalMs / rafSampleCount : 0;
       const rafStats = getRealRafPercentiles();
       return {
         avgFrameMs: +avgMs.toFixed(2),
@@ -8642,8 +8699,8 @@ const pillVoice = document.getElementById('pill-voice');
         qualityTier: highQualityPost ? 'cinematic' : 'light',
         effectiveDpr: +currentEffectiveDpr.toFixed(2),
         dynamicResScale: +dynamicResScale.toFixed(2),
-        drawCalls: sceneCalls,
-        triangles: sceneTris,
+        drawCalls: lastSceneCalls,
+        triangles: lastSceneTriangles,
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
       };

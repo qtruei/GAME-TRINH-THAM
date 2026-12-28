@@ -165,7 +165,7 @@ public sealed class VillageWorldService : IVillageWorldService
         new(
             "ba-kien",
             "KHU IV",
-            "Dinh Thự Quan Viên Họ Trần (Kiến Trúc Gia Tộc Bắc Bộ)",
+            "Dinh Bá Kiến",
             "Quần thể dinh thự chữ Môn hướng Đông Nam chuẩn mực: Cổng Tam Quan 8 mái, Bình phong cuốn thư chắn trực xung, bể cạn non bộ, hàng cau trước sân và Chính Đường 5 gian.",
             new Vec3Dto(-36.5, 0, -22.5),
             new Vec3Dto(-20.2, 0, -14.8),

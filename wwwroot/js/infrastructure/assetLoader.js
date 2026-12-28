@@ -1395,6 +1395,8 @@ export class VillageAssetManager {
       }
 
       const sectorMeshes = [];
+      const hasColors = globalIndices.some((gi) => transforms[gi]?.color !== undefined);
+      const tmpInstCol = hasColors ? new THREE.Color() : null;
       for (const part of subParts) {
         const partLocal = new THREE.Matrix4().multiplyMatrices(normBase, part.relMat);
         const instMesh = new THREE.InstancedMesh(part.geometry, part.material, globalIndices.length);
@@ -1402,31 +1404,34 @@ export class VillageAssetManager {
         instMesh.receiveShadow = receiveShadow;
         instMesh.userData.globalIndices = globalIndices;
 
-        const hasColors = globalIndices.some((gi) => transforms[gi]?.color !== undefined);
-        const tmpInstCol = hasColors ? new THREE.Color() : null;
-        for (let localIdx = 0; localIdx < globalIndices.length; localIdx++) {
-          const t = transforms[globalIndices[localIdx]];
-          pos.set(t.x, t.y, t.z);
-          euler.set(t.rx || 0, t.ry || 0, t.rz || 0);
-          quat.setFromEuler(euler);
-          const s = t.scale ?? 1.0;
-          scl.set(s * (t.sx ?? 1), s * (t.sy ?? 1), s * (t.sz ?? 1));
-          instMat.compose(pos, quat, scl);
+        group.add(instMesh);
+        const entry = { instMesh, partLocal };
+        instancedParts.push(entry);
+        sectorMeshes.push(entry);
+      }
+
+      // All submeshes share the transform of this instance. Compose it once.
+      for (let localIdx = 0; localIdx < globalIndices.length; localIdx++) {
+        const t = transforms[globalIndices[localIdx]];
+        pos.set(t.x, t.y, t.z);
+        euler.set(t.rx || 0, t.ry || 0, t.rz || 0);
+        quat.setFromEuler(euler);
+        const s = t.scale ?? 1.0;
+        scl.set(s * (t.sx ?? 1), s * (t.sy ?? 1), s * (t.sz ?? 1));
+        instMat.compose(pos, quat, scl);
+        if (tmpInstCol) tmpInstCol.set(t.color !== undefined ? t.color : 0xffffff);
+        for (const { instMesh, partLocal } of sectorMeshes) {
           finalMat.multiplyMatrices(instMat, partLocal);
           instMesh.setMatrixAt(localIdx, finalMat);
-          if (tmpInstCol) {
-            tmpInstCol.set(t.color !== undefined ? t.color : 0xffffff);
-            instMesh.setColorAt(localIdx, tmpInstCol);
-          }
+          if (tmpInstCol) instMesh.setColorAt(localIdx, tmpInstCol);
         }
+      }
+      for (const { instMesh } of sectorMeshes) {
         instMesh.instanceMatrix.needsUpdate = true;
         if (instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
         instMesh.computeBoundingSphere();
         instMesh.matrixAutoUpdate = false;
         instMesh.updateMatrix();
-        group.add(instMesh);
-        instancedParts.push({ instMesh, partLocal });
-        sectorMeshes.push({ instMesh, partLocal });
       }
 
       const sectorObj = {

@@ -638,7 +638,7 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
   smokeInstGeo.attributes.position = smokeBaseGeo.attributes.position;
   smokeInstGeo.attributes.uv = smokeBaseGeo.attributes.uv;
 
-  const smokeSourceDataArr = new Float32Array(maxTotalPuffs * 4); // x, y, z, activeIntensity
+  const smokeSourceDataArr = new Float32Array(maxSmokeSources * 4); // x, y, z, activeIntensity
   const smokePuffMetaArr = new Float32Array(maxTotalPuffs * 2); // baseAge, driftSeed
   for (let s = 0; s < maxSmokeSources; s++) {
     for (let i = 0; i < puffsPerSource; i++) {
@@ -647,7 +647,7 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
       smokePuffMetaArr[idx * 2 + 1] = ((idx * 2.399963) % (Math.PI * 2));
     }
   }
-  const smokeSourceAttr = new THREE.InstancedBufferAttribute(smokeSourceDataArr, 4);
+  const smokeSourceAttr = new THREE.InstancedBufferAttribute(smokeSourceDataArr, 4, false, puffsPerSource);
   const smokeMetaAttr = new THREE.InstancedBufferAttribute(smokePuffMetaArr, 2);
   smokeInstGeo.setAttribute('aSourceData', smokeSourceAttr);
   smokeInstGeo.setAttribute('aPuffMeta', smokeMetaAttr);
@@ -721,46 +721,32 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
   root.add(smokeMesh);
 
   let cachedSmokeCount = -1;
-  const cachedSmokeSnap = new Float32Array(maxSmokeSources * 4);
+  // One GPU record per hearth. Each group of nine instances shares that record.
   function syncSmokeSourcesIfNeeded() {
     const srcs = registry.smokeSources;
     const count = Math.min(srcs.length, maxSmokeSources);
-    let dirty = count !== cachedSmokeCount;
-    for (let s = 0; s < count; s++) {
-      const src = srcs[s];
-      const sx = src.pos.x;
-      const sy = src.pos.y;
-      const sz = src.pos.z;
-      const sw = src.disabled ? 0.0 : src.intensity;
-      const b = s * 4;
-      if (
-        !dirty &&
-        (cachedSmokeSnap[b] !== sx ||
-          cachedSmokeSnap[b + 1] !== sy ||
-          cachedSmokeSnap[b + 2] !== sz ||
-          cachedSmokeSnap[b + 3] !== sw)
-      ) {
-        dirty = true;
-      }
-      if (dirty) {
-        cachedSmokeSnap[b] = sx;
-        cachedSmokeSnap[b + 1] = sy;
-        cachedSmokeSnap[b + 2] = sz;
-        cachedSmokeSnap[b + 3] = sw;
-        for (let i = 0; i < puffsPerSource; i++) {
-          const pOff = (s * puffsPerSource + i) * 4;
-          smokeSourceDataArr[pOff] = sx;
-          smokeSourceDataArr[pOff + 1] = sy;
-          smokeSourceDataArr[pOff + 2] = sz;
-          smokeSourceDataArr[pOff + 3] = sw;
-        }
-      }
+    let dirty = false;
+    for (let i = 0; i < count; i++) {
+      const src = srcs[i];
+      // Compare at the same precision WebGL receives, including decimal coordinates.
+      const x = Math.fround(src.pos.x);
+      const y = Math.fround(src.pos.y);
+      const z = Math.fround(src.pos.z);
+      const intensity = src.disabled ? 0 : Math.fround(src.intensity);
+      const b = i * 4;
+      if (smokeSourceDataArr[b] === x && smokeSourceDataArr[b + 1] === y &&
+          smokeSourceDataArr[b + 2] === z && smokeSourceDataArr[b + 3] === intensity) continue;
+      smokeSourceDataArr[b] = x;
+      smokeSourceDataArr[b + 1] = y;
+      smokeSourceDataArr[b + 2] = z;
+      smokeSourceDataArr[b + 3] = intensity;
+      dirty = true;
     }
-    if (dirty) {
+    if (count !== cachedSmokeCount) {
       cachedSmokeCount = count;
       smokeInstGeo.instanceCount = count * puffsPerSource;
-      smokeSourceAttr.needsUpdate = true;
     }
+    if (dirty) smokeSourceAttr.needsUpdate = true;
   }
   syncSmokeSourcesIfNeeded();
 

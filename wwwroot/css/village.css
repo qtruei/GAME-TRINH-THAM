@@ -3720,6 +3720,18 @@ html:not(.is-mobile-touch) .survival-belt-row {
   border: 1px solid rgba(196, 154, 82, 0.44);
 }
 
+html:not(.is-mobile-touch) .hud.has-look-lock .survival-belt-row::after {
+  content: "B · Hiện con trỏ";
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  padding: 3px 7px;
+  color: #f4dfb4;
+  background: rgba(16, 12, 8, 0.9);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 html:not(.is-mobile-touch) .hud.is-inspector-open .survival-belt-row {
   display: none !important;
 }
@@ -4485,3 +4497,114 @@ html.is-mobile-touch .mobile-sketch-slot select {
   position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0;
 }
 html.is-mobile-touch [data-wall=gates] .mw-fill {grid-column:1/-1;}
+
+/* Compact field HUD: preserve full names for screen readers and keyboard focus. */
+#hud .hud-symbol { flex:none; color:#f1ce8c; }
+#hud .watch-period, #hud .hud-action-name {
+  position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
+  clip-path:inset(50%); white-space:nowrap;
+}
+#hud #banana-stealth-badge { display:none; }
+#hud .interactive-pill, #hud .survival-belt-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+#hud button:focus-visible { outline:2px solid #ffda89; outline-offset:3px; }
+html:not(.is-mobile-touch) #hud #pill-silver-coins.is-empty,
+html:not(.is-mobile-touch) #hud #meter-stamina.is-full { display:none; }
+#hud .survival-meter-head { font-size:12px; }
+html:not(.is-mobile-touch) #hud :is(.zone-card,.compass-card,.survival-meters-card,.survival-belt-row,.status-stack,.survival-top-row) {
+  border:0; border-radius:6px; background:rgba(15,13,10,.77); box-shadow:0 2px 12px #0003;
+}
+html:not(.is-mobile-touch) #hud .zone-card {
+  display:flex; align-items:center; gap:8px; width:max-content; max-width:275px; padding:9px 12px;
+}
+html:not(.is-mobile-touch) #hud .zone-code { font-size:11px; letter-spacing:.04em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+html:not(.is-mobile-touch) #hud .zone-name { margin:0; font-size:14px; -webkit-line-clamp:1; }
+html:not(.is-mobile-touch) #hud .compass-card { background:linear-gradient(90deg,transparent,#130f0abf 22% 78%,transparent); padding:8px 35px; box-shadow:none; }
+html:not(.is-mobile-touch) #hud .stealth-hud-bar { top:56px; width:212px; gap:0; }
+html:not(.is-mobile-touch) #hud .survival-top-row { flex-flow:row wrap; gap:4px; border-radius:6px 6px 0 0; padding:8px 10px 4px; }
+html:not(.is-mobile-touch) #hud :is(.survival-watch-pill,.stealth-alert-pill) {
+  flex:auto; width:auto; padding:0; border:none; font-size:12px; background:none; box-shadow:none;
+}
+html:not(.is-mobile-touch) #hud #stealth-alert-pill:not([data-alert="calm"]) { width:100%; color:#ffba82; font-weight:700; }
+html:not(.is-mobile-touch) #hud .survival-meters-card { border-radius:0 0 6px 6px; padding:5px 10px 10px; gap:7px; }
+html:not(.is-mobile-touch) #hud .survival-meter-item { display:grid; align-items:center; grid-template-columns:64px 1fr 35px; gap:6px; }
+html:not(.is-mobile-touch) #hud .survival-meter-head { display:contents; }
+html:not(.is-mobile-touch) #hud #meter-stamina:has(.is-exhausted) { grid-template-columns:52px 1fr 90px; }
+html:not(.is-mobile-touch) #hud .survival-meter-name { grid-column:1; font-size:12px; color:#f3e5cd; }
+html:not(.is-mobile-touch) #hud .survival-meter-val { grid-column:3; grid-row:1; text-align:right; font:600 12px var(--font-sans); }
+html:not(.is-mobile-touch) #hud .survival-track { grid-column:2; grid-row:1; width:100%; height:4px; margin:0; border:0; }
+html:not(.is-mobile-touch) #hud .sobriety-description { display:none; }
+html:not(.is-mobile-touch) #hud .status-stack,
+html:not(.is-mobile-touch) #hud .survival-belt-row { display:flex; width:max-content; max-width:none; padding:4px; gap:2px; }
+html:not(.is-mobile-touch) #hud .hud-top :is(.interactive-pill,.survival-belt-btn,.survival-coin-pill) {
+  background:transparent; border:none; box-shadow:none; padding:6px 9px; min-height:34px; color:#ffefd9;
+}
+html:not(.is-mobile-touch) #hud .hud-top button:is(:hover,:focus-visible) { background:#ad7b394d; border-radius:4px; }
+html:not(.is-mobile-touch) #hud .hud-top kbd { font:600 11px var(--font-sans); border:0; background:#ffffff14; border-radius:3px; padding:2px 5px; color:#e4cfaa; }
+html:not(.is-mobile-touch) #hud.has-look-lock .survival-belt-row::after { content:"B · Hiện chuột"; border-radius:4px; }
+html:not(.is-mobile-touch) #hud.is-inspector-open .survival-belt-row { display:none; }
+html.is-mobile-touch #survival-belt .hud-action-name { position:static; clip-path:none; width:auto; height:auto; }
+html.is-mobile-touch #survival-belt .hud-symbol { display:none; }
+html.is-mobile-touch #hud .survival-meter-head { font-size:11px; }
+#map-modal .eyebrow, #notebook-modal .eyebrow { display:none; }
+#map-modal .modal-sheet { width:min(760px,94vw); }
+#map-modal .zone-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+#map-modal .zone-tile { border-radius:5px; padding:12px; min-height:54px; }
+#map-modal .zone-tile-title { font-size:16px; }
+#map-modal .zone-tile-code { font:500 11px var(--font-sans); }
+#map-modal .zone-tile.is-current-zone .zone-tile-code::before { content:"◆  "; }
+#map-modal .zone-tile.is-selected { outline:1px solid #e4b866; outline-offset:-1px; }
+@media(max-width:600px){ #map-modal .zone-grid {grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-height:540px){ #map-modal .zone-tile {padding:6px 9px;} #map-modal .zone-tile-title {font-size:14px;} }
+
+/* Case desk: one question at a time, with the charge sheet on its own page. */
+#brick-wall-modal :is(.brick-wall-eyebrow,.brick-wall-safe-note),
+#brick-wall-modal .brick-wall-sobriety-banner.is-golden,
+#brick-wall-modal .deduction-gate-act:empty,
+#brick-wall-modal .deduction-gate-question:empty,
+#notebook-modal .deduction-gate-question:empty,
+html.is-mobile-touch :is(.case-tabs,.case-steps,.case-pick) {display:none}
+:is(.deduction-feedback,.witness-note-card) summary { cursor:pointer; color:#f3cb88; }
+.witness-note-card summary { display:list-item; }
+#brick-wall-modal .brick-wall-title {margin:0}
+#brick-wall-modal .brick-wall-header {padding-bottom:8px}
+html:not(.is-mobile-touch) [data-case-page=match] :is(#brick-wall-suspects-strip,#brick-wall-indictment-box),
+html:not(.is-mobile-touch) [data-case-page=charge] :is(.brick-wall-board-col,.brick-wall-section-head,.case-steps,#brick-wall-gates-grid),
+html:not(.is-mobile-touch) [data-case-page] #brick-wall-gates-grid > :not(.case-current) {display:none}
+[data-case-page=charge] .brick-wall-layout {display:block}
+[data-case-page=charge] .indictment-scroll-box {max-width:760px;margin:auto;width:100%}
+.case-tabs,.case-steps {display:flex;gap:6px;margin:10px 0 0}
+.case-steps {display:grid;grid-template-columns:1fr 1fr;margin:0}
+.case-tabs button,.case-steps button,.case-pick {
+  border:1px solid #99714a; background:#261812; color:#edd6b6;
+  font:600 14px/1.3 var(--font-sans); padding:9px 15px; cursor:pointer; border-radius:5px;
+}
+.case-tabs button[aria-pressed=true],.case-steps button[aria-pressed=true] {
+  background:#e1bb80; border-color:#f3d096; color:#261509;
+}
+.case-tabs button:hover,.case-steps button:hover,.case-pick:hover:not(:disabled) {border-color:#ffe1a1}
+[data-case-page] .brick-wall-layout {grid-template-columns:minmax(0,1.9fr) minmax(310px,1fr)}
+[data-case-page] .brick-wall-gates-col {position:sticky;top:0;min-width:0}
+[data-case-page] .brick-wall-cards-grid {grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+[data-case-page] .brick-wall-section-head {margin:0 0 6px;font-size:14px}
+[data-case-page] .brick-wall-canvas-wrap {padding:8px}
+.case-sketch {position:relative;min-width:0}
+.case-sketch .brick-pin-card {width:100%;height:100%;padding:6px;transform:none;display:flex;flex-direction:column;align-items:center}
+.case-sketch .brick-sketch-frame {height:clamp(52px,8vh,86px);margin:0}
+.case-sketch .brick-pin-title {font-size:13px;line-height:1.2;margin:5px 0 0;text-align:center}
+.case-pick {position:absolute;right:2px;top:2px;z-index:6;width:32px;height:32px;padding:0;border-radius:50%;font-size:20px}
+.case-pick[aria-pressed=true] {background:#96331e;color:white;border:2px solid #ffd787;font-size:16px}
+.case-pick:disabled {opacity:.35;cursor:default}
+.case-sketch:has(.case-pick[aria-pressed=true]) .brick-pin-card {outline:3px solid #f5ba54}
+[data-case-page] .deduction-slots-row {display:grid;grid-template-columns:1fr;gap:7px}
+[data-case-page] .deduction-slot-select {width:100%;min-width:0;font-size:15px;padding:9px}
+[data-case-page] .deduction-gate-actions button {width:100%;padding:10px}
+[data-case-page] .deduction-gate-actions button:disabled {opacity:.7}
+[data-case-page] .deduction-gate-card:not(.is-solved) .deduction-gate-title {display:none}
+[data-case-page] .deduction-gate-question {font:600 18px/1.35 var(--font-serif);color:#f9deb4}
+@media (max-width:1080px) {
+  [data-case-page] .brick-wall-cards-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:760px) {
+  [data-case-page] .brick-wall-layout {grid-template-columns:1fr}
+  [data-case-page] .brick-wall-gates-col {position:static;grid-row:1}
+}

@@ -80,15 +80,9 @@
                     </div>
 
                     <div id="survival-belt" class="survival-belt-row">
-                        <button id="btn-belt-wine" type="button" class="survival-belt-btn" title="Nhấp ngụm rượu đầm tay (+24 Độ Rượu)">
-                            Rượu <strong id="belt-wine-count">2</strong> <kbd>1</kbd>
-                        </button>
-                        <button id="shard-hint-pill" type="button" class="survival-belt-btn shard-hint-pill" title="Ném Cơm nguội / Xương dụ chó dữ ăn 24s">
-                            Cơm dụ chó <strong id="belt-bait-count">2</strong> <kbd>R</kbd>
-                        </button>
-                        <button id="btn-belt-feign" type="button" class="survival-belt-btn" title="Giả say lăn vệ đường đánh lừa tuần đinh ngoài làng">
-                            Giả say <kbd>X</kbd>
-                        </button>
+                        <button id="btn-belt-wine" type="button" class="survival-belt-btn" aria-keyshortcuts="1" title="Rượu (1)"><svg class="hud-symbol" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v5c-5 3-6 9-2 13h8c4-4 3-10-2-13V3M6 14h12M9 7h6"/></svg><span class="hud-action-name">Rượu</span> <strong id="belt-wine-count">2</strong> <kbd>1</kbd></button>
+                        <button id="shard-hint-pill" type="button" class="survival-belt-btn shard-hint-pill" aria-keyshortcuts="R" title="Cơm dụ chó (R)"><svg class="hud-symbol" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20c0 5-5 9-10 9S2 16 2 11zM4 11c0-3 2-5 5-5 1-4 7-3 8 0 3 0 4 3 4 5M8 21h8"/></svg><span class="hud-action-name">Cơm dụ chó</span> <strong id="belt-bait-count">2</strong> <kbd>R</kbd></button>
+                        <button id="btn-belt-feign" type="button" class="survival-belt-btn" aria-keyshortcuts="X" title="Giả say (X)"><svg class="hud-symbol" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19h20M3 14a3 3 0 1 1 6 0 3 3 0 1 1-6 0M10 16l5-5 6 5M12 4h6l-6 4h6"/></svg><span class="hud-action-name">Giả say</span>  <kbd>X</kbd></button>
                         <div id="pill-silver-coins" class="survival-coin-pill" title="Hào bạc trắng đút lót nhân chứng">
                             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"><circle cx="8" cy="8" r="6.5"/><path d="M6 6h4v4H6z"/></svg> <strong id="belt-coin-count">0</strong> hào
                         </div>
@@ -97,15 +91,9 @@
             </div>
 
             <div class="status-stack">
-                <button id="btn-notebook" type="button" class="status-pill interactive-pill">
-                    <span class="desktop-detail">Manh mối:</span><span class="phone-detail">Sổ</span> <strong id="clue-counter">0</strong> <kbd>Tab</kbd>
-                </button>
-                <button id="btn-map" type="button" class="status-pill interactive-pill">
-                    Địa đồ<span class="desktop-detail"> 11 khu</span> <kbd>M</kbd>
-                </button>
-                <button id="btn-pause-menu" type="button" class="status-pill interactive-pill">
-                    Menu <kbd>P</kbd>
-                </button>
+                <button id="btn-notebook" type="button" class="status-pill interactive-pill" aria-keyshortcuts="Tab" title="Sổ tay (Tab)"><svg class="hud-symbol" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h13a2 2 0 0 1 2 2v16H5a2 2 0 0 1 0-4h15M3 19V5a2 2 0 0 1 2-2M8 3v14m3-9h5m-5 4h3"/></svg><span class="hud-action-name">Sổ tay</span> <strong id="clue-counter">0</strong> <kbd>Tab</kbd></button>
+                <button id="btn-map" type="button" class="status-pill interactive-pill" aria-keyshortcuts="M" title="Bản đồ (M)"><svg class="hud-symbol" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3zM9 3v15m6-12v15"/></svg><span class="hud-action-name">Bản đồ</span>  <kbd>M</kbd></button>
+                <button id="btn-pause-menu" type="button" class="status-pill interactive-pill" aria-keyshortcuts="P" title="Tạm dừng (P)"><svg class="hud-symbol" width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg><span class="hud-action-name">Tạm dừng</span>  <kbd>P</kbd></button>
             </div>
         </header>
 
@@ -128,7 +116,7 @@
             <div id="inspector-actions" class="inspector-actions hidden"></div>
             <div id="inspector-checkpoint-toast" class="inspector-checkpoint-toast hidden" role="status"></div>
             <div class="inspector-footer">
-                Nhấn <kbd>Q</kbd> đóng · <kbd>1</kbd> nhấp rượu · <kbd>F</kbd> đổi 3 nấc đèn dầu · <kbd>Tab</kbd> Vạt Áo &amp; Trí Nhớ (về Lò Gạch ghim Tường Phá Án)
+                <kbd>Q</kbd> Đóng · <kbd>Tab</kbd> Sổ tay
             </div>
         </section>
     </div>
@@ -169,11 +157,11 @@
                     <span class="menu-rail-meta">Tổng quan</span>
                 </button>
                 <button id="btn-menu-notebook" type="button" class="menu-rail-btn menu-shortcut-btn">
-                    <span class="menu-rail-label">Vạt Áo &amp; Trí Nhớ</span>
+                    <span class="menu-rail-label">Sổ tay</span>
                     <kbd>Tab</kbd>
                 </button>
                 <button id="btn-menu-map" type="button" class="menu-rail-btn menu-shortcut-btn">
-                    <span class="menu-rail-label">Địa đồ 11 khu</span>
+                    <span class="menu-rail-label">Bản đồ</span>
                     <kbd>M</kbd>
                 </button>
                 <div class="menu-rail-divider" aria-hidden="true"></div>
@@ -182,7 +170,7 @@
                     <span class="menu-rail-meta">Âm thanh · Đồ họa</span>
                 </button>
                 <button type="button" class="menu-rail-btn menu-tab-btn" data-menu-tab="controls" aria-selected="false">
-                    <span class="menu-rail-label">Bảng điều khiển</span>
+                    <span class="menu-rail-label">Phím tắt</span>
                     <span class="menu-rail-meta">Phím tắt</span>
                 </button>
                 <button id="btn-replay-intro" type="button" class="secondary-btn intro-replay-hero-btn menu-rail-btn menu-replay-btn">
@@ -195,7 +183,7 @@
                 <section class="menu-panel is-active" data-menu-panel="briefing" aria-label="Hồ sơ vụ án">
                     <div class="menu-panel-head">
                         <span class="menu-panel-kicker">Hồ sơ điều tra · Canh Tư</span>
-                        <h2 class="menu-panel-title">Tình trạng hiện tại</h2>
+                        <h2 class="menu-panel-title">Tiến độ</h2>
                     </div>
                     <div class="menu-location-card">
                         <div class="menu-location-meta">
@@ -207,15 +195,15 @@
                     </div>
                     <div class="menu-telemetry-grid">
                         <div class="menu-stat-card">
-                            <span class="menu-stat-label">Thời hạn 72 giờ</span>
+                            <span class="menu-stat-label">Còn lại</span>
                             <strong id="menu-stat-watch" class="menu-stat-value">Còn 72 giờ · Đêm 1</strong>
                         </div>
                         <div class="menu-stat-card">
-                            <span class="menu-stat-label">Manh mối thu thập</span>
+                            <span class="menu-stat-label">Manh mối</span>
                             <strong id="menu-stat-clues" class="menu-stat-value">0 / 19</strong>
                         </div>
                         <div class="menu-stat-card">
-                            <span class="menu-stat-label">Độ rượu (Vùng vàng 26–65%)</span>
+                            <span class="menu-stat-label">Rượu · Vùng vàng 26–65%</span>
                             <strong id="menu-stat-sobriety" class="menu-stat-value">74 · Say</strong>
                             <div class="menu-meter-track"><div id="menu-bar-sobriety" class="menu-meter-fill is-sobriety" style="width:74%"></div></div>
                         </div>
@@ -293,12 +281,12 @@
                             <h3 class="menu-control-group-title">Điều tra &amp; Vật phẩm</h3>
                             <div class="menu-control-row"><span class="menu-control-keys"><kbd>E</kbd></span><span class="menu-control-desc">Khám xét · Hỏi chuyện · Ghim Tường Lò Gạch</span></div>
                             <div class="menu-control-row"><span class="menu-control-keys"><kbd>F</kbd></span><span class="menu-control-desc">Đổi 3 nấc đèn dầu</span></div>
-                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>1</kbd></span><span class="menu-control-desc">Nhấp rượu giữ Vùng Vàng</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>1</kbd></span><span class="menu-control-desc">Nhấp rượu · B bật/tắt con trỏ để chọn vật phẩm</span></div>
                             <div class="menu-control-row"><span class="menu-control-keys"><kbd>R</kbd></span><span class="menu-control-desc">Ném cơm nguội dụ chó dữ</span></div>
                         </div>
                         <div class="menu-control-group">
                             <h3 class="menu-control-group-title">Hồ sơ &amp; Hệ thống</h3>
-                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>Tab</kbd></span><span class="menu-control-desc">Vạt Áo &amp; Trí Nhớ</span></div>
+                            <div class="menu-control-row"><span class="menu-control-keys"><kbd>Tab</kbd></span><span class="menu-control-desc">Sổ tay</span></div>
                             <div class="menu-control-row"><span class="menu-control-keys"><kbd>M</kbd></span><span class="menu-control-desc">Địa đồ 11 khu</span></div>
                             <div class="menu-control-row"><span class="menu-control-keys"><kbd>P</kbd></span><span class="menu-control-desc">Mở / đóng Menu tạm dừng</span></div>
                             <div class="menu-control-row"><span class="menu-control-keys"><kbd>N</kbd><kbd>V</kbd><kbd>G</kbd></span><span class="menu-control-desc">Âm thanh · Lời thoại · Đồ họa</span></div>
@@ -309,7 +297,7 @@
 
             <footer class="menu-footer">
                 <div class="menu-footer-hints">
-                    <span class="menu-boot-hint">Nhấn <kbd>Enter</kbd> để bước vào đêm Canh Tư</span>
+                    <span class="menu-boot-hint"><kbd>Enter</kbd> Vào làng</span>
                     <span class="menu-pause-hint"><kbd>↑</kbd><kbd>↓</kbd> Chọn mục · <kbd>Enter</kbd> Xác nhận · <kbd>P</kbd> Quay lại làng</span>
                 </div>
                 <div class="menu-footer-stamp">Đại Hoàng · Hà Nam · 1941</div>
@@ -323,7 +311,7 @@
             <div class="modal-header">
                 <div>
                     <p class="eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ (SINH TỒN 72 GIỜ)</p>
-                    <h2 id="notebook-heading">Vạt Áo Tang Vật &amp; Trí Nhớ Tạm Thời (19 Manh Mối)</h2>
+                    <h2 id="notebook-heading">Sổ tay</h2>
                 </div>
                 <button id="btn-close-notebook" type="button" class="close-btn">Đóng [Tab]</button>
             </div>
@@ -385,7 +373,7 @@
             <div class="modal-header">
                 <div>
                     <p class="eyebrow">ĐỊA ĐỒ LÀNG BẮC BỘ TỶ LỆ 1:1</p>
-                    <h2 id="map-heading">11 Phân Khu Kiến Trúc &amp; Cảnh Quan</h2>
+                    <h2 id="map-heading">Bản đồ làng</h2>
                 </div>
                 <button id="btn-close-map" type="button" class="close-btn">Đóng [M]</button>
             </div>
