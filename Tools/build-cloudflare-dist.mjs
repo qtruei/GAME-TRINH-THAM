@@ -13,47 +13,59 @@ const UNUSED_LEGACY_GLBS = new Set([
   'bakien.glb',
 ]);
 
+const WWW = path.join(ROOT, 'wwwroot');
+const layoutSrc = path.join(ROOT, 'Data', 'village-layout.json');
+const vendor = path.join(WWW, 'lib', 'three', 'addons', 'libs');
+// Only omit these exact runtimes. Keep license files, documentation and other decoders.
+const optionalRuntime = /^(?:ammo\.wasm\.(?:js|wasm)|rhino3dm\/rhino3dm(?:\.module\.js|\.js|\.wasm)|draco\/(?:gltf\/)?draco_(?:decoder\.wasm|(?:decoder|encoder|wasm_wrapper)\.js))$/;
+
+// Use CF_KEEP_VENDOR=1 for remote configs or fully computed runtime URLs.
+function needsVendor(file) {
+  if (file.endsWith('.glb')) {
+    return fs.readFileSync(file).includes('KHR_draco_mesh_compression');
+  }
+  return /\.(?:m?js|html|json|gltf)$/i.test(file)
+    && /draco|\bammo\b|rhino3dm|3dmloader/i.test(fs.readFileSync(file, 'utf8'));
+}
+const keepVendor = process.env.CF_KEEP_VENDOR === '1'
+  || (fs.existsSync(layoutSrc) && needsVendor(layoutSrc))
+  || [WWW, path.join(ROOT, 'Assets', 'Models')].some(dir =>
+    fs.existsSync(dir) && fs.readdirSync(dir, { recursive: true, withFileTypes: true }).some(entry => {
+      if (!entry.isFile() || (dir !== WWW && UNUSED_LEGACY_GLBS.has(entry.name))) return false;
+      const file = path.join(entry.parentPath, entry.name);
+      return !file.startsWith(path.join(WWW, 'lib') + path.sep) && needsVendor(file);
+    }));
+
 function copyDir(src, dst, filterFn = null) {
-  if (!fs.existsSync(src)) return { files: 0, bytes: 0, maxBytes: 0 };
+  if (!fs.existsSync(src)) return;
   fs.mkdirSync(dst, { recursive: true });
-  let files = 0;
-  let bytes = 0;
-  let maxBytes = 0;
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
     const srcPath = path.join(src, entry.name);
     const dstPath = path.join(dst, entry.name);
     if (entry.isDirectory()) {
-      const sub = copyDir(srcPath, dstPath, filterFn);
-      files += sub.files;
-      bytes += sub.bytes;
-      if (sub.maxBytes > maxBytes) maxBytes = sub.maxBytes;
+      copyDir(srcPath, dstPath, filterFn);
     } else if (entry.isFile()) {
       if (filterFn && !filterFn(entry.name, srcPath)) continue;
       fs.copyFileSync(srcPath, dstPath);
-      const sz = fs.statSync(dstPath).size;
-      files += 1;
-      bytes += sz;
-      if (sz > maxBytes) maxBytes = sz;
     }
   }
-  return { files, bytes, maxBytes };
 }
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
 
-const sWww = copyDir(path.join(ROOT, 'wwwroot'), DIST);
-const sGlb = copyDir(
+copyDir(WWW, DIST, (_, file) => keepVendor
+  || !optionalRuntime.test(path.relative(vendor, file).split(path.sep).join('/')));
+copyDir(
   path.join(ROOT, 'Assets', 'Models'),
   path.join(DIST, 'asset'),
   (name) => !UNUSED_LEGACY_GLBS.has(name)
 );
-const sKtx = copyDir(
+copyDir(
   path.join(ROOT, 'Assets', 'TerrainKtx2'),
   path.join(DIST, 'bg-grass')
 );
 
-const layoutSrc = path.join(ROOT, 'Data', 'village-layout.json');
 if (fs.existsSync(layoutSrc)) {
   fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
   fs.copyFileSync(layoutSrc, path.join(DIST, 'data', 'village-layout.json'));
@@ -94,8 +106,12 @@ const headersContent = `/asset/*
 `;
 fs.writeFileSync(path.join(DIST, '_headers'), headersContent, 'utf8');
 
-const totalFiles = sWww.files + sGlb.files + sKtx.files + 2;
-const totalMB = ((sWww.bytes + sGlb.bytes + sKtx.bytes) / (1024 * 1024)).toFixed(2);
-const maxMB = (Math.max(sWww.maxBytes, sGlb.maxBytes, sKtx.maxBytes) / (1024 * 1024)).toFixed(2);
-console.log(JSON.stringify({ dist: DIST, totalFiles, totalMB, maxMB }, null, 2));
+// Count final files once, including generated headers and optional layout overrides.
+const sizes = fs.readdirSync(DIST, { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile())
+  .map(entry => fs.statSync(path.join(entry.parentPath, entry.name)).size);
+const totalBytes = sizes.reduce((sum, size) => sum + size, 0);
+const totalMiB = (totalBytes / 1048576).toFixed(2);
+const maxMiB = (Math.max(...sizes) / 1048576).toFixed(2);
+console.log(JSON.stringify({ dist: DIST, totalFiles: sizes.length, totalBytes, totalMiB, maxMiB, keepVendor }, null, 2));
 
