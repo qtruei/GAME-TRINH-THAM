@@ -641,23 +641,26 @@ export function createArchMaterialEnhancerSuite(mats) {
               `varying vec3 vHeroWallWorld;\nvarying vec3 vHeroWallLocal;\n` +
               `float hwHash(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 41.3); return fract(p.x * p.y); }\n` +
               `float hwNoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(hwHash(i), hwHash(i+vec2(1.0,0.0)), u.x), mix(hwHash(i+vec2(0.0,1.0)), hwHash(i+vec2(1.0,1.0)), u.x), u.y); }\n` +
+              `float hwAaBrick(float c, float m){ float fw = clamp(fwidth(c), 0.0005, 0.5); float f = fract(c); float e = smoothstep(m - fw, m + fw, f) * (1.0 - smoothstep(1.0 - fw, 1.0, f)); return mix(e, 1.0 - m, smoothstep(0.26, 0.5, fw)); }\n` +
               shader.fragmentShader.replace(
                 '#include <map_fragment>',
                 `#include <map_fragment>
                 vec2 hWp = vHeroWallWorld.xz;
                 float wCoord = hWp.x * 0.78 + hWp.y * 0.63;
+                float hwFw = max(fwidth(wCoord), fwidth(vHeroWallLocal.y));
+                float hwFineAa = 1.0 - smoothstep(0.055, 0.16, hwFw);
                 float macroP = hwNoise(vec2(wCoord * 0.85, vHeroWallLocal.y * 0.95));
-                float fineP = hwNoise(vec2(wCoord * 4.6, vHeroWallLocal.y * 5.2));
+                float fineP = mix(0.5, hwNoise(vec2(wCoord * 4.6, vHeroWallLocal.y * 5.2)), hwFineAa);
                 // Soften overly harsh baked vertical black stripes into authentic aged ivory-ash plaster
                 vec3 softened = mix(diffuseColor.rgb, max(diffuseColor.rgb, vec3(0.24, 0.22, 0.19)), 0.56);
                 softened *= (0.86 + 0.26 * macroP + 0.08 * fineP);
 
-                // Subtle chipped plaster pockets exposing weathered red-brown clay bricks
+                // Subtle chipped plaster pockets exposing weathered red-brown clay bricks (fwidth anti-aliased mortar)
                 float chipN = hwNoise(vec2(wCoord * 2.1 + 3.7, vHeroWallLocal.y * 2.8)) * 0.68 + fineP * 0.32;
                 float chipZone = smoothstep(0.24, 0.45, vHeroWallLocal.y) * (1.0 - smoothstep(1.45, 2.05, vHeroWallLocal.y));
                 float isChip = smoothstep(0.73, 0.78, chipN) * chipZone;
-                float bRow = step(0.18, fract(vHeroWallLocal.y * 13.5));
-                float bCol = step(0.11, fract(wCoord * 5.2 + floor(vHeroWallLocal.y * 13.5) * 0.5));
+                float bRow = hwAaBrick(vHeroWallLocal.y * 13.5, 0.18);
+                float bCol = hwAaBrick(wCoord * 5.2 + floor(vHeroWallLocal.y * 13.5) * 0.5, 0.11);
                 vec3 oldBrick = mix(vec3(0.15, 0.13, 0.11), vec3(0.27, 0.10, 0.06), bRow * bCol);
                 softened = mix(softened, oldBrick, isChip * 0.82);
 

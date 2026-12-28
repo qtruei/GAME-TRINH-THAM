@@ -8,7 +8,8 @@ import {
 } from '../config/villageConfig.js';
 
 const GRAVITY = -20.5;
-const JUMP_VELOCITY = 6.65;
+// Clear a single step with room to spare, without vaulting metre-high walls.
+const JUMP_VELOCITY = Math.sqrt(-2 * GRAVITY * 0.70);
 const MAX_STEP_HEIGHT = 0.46;
 const STAND_CAPSULE_HEIGHT = 1.74;
 const CROUCH_CAPSULE_HEIGHT = 1.02;
@@ -342,13 +343,13 @@ export function updateBuoyantBoats(boats, playerCtrl, elapsed, dt, registry) {
       const nextGroundY = getTerrainElevation(nextX, nextZ);
       const hitWater = getWaterSurfaceAt(nextX, nextZ, nextGroundY) !== null;
 
-      if (hitWater) {
+      if (hitWater || registry.isPropBlocked?.(prop, nextX, nextZ)) {
         prop.vx *= -0.35;
         prop.vz *= -0.35;
       } else {
         const nextY = nextGroundY + (ent.yOffset || 0);
         registry.updateEntityTransform(ent.id, nextX, nextY, nextZ, ent.rotY, ent.scale, false);
-        const drag = Math.exp(-5.8 * dt);
+        const drag = Math.exp(-(prop.drag ?? 5.8) * dt);
         prop.vx *= drag;
         prop.vz *= drag;
       }
@@ -381,6 +382,8 @@ export class PlayerCapsuleController {
     this.crouchToggled = false;
     this.eyeOffset = PLAYER_CONFIG.standEyeHeight;
     this.landingDip = 0;
+    this.landingPeak = 0;
+    this.landingTime = 0;
     this.headBobPhase = 0;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
@@ -421,6 +424,7 @@ export class PlayerCapsuleController {
   }
 
   syncFromCamera(camera) {
+    this.landingPeak = this.landingDip = 0;
     this.x = camera.position.x;
     this.z = camera.position.z;
     const baseY = getTerrainElevation(this.x, this.z);
@@ -680,6 +684,7 @@ export class PlayerCapsuleController {
     const h = dt / subSteps;
     let latestWaterY = null;
     let frameSoftBumpId = null;
+    let propContactChecked = false;
 
     // Auto-clear toggled crouch when holding forward sprint in clear standing headroom (e.g. right after crawling out of Lò Gạch Cũ!)
     if (
@@ -724,6 +729,7 @@ export class PlayerCapsuleController {
     const effectiveSprint = Boolean(input.sprint) && !this.isExhausted;
 
     for (let step = 0; step < subSteps; step++) {
+      if (this.landingPeak > 0) this.landingTime += h;
       // 2A. Radius-padded ceiling headroom check + gentle auto-duck assist into low crawl archways (Lò Gạch Cũ 1.38m)
       const ceilingY = this.registry.getCeilingElevation(
         this.x,
@@ -769,15 +775,24 @@ export class PlayerCapsuleController {
       } else if (input.zoom) {
         targetSpeed = PLAYER_CONFIG.zoomSpeed * analogScale;
       } else if (effectiveSprint && moveZ > 0.25) {
-        targetSpeed = PLAYER_CONFIG.sprintSpeed;
+        targetSpeed = PLAYER_CONFIG.sprintSpeed * analogScale;
       } else {
         targetSpeed = (this.isExhausted ? PLAYER_CONFIG.walkSpeed * 0.86 : PLAYER_CONFIG.walkSpeed) * analogScale;
       }
 
+      const oldVX = this.vx;
+      const oldVZ = this.vz;
+      const dryGround = this.onGround && !inDeepSwim && this.waterDepth <= WATER_WADE_MIN_DEPTH;
       if (hasMoveInput) {
         const wishVX = wishDirX * targetSpeed;
         const wishVZ = wishDirZ * targetSpeed;
-        const accelFactor = dampFactor(this.onGround && !inDeepSwim ? 18.0 : 8.5, h);
+        // Sprint takes longer to build up. Brake before reversing a heavy stride.
+        let response = this.onGround && !inDeepSwim ? 18 : 8.5;
+        if (dryGround && !this.isCrouched) {
+          if (oldVX * wishVX + oldVZ * wishVZ < 0) response = 12;
+          else if (targetSpeed > PLAYER_CONFIG.walkSpeed) response = 10;
+        }
+        const accelFactor = dampFactor(response, h);
         this.vx += (wishVX - this.vx) * accelFactor;
         this.vz += (wishVZ - this.vz) * accelFactor;
       } else {
@@ -786,8 +801,9 @@ export class PlayerCapsuleController {
         this.vz *= damp;
       }
 
-      const candX = this.x + this.vx * h;
-      const candZ = this.z + this.vz * h;
+      // Average over the substep to keep start/stop distance stable across refresh rates.
+      const candX = this.x + (dryGround ? (oldVX + this.vx) * .5 : this.vx) * h;
+      const candZ = this.z + (dryGround ? (oldVZ + this.vz) * .5 : this.vz) * h;
       const resolved = this.registry.resolveCapsuleHorizontal(
         candX,
         candZ,
@@ -803,6 +819,11 @@ export class PlayerCapsuleController {
 
       // Project velocity onto contact wall tangent so diagonal sliding inside curved kiln rings & alleys never sticks
       if (resolved.hit) {
+        // Transfer the incoming velocity before sliding removes the contact normal.
+        if (this.onGround && !propContactChecked) {
+          this.registry.applyPlayerPropImpulses(this.x, this.z, this.vx, this.vz, PLAYER_CONFIG.collisionRadius);
+          propContactChecked = true;
+        }
         const vn = this.vx * resolved.nx + this.vz * resolved.nz;
         if (vn < 0) {
           this.vx -= resolved.nx * vn;
@@ -836,9 +857,10 @@ export class PlayerCapsuleController {
 
         if (wasDry) {
           this._swimSurfaceY = waterY;
-          if (this.vy < -2.2 && this.audio?.playWaterSplash) {
-            this.audio.playWaterSplash(Math.min(1.0, Math.abs(this.vy) / 8.0));
-          }
+          this.swimStrokeTimer = 0;
+          const plungeStrength = Math.min(1, Math.max(0.52, -this.vy / 8));
+          if (this.audio?.triggerWaterPlunge) this.audio.triggerWaterPlunge(plungeStrength);
+          else this.audio?.playWaterSplash?.(plungeStrength);
         }
 
         const targetFloatFootY = waterY - 1.22;
@@ -882,8 +904,8 @@ export class PlayerCapsuleController {
         }
 
         if (!this.onGround) {
+          this.footY += (this.vy + 0.5 * GRAVITY * h) * h;
           this.vy += GRAVITY * h;
-          this.footY += this.vy * h;
 
           // Ceiling bump check (radius-padded)
           const ceilNow = this.registry.getCeilingElevation(
@@ -909,11 +931,14 @@ export class PlayerCapsuleController {
               boatUnder.heaveVel -= Math.min(1.35, impactSpeed * 0.16);
               if (this.audio?.playWaterSplash) this.audio.playWaterSplash(0.55);
             } else if (impactSpeed > 2.4) {
-              this.landingDip = Math.min(0.16, impactSpeed * 0.018);
+              const fallHeight = (impactSpeed * impactSpeed) / (-2 * GRAVITY);
+              const impact = THREE.MathUtils.clamp((fallHeight - .15) / 2.85, 0, 1);
+              this.landingPeak = .018 + .15 * impact;
+              this.landingTime = 0;
               if (newWaterDepth > WATER_WADE_MIN_DEPTH && this.audio?.playWaterSplash) {
                 this.audio.playWaterSplash(0.65);
               } else if (this.audio?.playLandThud) {
-                this.audio.playLandThud(Math.min(1.0, impactSpeed / 9.0));
+                this.audio.playLandThud(.18 + .82 * Math.sqrt(impact));
               }
             }
           }
@@ -931,22 +956,17 @@ export class PlayerCapsuleController {
           }
         }
 
+        const prevWetMode = this.locomotionMode;
         this.locomotionMode = boatUnder
           ? 'dry'
           : newWaterDepth > WATER_WADE_MIN_DEPTH
             ? 'wade'
             : 'dry';
+        if ((prevWetMode === 'swim' || prevWetMode === 'wade') && this.locomotionMode === 'dry') {
+          this.audio?.notifyExitedWater?.();
+        }
       }
     }
-
-    // Apply micro-impulse push once per frame to movable village props (`Xe Kéo Gỗ`, baskets)
-    this.registry.applyPlayerPropImpulses(
-      this.x,
-      this.z,
-      this.vx,
-      this.vz,
-      PLAYER_CONFIG.collisionRadius
-    );
 
     const horizSpeed = Math.hypot(this.x - prevFrameX, this.z - prevFrameZ) / Math.max(dt, 0.0001);
 
@@ -954,7 +974,8 @@ export class PlayerCapsuleController {
       this.swimStrokeTimer += dt * (effectiveSprint ? 1.45 : 1.0);
       if (this.swimStrokeTimer >= 0.95) {
         this.swimStrokeTimer = 0;
-        if (this.audio?.playWaterSplash) this.audio.playWaterSplash(0.45);
+        if (this.audio?.playSwimStroke) this.audio.playSwimStroke();
+        else this.audio?.playWaterSplash?.(0.45);
       }
     }
 
@@ -965,7 +986,12 @@ export class PlayerCapsuleController {
       ? PLAYER_CONFIG.crouchEyeHeight
       : PLAYER_CONFIG.standEyeHeight;
     this.eyeOffset += (targetEye - this.eyeOffset) * dampFactor(12.5, dt);
-    this.landingDip *= Math.exp(-10.5 * dt);
+    // Critically damped knee compression peaks 75 ms after contact, then settles.
+    if (this.landingPeak > 0) {
+      const t = this.landingTime / .075;
+      this.landingDip = this.landingPeak * t * Math.exp(1 - t);
+      if (t > 10) this.landingPeak = this.landingDip = 0;
+    }
 
     const activelySprinting = Boolean(
       effectiveSprint && !this.isCrouched && hasMoveInput && moveZ > 0.25 && horizSpeed > 3.6

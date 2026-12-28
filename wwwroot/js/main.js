@@ -25,6 +25,7 @@ import {
 } from './config/villageConfig.js';
 import { PERF_LOD_CONFIG } from './config/villageArtConfig.js';
 import { WorldRegistry } from './gameplay/worldRegistry.js';
+import { createWetFootprints } from './world/wetFootprints.js';
 import {
   PlayerCapsuleController,
   updateBuoyantBoats,
@@ -63,6 +64,7 @@ import { createVoiceEngine } from './audio/voiceEngine.js';
 import {
   getForensicPlateDataUrl,
   getSuspectPortraitDataUrl,
+  preloadAllCluePhotos,
 } from './ui/forensicSketchPlates.js';
 
 async function initLangVuDai() {
@@ -354,6 +356,19 @@ const pillVoice = document.getElementById('pill-voice');
   // Create audio engine & coarse-pointer mobile controller upfront so early start-overlay taps
   // unlock iOS Safari WebAudio synchronously and mount the Mandatory Landscape Gate at t = 0ms!
   const audio = createVillageAudio();
+  // Boot and pause share the same panel. Its class also changes on Esc,
+  // touch navigation and replay, even while the render loop is suspended.
+  function syncOverlayAudio() {
+    const visible = !startOverlay.classList.contains('hidden');
+    const boot = startOverlay.classList.contains('is-boot-mode');
+    audio.setPauseMenuOpen(visible && !boot);
+    if (visible && boot) audio.setMusicState('menu');
+    else if (audio.getDirectorState().musicState === 'menu') audio.setMusicState('explore');
+  }
+  const overlayAudioObserver = new MutationObserver(syncOverlayAudio);
+  overlayAudioObserver.observe(startOverlay, { attributes: true, attributeFilter: ['class'] });
+  sessionSignal.addEventListener('abort', () => overlayAudioObserver.disconnect(), { once: true });
+  syncOverlayAudio();
   const voice = createVoiceEngine({
     getAudioContext: () => {
       audio.ensureStarted();
@@ -971,10 +986,25 @@ const pillVoice = document.getElementById('pill-voice');
       }
     }
     if (bloomPass.materialHighPassFilter?.fragmentShader) {
+      // 4-tap Karis-weighted anti-firefly box prefilter + NaN/Inf-safe [0..24] HDR clamp
+      // (prevents 1px specular glints from flickering in bloom & fixes >=24 HDR turning black)
       bloomPass.materialHighPassFilter.fragmentShader =
         bloomPass.materialHighPassFilter.fragmentShader.replace(
           'vec4 texel = texture2D( tDiffuse, vUv );',
-          'vec4 texel = texture2D( tDiffuse, vUv );\n\t\ttexel.r = (texel.r >= 0.0 && texel.r < 24.0) ? texel.r : 0.0;\n\t\ttexel.g = (texel.g >= 0.0 && texel.g < 24.0) ? texel.g : 0.0;\n\t\ttexel.b = (texel.b >= 0.0 && texel.b < 24.0) ? texel.b : 0.0;'
+          `vec2 _bHs = vec2( abs( dFdx( vUv.x ) ), abs( dFdy( vUv.y ) ) ) * 0.25;
+		vec3 _b0 = texture2D( tDiffuse, clamp( vUv + vec2( -_bHs.x, -_bHs.y ), vec2( 0.0005 ), vec2( 0.9995 ) ) ).rgb;
+		vec3 _b1 = texture2D( tDiffuse, clamp( vUv + vec2(  _bHs.x, -_bHs.y ), vec2( 0.0005 ), vec2( 0.9995 ) ) ).rgb;
+		vec3 _b2 = texture2D( tDiffuse, clamp( vUv + vec2( -_bHs.x,  _bHs.y ), vec2( 0.0005 ), vec2( 0.9995 ) ) ).rgb;
+		vec3 _b3 = texture2D( tDiffuse, clamp( vUv + vec2(  _bHs.x,  _bHs.y ), vec2( 0.0005 ), vec2( 0.9995 ) ) ).rgb;
+		_b0 = vec3( ( _b0.r >= 0.0 ) ? min( _b0.r, 24.0 ) : 0.0, ( _b0.g >= 0.0 ) ? min( _b0.g, 24.0 ) : 0.0, ( _b0.b >= 0.0 ) ? min( _b0.b, 24.0 ) : 0.0 );
+		_b1 = vec3( ( _b1.r >= 0.0 ) ? min( _b1.r, 24.0 ) : 0.0, ( _b1.g >= 0.0 ) ? min( _b1.g, 24.0 ) : 0.0, ( _b1.b >= 0.0 ) ? min( _b1.b, 24.0 ) : 0.0 );
+		_b2 = vec3( ( _b2.r >= 0.0 ) ? min( _b2.r, 24.0 ) : 0.0, ( _b2.g >= 0.0 ) ? min( _b2.g, 24.0 ) : 0.0, ( _b2.b >= 0.0 ) ? min( _b2.b, 24.0 ) : 0.0 );
+		_b3 = vec3( ( _b3.r >= 0.0 ) ? min( _b3.r, 24.0 ) : 0.0, ( _b3.g >= 0.0 ) ? min( _b3.g, 24.0 ) : 0.0, ( _b3.b >= 0.0 ) ? min( _b3.b, 24.0 ) : 0.0 );
+		float _w0 = 1.0 / ( 1.0 + luminance( _b0 ) );
+		float _w1 = 1.0 / ( 1.0 + luminance( _b1 ) );
+		float _w2 = 1.0 / ( 1.0 + luminance( _b2 ) );
+		float _w3 = 1.0 / ( 1.0 + luminance( _b3 ) );
+		vec4 texel = vec4( ( _b0 * _w0 + _b1 * _w1 + _b2 * _w2 + _b3 * _w3 ) / max( _w0 + _w1 + _w2 + _w3, 1e-5 ), 1.0 );`
         );
     }
     composer.addPass(bloomPass);
@@ -1104,6 +1134,9 @@ const pillVoice = document.getElementById('pill-voice');
   setLoadingProgress(48, 'Đang nạp hệ sinh thái, Lò Gạch Cũ & nhân vật Tháng Mười 1941...');
 
   const atmosphere = createAtmosphereAndEffects(scene, registry, audio);
+  audio.setLineOfSightChecker?.((x0, y0, z0, x1, y1, z1) =>
+    registry.hasLineOfSight(x0, y0, z0, x1, y1, z1)
+  );
   atmosphere.setScreenSpaceFogEnabled?.(screenSpaceFogActive);
   const lantern = createPlayerLanternRig(camera, mats, assetManager);
   lantern.setEnabled(true);
@@ -1128,6 +1161,7 @@ const pillVoice = document.getElementById('pill-voice');
   }
   applyQualityTier(highQualityPost && !isMobileTouchGpu(), false);
   const playerPhysics = new PlayerCapsuleController(registry, audio);
+  const wetFootprints = createWetFootprints(scene, registry, isMobileTouchGpu());
 
   // PointerLock + Universal Mouse-Drag Fallback so entering NEVER fails in any browser or IDE webview!
   // Guard against browser cursor-recenter warp spikes in capture phase before PointerLockControls processes them.
@@ -2168,8 +2202,12 @@ const pillVoice = document.getElementById('pill-voice');
     if (isManual) {
       wasLanternDousedByWater = false;
     }
+    const prevLanternMode = currentLanternMode;
     const nextMode = normalizeLanternMode(modeOrBool);
     currentLanternMode = nextMode;
+    if (isManual && prevLanternMode === 0 && nextMode > 0) {
+      audio.playLanternLight?.();
+    }
     if (nextMode > 0) prevDryLanternMode = nextMode;
     if (typeof lantern.setMode === 'function') {
       lantern.setMode(nextMode);
@@ -2885,7 +2923,7 @@ const pillVoice = document.getElementById('pill-voice');
     { signal: sessionSignal }
   );
 
-  function openTrialModal() {
+  function openTrialModal(playOpening = false) {
     isExploringVillage = false;
     isDraggingLook = false;
     hadPointerLock = false;
@@ -2899,6 +2937,20 @@ const pillVoice = document.getElementById('pill-voice');
     mapModal?.classList.add('hidden');
     startOverlay?.classList.add('hidden');
     victoryModal?.classList.add('hidden');
+    if (playOpening) {
+      cancelPendingNpcVoice();
+      voice.stop();
+      hideInteractPromptImmediate();
+      const visible = [hud, reticleEl].filter(el => el && !el.classList.contains('hidden'));
+      visible.forEach(el => el.classList.add('hidden'));
+      isInCutsceneCameraControl = true;
+      endingDirector.play('public-trial', mysteryCtrl.exportRun(), ecoSystem?.npcSystem, () => {
+        isInCutsceneCameraControl = false;
+        visible.forEach(el => el.classList.remove('hidden'));
+        openTrialModal();
+      });
+      return;
+    }
     renderTrialModal();
     trialModal?.classList.remove('hidden');
   }
@@ -2931,7 +2983,7 @@ const pillVoice = document.getElementById('pill-voice');
       return startRes;
     }
     if (startRes?.isWrongAccusation) {
-      openTrialModal();
+      openTrialModal(true);
       return startRes;
     }
     const immediateEndingId = startRes?.endingId || startRes?.ending?.id || null;
@@ -2947,7 +2999,7 @@ const pillVoice = document.getElementById('pill-voice');
       openEndingVictoryModal(immediateEndingId, startRes?.ending || null);
       return startRes;
     }
-    openTrialModal();
+    openTrialModal(true);
     return startRes || { ok: true, trialOpen: true };
   }
 
@@ -3325,6 +3377,7 @@ const pillVoice = document.getElementById('pill-voice');
     resumePose = null;
     talkTurns.clear();
     mysteryCtrl?.resetAll?.();
+    archSystem.breakables.reset();
     mysteryCtrl?.reset?.(true);
     localSurvivalFallback.hoursRemaining = 72.0;
     localSurvivalFallback.dayNumber = 1;
@@ -3462,6 +3515,8 @@ const pillVoice = document.getElementById('pill-voice');
     mobileControls?.setVisible?.(false);
     prevCutsceneLodX = 99999;
     prevCutsceneLodZ = 99999;
+    audio.setPauseMenuOpen(false);
+    audio.setMusicState('prologue');
     introDirector.play();
     syncAllWorldLodAtCamera();
   }
@@ -3562,23 +3617,64 @@ const pillVoice = document.getElementById('pill-voice');
   const VOICE_VOLUME_STEPS = [1.0, 0.7, 0.4, 0.0];
   let voiceVolumeStepIdx = 0;
 
-  function cycleVoiceVolumeAction() {
-    audio.unlockFromGesture?.();
-    voiceVolumeStepIdx = (voiceVolumeStepIdx + 1) % VOICE_VOLUME_STEPS.length;
-    const vol = VOICE_VOLUME_STEPS[voiceVolumeStepIdx];
-    if (vol <= 0) {
+  function syncAudioMixerUi() {
+    const vols = audio.getBusVolumes?.() || { music: 0.75, ambience: 0.85, sfx: 1.0 };
+    const syncChannel = (key, val01) => {
+      const pct = Math.round(Math.max(0, Math.min(1, val01)) * 100);
+      const slider = document.getElementById(`audio-slider-${key}`);
+      const label = document.getElementById(`audio-val-${key}`);
+      if (slider && Number(slider.value) !== pct) slider.value = String(pct);
+      if (label) label.textContent = `${pct}%`;
+    };
+    syncChannel('music', vols.music);
+    syncChannel('ambience', vols.ambience);
+    syncChannel('sfx', vols.sfx);
+    syncChannel('voice', voice.isMuted?.() ? 0 : voice.getVolume?.() ?? 1.0);
+  }
+
+  function applyVoiceVolume01(vol) {
+    const clamped = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (clamped <= 0) {
       cancelPendingNpcVoice();
       voice.setMuted(true);
       voice.stop();
     } else {
       voice.setMuted(false);
-      voice.setVolume(vol);
+      voice.setVolume(clamped);
     }
     if (pillVoice) {
-      const label = vol <= 0 ? 'Tắt' : `${Math.round(vol * 100)}%`;
+      const label = clamped <= 0 ? 'Tắt' : `${Math.round(clamped * 100)}%`;
       pillVoice.innerHTML = `Lời thoại: ${label} <kbd>V</kbd>`;
     }
-    return vol;
+    syncAudioMixerUi();
+    return clamped;
+  }
+
+  for (const busKey of ['music', 'ambience', 'sfx', 'voice']) {
+    const sliderEl = document.getElementById(`audio-slider-${busKey}`);
+    sliderEl?.addEventListener(
+      'input',
+      (e) => {
+        e.stopPropagation();
+        audio.unlockFromGesture?.();
+        audio.ensureStarted();
+        const val01 = Math.max(0, Math.min(1, Number(sliderEl.value) / 100));
+        if (busKey === 'voice') {
+          applyVoiceVolume01(val01);
+        } else {
+          audio.setBusVolume?.(busKey, val01);
+          syncAudioMixerUi();
+        }
+      },
+      { signal: sessionSignal }
+    );
+  }
+  syncAudioMixerUi();
+
+  function cycleVoiceVolumeAction() {
+    audio.unlockFromGesture?.();
+    voiceVolumeStepIdx = (voiceVolumeStepIdx + 1) % VOICE_VOLUME_STEPS.length;
+    return applyVoiceVolume01(VOICE_VOLUME_STEPS[voiceVolumeStepIdx]);
   }
 
   function toggleAudioAction() {
@@ -3614,6 +3710,7 @@ const pillVoice = document.getElementById('pill-voice');
     } else {
       playerPhysics.crouchToggled = !playerPhysics.crouchToggled;
     }
+    audio.playClothRustle?.();
   };
 
   function drinkWineAction(freeSip = false, confirmed = false) {
@@ -3667,9 +3764,10 @@ const pillVoice = document.getElementById('pill-voice');
       }
     }
     if (res?.ok !== false) {
+      audio.playBottleSlosh?.();
       audio.playWinePour?.();
     } else {
-      audio.playPaperRustle();
+      audio.playBottleSlosh?.();
     }
     syncStealthHudDirty();
     if (isBrickWallOpen()) renderBrickWallModal();
@@ -5817,6 +5915,69 @@ const pillVoice = document.getElementById('pill-voice');
     releasePointerLockForUi();
   }
 
+  // Hot-swap photorealistic specimen plates into any open inspector, notebook, or brick-wall UI
+  // the instant an async clue photo finishes downloading (no stale procedural fallback).
+  window.addEventListener('clue-plate-loaded', (ev) => {
+    const clueId = ev?.detail?.clueId;
+    if (!clueId) return;
+    const st = getMysteryStateSnapshot();
+    const curWashed = st.completedExperimentsSet.has('wash_silk_thread');
+    const touch = mobileControls.isTouchActive();
+    const escaped =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(clueId)
+        : clueId.replace(/["\\]/g, '\\$&');
+
+    if (
+      inspectorPanel &&
+      !inspectorPanel.classList.contains('hidden') &&
+      inspectorSpecimenImg &&
+      activeInspectorClueId === clueId
+    ) {
+      inspectorSpecimenImg.src = getForensicPlateDataUrl(clueId, {
+        washedSilk: curWashed,
+        highRes: true,
+        unmarked: touch,
+      });
+    }
+
+    if (notebookModal && !notebookModal.classList.contains('hidden') && notebookList) {
+      const imgs = notebookList.querySelectorAll(
+        `[data-noted-clue="${escaped}"] img.clue-entry-plate-img`
+      );
+      if (imgs.length) {
+        const plateUrl = getForensicPlateDataUrl(clueId, {
+          washedSilk: curWashed,
+          highRes: false,
+          unmarked: touch,
+        });
+        for (const img of imgs) img.src = plateUrl;
+      }
+    }
+
+    if (isBrickWallOpen() && brickWallModal) {
+      const imgs = brickWallModal.querySelectorAll(
+        `[data-wall-clue-id="${escaped}"] img.brick-sketch-img, .thread-card[data-key="${escaped}"] img, .mw-pick[data-key="${escaped}"] img`
+      );
+      if (imgs.length) {
+        const plateUrl = getForensicPlateDataUrl(clueId, {
+          washedSilk: curWashed,
+          highRes: false,
+          unmarked: touch,
+        });
+        for (const img of imgs) img.src = plateUrl;
+      }
+    }
+  }, { signal: sessionSignal });
+
+  // Warm photorealistic forensic clue plates during idle time after boot unless Save-Data is enabled.
+  const clueWarmTimer = setTimeout(() => {
+    if (!sessionSignal.aborted && !navigator?.connection?.saveData) {
+      preloadAllCluePhotos();
+    }
+  }, 1800);
+  sessionSignal.addEventListener('abort', () => clearTimeout(clueWarmTimer), { once: true });
+
   function openKilnSafeHouseInspector(mode = 'straw_bed') {
     const st = getMysteryStateSnapshot();
     const surv = st.survival;
@@ -6469,7 +6630,7 @@ const pillVoice = document.getElementById('pill-voice');
       // Let `registry.updateDoors(dt)` toggle `d.collider.enabled` smoothly at mid-swing (~45%) instead of frame 0!
       d.isOpen = !d.isOpen;
       lantern.requestShadowRefresh?.();
-      audio.playDoorCreak(d.pos);
+      audio.playDoorCreak(d.pos, d.isOpen);
       stealthSystem?.notifySoundEvent?.(d.pos.x, d.pos.z, 7.5, 1);
     } else if (activeCandidate.type === 'clue') {
       const c = activeCandidate.item;
@@ -6496,7 +6657,7 @@ const pillVoice = document.getElementById('pill-voice');
         return;
       }
       if (/wine-jar-refill|bau-ruou-bo/i.test(cid)) {
-        audio.playPaperRustle();
+        audio.playBottleSlosh?.();
         c.disabled = true;
         if (typeof mysteryCtrl?.addInventory === 'function') {
           mysteryCtrl.addInventory({ wineSips: 2 });
@@ -6544,6 +6705,17 @@ const pillVoice = document.getElementById('pill-voice');
       }
 
       discoveredClues.add(c.id);
+      const clueMatHint =
+        /dao|chia|khoa|tien|bac|kim|vong|guom/i.test(cid)
+          ? 'metal'
+          : /ao-lua|vai|khan|giay-dep/i.test(cid)
+            ? 'cloth'
+            : /ruou|chai|vo|bat/i.test(cid)
+              ? 'bottle'
+              : /ruong|hom|tu/i.test(cid)
+                ? 'wood'
+                : 'paper';
+      audio.playEvidenceInspect?.(clueMatHint);
       const recCheck = lookupClueRecord(c.id);
       if (recCheck.isStolenTangible && !isPlayerInsideKilnSafeHouse()) {
         localSurvivalFallback.carriedTangibles.add(c.id);
@@ -7057,6 +7229,13 @@ const pillVoice = document.getElementById('pill-voice');
   let lastRadarText = '';
   let lodAccumSec = PERF_LOD_CONFIG.lodTickInterval;
   let cachedOnHardSurface = false;
+  function onCeramicImpact(pos, strength, broken) {
+    audio.playCeramicCupDrop(pos, strength, broken);
+    if (broken || strength > .35) {
+      stealthSystem?.notifySoundEvent?.(pos.x, pos.z, broken ? 13 : 4 + 4*strength, 1);
+    }
+  }
+  let grassyGround = false;
 
   syncClueProgressUi();
 
@@ -7106,6 +7285,7 @@ const pillVoice = document.getElementById('pill-voice');
     captureFullResetBtnEl = null;
     voice?.dispose?.();
     audio?.dispose?.();
+    wetFootprints.dispose();
     terrainSystem?.dispose?.();
     archSystem?.dispose?.();
     ecoSystem?.dispose?.();
@@ -7625,6 +7805,7 @@ const pillVoice = document.getElementById('pill-voice');
       if (moveState.enteredDeepSwim || latestLocomotionMode === 'swim') {
         if (lantern.isOn?.()) {
           setLanternEnabledWithUi(false, false, 'Tắt (Ngấm nước)');
+          audio.playLanternDouseSizzle?.();
           wasLanternDousedByWater = true;
         }
         if (moveState.enteredDeepSwim) {
@@ -7736,6 +7917,7 @@ const pillVoice = document.getElementById('pill-voice');
           (px - 21.2) * (px - 21.2) + (pz + 10.1) * (pz + 10.1) < 256.0;
       }
 
+      grassyGround = cachedOnHardSurface === 'dirt' && registry.isClearForFoliage(px, pz, .12);
       // Update HRTF watchman patrol coordinate & crime-scene dread chromatic aberration
       for (let i = 0; i < registry.npcs.length; i++) {
         const npc = registry.npcs[i];
@@ -7777,7 +7959,9 @@ const pillVoice = document.getElementById('pill-voice');
 
     const doorSwingRes = registry.updateDoors(dt, px, pz);
     updateBuoyantBoats(registry.boats, playerPhysics, elapsed, dt, registry);
-    terrainSystem.update(elapsed);
+    const wakeSource = playerPhysics.rowingBoat || playerPhysics;
+    terrainSystem.update(elapsed, actualSpeed, latestLocomotionMode, wakeSource.x, wakeSource.z, isMobileTouchGpu());
+    wetFootprints.update(dt, playerPhysics, isExploringVillage && !isPrologueActive);
     archSystem.update(elapsed);
 
     const reading = isInspectorOpen();
@@ -7950,7 +8134,62 @@ const pillVoice = document.getElementById('pill-voice');
     );
     camera.getWorldDirection(forwardVec);
     audio.syncListener?.(camera.position, forwardVec, camera.up);
-    audio.update(elapsed, dt, actualSpeed, cachedOnHardSurface, isWadingStep);
+    if (runPeriodicCheck) {
+      const mSnapAudio = _npcBrainContext.mysteryState || getMysteryStateSnapshot();
+      const hrsLeft = Number(mSnapAudio?.survival?.hoursRemaining ?? 72);
+      const hourOfDay = (((72 - hrsLeft) % 24) + 24) % 24;
+      const isDaytimeVillage = hourOfDay >= 6 && hourOfDay < 17;
+      audio.setZoneContext?.(lastZoneId || 'cho-que', isDaytimeVillage);
+
+      const stealthUiNow = stealthSystem?.getUiState?.();
+      const endingActiveId =
+        isVictoryOpen() && mSnapAudio?.trial?.endingId ? mSnapAudio.trial.endingId : null;
+      audio.setMusicState?.({
+        isMenuOpen: startOverlay.classList.contains('is-boot-mode') && !startOverlay.classList.contains('hidden'),
+        isPrologue: Boolean(isPrologueActive),
+        isTrial: Boolean(isTrialOpen()),
+        endingId: endingActiveId,
+        alertLevel: stealthUiNow?.alertLevel || 'calm',
+        suspicion: Number(stealthUiNow?.maxSuspicion ?? 0),
+        isHiddenOrCrouched: Boolean(playerPhysics.isCrouched || isPlayerInBananaBushZone()),
+        nearestWatchmanDist: Number(stealthUiNow?.nearestWatchmanDist ?? 999),
+        isInsideBaKien: Boolean(isPlayerInsideBaKienCompound(px, pz)),
+        isInspectingEvidence: Boolean(reading),
+        clueProximity: clueProximityDread,
+      });
+    }
+    // Swimming and rowing already have dedicated stroke timers in hybridPhysics.
+    const grounded = playerPhysics.onGround && latestLocomotionMode !== 'swim' && latestLocomotionMode !== 'boat';
+    archSystem.breakables.update(dt, playerPhysics, !isStealthPaused, onCeramicImpact);
+    windUniforms.updateContact(dt, playerPhysics.x, playerPhysics.footY, playerPhysics.z,
+      !isStealthPaused && grounded && !playerPhysics.standingBoat, isMobileTouchGpu());
+    const isRicePaddyZone = lastZoneId === 'lo-gach-dong-lua';
+    const isLeavesZone = lastZoneId === 'xom-bac' || lastZoneId === 'xom-ngheo' || isPlayerInBananaBushZone();
+    const isGravelZone = lastZoneId === 'lo-gach';
+    const stepSurface = playerPhysics.standingBoat
+      ? 'wood'
+      : isWadingStep
+        ? 'puddle'
+        : cachedOnHardSurface === 'dirt' && playerPhysics.waterDepth > 0
+          ? isRicePaddyZone
+            ? 'paddy'
+            : 'mud'
+          : grassyGround
+            ? isLeavesZone
+              ? 'leaves'
+              : 'grass'
+            : cachedOnHardSurface === 'dirt' && isGravelZone
+              ? 'gravel'
+              : cachedOnHardSurface;
+    audio.update(
+      elapsed,
+      dt,
+      grounded ? actualSpeed : 0,
+      stepSurface,
+      isWadingStep,
+      playerPhysics.isCrouched,
+      playerPhysics.isExhausted
+    );
 
     frameMobileSpeaker(dt);
     // Always route both `cinematic` and `light` tiers through `composer.render()` so scene materials

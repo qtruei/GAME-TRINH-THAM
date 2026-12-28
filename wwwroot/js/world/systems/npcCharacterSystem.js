@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainElevation } from '../../config/villageConfig.js';
 import { PERF_LOD_CONFIG } from '../../config/villageArtConfig.js';
+import { createFootIK } from './footIK.js';
 import {
   ensureNpcBrainAndGestureState,
   restoreNpcGestureBaseQuats,
@@ -22,6 +23,7 @@ function installVisibilityGatedMatrixWorld(holder) {
 }
 
 export function createVillageNpcSystem({ root, assetManager, registry, track }) {
+  const footIK = createFootIK(registry);
   const pVec = new THREE.Vector3();
   const pTan = new THREE.Vector3();
   let _npcContactShadowTex = null;
@@ -1233,7 +1235,14 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
   }
   setCangueState({ visible: true, open01: 1.0, tiltPitch: 0.22, headDrop: 0.0 });
 
+  function clearVillagePoseOffsets() {
+    for (const actor of riggedStoryNpcs) {
+      if (!actor.isStaticCorpse) restoreNpcGestureBaseQuats(actor);
+    }
+  }
+
   function setCutsceneMode(active) {
+    if (active && !cutsceneMode) clearVillagePoseOffsets();
     cutsceneMode = Boolean(active);
     if (cutsceneMode) {
       for (let i = 0; i < watchmenAgents.length; i++) {
@@ -1241,7 +1250,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
       }
       for (let i = 0; i < riggedStoryNpcs.length; i++) {
         const rn = riggedStoryNpcs[i];
-        if (rn.isWatchman && rn.holder) rn.holder.visible = false;
+        if (!rn.isStaticCorpse && rn.holder) rn.holder.visible = false;
       }
     } else if (!captureCutsceneMode) {
       chiPheoCutsceneHolder.visible = false;
@@ -1280,6 +1289,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
   }
 
   function setCaptureCutsceneMode(active) {
+    if (active && !captureCutsceneMode) clearVillagePoseOffsets();
     captureCutsceneMode = Boolean(active);
     captureStageGroup.visible = captureCutsceneMode;
     if (captureCutsceneMode) {
@@ -1508,6 +1518,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
 
   function setExtortCutsceneMode(active, targetNpcId = '') {
     const want = Boolean(active);
+    if (want && !extortCutsceneMode) clearVillagePoseOffsets();
     if (!want) {
       extortCutsceneMode = false;
       extortStageGroup.visible = false;
@@ -2256,7 +2267,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
     }
     for (let i = 0; i < riggedStoryNpcs.length; i++) {
       const rn = riggedStoryNpcs[i];
-      if (rn.entry?.deleted) {
+      if (rn.entry?.deleted || (cutsceneMode && !rn.isStaticCorpse)) {
         if (rn.holder.visible) rn.holder.visible = false;
         continue;
       }
@@ -2360,7 +2371,11 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
 
     for (let idx = 0; idx < riggedStoryNpcs.length; idx++) {
       const rn = riggedStoryNpcs[idx];
-      if (rn.isStaticCorpse || rn.entry?.deleted) continue;
+      if (rn.isStaticCorpse) continue;
+      if (rn.entry?.deleted) {
+        restoreNpcGestureBaseQuats(rn);
+        continue;
+      }
       if (captureCutsceneMode && !rn.holder.visible) continue;
       if (extortCutsceneMode && rn === extortTargetNpc) continue;
 
@@ -2371,7 +2386,10 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
       const dz = eyeZ - nz;
       const dSq = dx * dx + dz * dz;
       const effMaxSq = !isElevated && rn.isWatchman ? 1936.0 : maxActiveSq;
-      if (dSq > effMaxSq) continue;
+      if (dSq > effMaxSq) {
+        restoreNpcGestureBaseQuats(rn);
+        continue;
+      }
 
       // Off-frustum hibernation: skip skeletal mixer & 20-joint bone math when NPC is >5m behind camera,
       // while still advancing multi-waypoint living loops & Faction Brain sensory checks within 38m (0.00ms bone cost!)
@@ -2380,6 +2398,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
         !rn.holder.visible ||
         (hasCamDir && dSq > 25.0 && toNpcDot < 0 && toNpcDot * toNpcDot > 0.09 * dSq);
       if (isBehindCamera) {
+        restoreNpcGestureBaseQuats(rn);
         if (!isElevated && !cutsceneMode && !captureCutsceneMode && dSq <= 1444.0) {
           updateNpcBrainAndGestures(
             rn,
@@ -2426,13 +2445,14 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
         );
       }
 
-      ensureNpcBrainAndGestureState(rn);
+      // The brain update below also runs setup. Only initialize here if the
+      // mixer still needs its first snapshot or the model just arrived.
+      if (!rn.gestureBaseQuats || !rn.brain || !rn.rigWrapper) ensureNpcBrainAndGestureState(rn);
 
       // 25m full 20-joint biomechanical gait + upper-body bone gate (`dSq <= 625.0` ground / `2500.0` aerial); 30Hz mixer tier beyond 25m
       const within25m = isElevated ? dSq <= 2500.0 : dSq <= 625.0;
       const needsFullRate =
         within25m ||
-        dSq <= 196.0 ||
         rn.talkTimer > 0 ||
         Boolean(rn.hasGestureOffset) ||
         Boolean(rn.hasLookOffset) ||
@@ -2506,10 +2526,15 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
         activeBrainCtx,
         within25m
       );
+      if (!isElevated && !cutsceneMode && !captureCutsceneMode && !extortCutsceneMode) {
+        footIK.consider(rn, dSq);
+      }
     }
+    footIK.apply(elapsed, dt);
   }
 
   function dispose() {
+    clearVillagePoseOffsets();
     for (const rn of riggedStoryNpcs) {
       rn.mixer?.stopAllAction();
     }

@@ -442,10 +442,11 @@ function resolveSpeakerShortName(rn) {
 }
 
 export function ensureNpcBrainAndGestureState(rn) {
-  const wrapperChild =
-    rn.holder?.userData?.rigBones
-      ? rn.holder
-      : rn.holder?.children?.find?.((c) => c?.userData?.rigBones) || rn.holder?.children?.[0] || null;
+  // Before the GLB arrives the first child can be a contact shadow or talk pin.
+  // Never capture its height as the skeleton's neutral pose.
+  const wrapperChild = rn.rigWrapper || (rn.holder?.userData?.rigBones
+    ? rn.holder
+    : rn.holder?.children?.find?.((c) => c?.userData?.rigBones));
   const recoveredBones = wrapperChild?.userData?.rigBones || null;
 
   if (!rn.bones) {

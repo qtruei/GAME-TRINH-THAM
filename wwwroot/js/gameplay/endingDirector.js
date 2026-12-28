@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createFilmLens, glow, makeFalloff, riverSurface } from './filmLighting.js';
 import { endingScene } from './endingScenes.js';
+import { createPropGrip } from './propGrip.js';
 
 const ease = x => { x = Math.min(1, Math.max(0, x)); return x*x*(3-2*x); };
 const beatSeconds = 5.2;
 
 // Keep the live village, animation clocks and player camera untouched.
-function castActor(source, stage, side) {
+function castActor(source, stage, side, usesGrip) {
   if (!source?.holder) throw new Error('Không tìm thấy nhân vật trong cảnh kết');
   const actor = clone(source.holder);
   const mapping = new Map();
@@ -25,8 +26,8 @@ function castActor(source, stage, side) {
   const mixer = new THREE.AnimationMixer(root);
   const idle = source.idleAction?.getClip();
   const talk = source.talkAction?.getClip();
-  if (idle) mixer.clipAction(idle).play();
-  if (talk && talk !== idle) mixer.clipAction(talk).setEffectiveWeight(0).play();
+  const idleAction = idle && mixer.clipAction(idle).play();
+  const talkAction = talk && talk !== idle && mixer.clipAction(talk).setEffectiveWeight(0).play();
   mixer.update(0);
   const poses = [];
   function bind(node, pitch, yaw, roll) {
@@ -38,15 +39,20 @@ function castActor(source, stage, side) {
   bind(source.bones?.chest, 0.22, 0.15, 0.15);
   const euler = new THREE.Euler();
   const q = new THREE.Quaternion();
+  const grip = side === 1 && ['seal','oar','paper'].includes(usesGrip) ? createPropGrip(actor, 'L') : null;
+  const secondGrip = side === 1 && usesGrip === 'oar' ? createPropGrip(actor, 'R') : null;
   let voice = 0;
   return {
     actor,
+    grip, secondGrip,
     update(t, dt, speaking, mood, beat, turn) {
+      grip?.restore();
+      secondGrip?.restore();
       for (const joint of poses) joint.bone.quaternion.copy(joint.base);
       voice += (Number(speaking) - voice) * (1 - Math.exp(-dt * 6));
-      if (talk && talk !== idle) {
-        mixer.clipAction(talk).setEffectiveWeight(voice);
-        if (idle) mixer.clipAction(idle).setEffectiveWeight(1 - voice);
+      if (talkAction) {
+        talkAction.setEffectiveWeight(voice);
+        if (idleAction) idleAction.setEffectiveWeight(1 - voice);
       }
       mixer.update(dt);
       const nod = Math.sin(beat * 5) * Math.exp(-Math.max(0, beat - 0.6)) * voice;
@@ -270,6 +276,13 @@ function makeStage(scene, script, mats, high, actors) {
   const paper = new THREE.Group();
   stage.add(paper);
   paper.position.set(0,0.77,0.46);
+  const paperEdge = prop === 'paper' ? new THREE.Object3D() : null;
+  if (paperEdge) {
+    // Bà Ba's shorter fingers curl further back toward the wrist.
+    if (script.cast[1] === 'ba-ba') paperEdge.position.set(.20,.055,-.016);
+    else paperEdge.position.set(.22,.065,-.075);
+    paper.add(paperEdge);
+  }
   if (!['stocks','oar','fire'].includes(prop)) {
     box(wood,0,0.71,0.45,1.1,0.09,0.61);
     for(const x of [-0.43,0.43]) for(const z of [0.24,0.67]) box(dark,x,0.35,z,0.076,0.7,0.076);
@@ -424,14 +437,13 @@ function makeStage(scene, script, mats, high, actors) {
     falloff.dispose();
     rim.shadow.dispose();
     for (const map of filmMaps) map.dispose();
-  }, move(t) {
+  }, move(t, strikeTime) {
     for (const {halo, light, side} of lamps) {
       const pulse = 1 + .055*Math.sin(5*t+side) + .035*Math.cos(11*t+side*3);
       light.intensity = 2.4*pulse;
       halo.material.opacity = .36*pulse;
     }
     moonHaze.position.y = moon.position.y;
-    const end = ease((t-10.4)/4.8);
     if (river) {
       stage.position.y=0.04*Math.sin(1.4*t);
       stage.rotation.z=0.012*Math.sin(t);
@@ -441,20 +453,44 @@ function makeStage(scene, script, mats, high, actors) {
     }
     if (oar) {
       // A fixed gunwale pivot, tilted with the boat.
-      oar.rotation.z=.38 + .11*Math.sin(t*1.4);
-      oar.rotation.x=-.85 + .23*Math.cos(t*1.4);
-      oar.position.set(1.35,0.34,0.76);
+      oar.rotation.z=.39 + .09*Math.sin(t*1.4);
+      oar.rotation.x=-.41 + .11*Math.cos(t*1.4);
+      oar.position.set(1.22,0.34,0.78);
+      actors[1].actor.rotation.y = -.28 + .12*Math.sin(t*1.4);
+      actors[1].grip?.reach(oar,.86,1);
+      actors[1].secondGrip?.reach(oar,1.09,1);
     }
     if (prop==='stocks') {
       bars.position.set(-0.84,1.46-ease((t-2.45)/0.42)*0.12,0);
       bars.rotation.y=actors[0].actor.rotation.y;
     }
     if (prop === 'seal') {
-      // Cut to the fresh imprint on the sound of the off-screen strike.
-      stamp.visible = t >= 10.4;
-      paper.userData.imprint.visible = t >= 10.4;
+      const s = t-strikeTime;
+      const carry = ease((s+.85)/.55) - ease((s-.36)/.56);
+      const lift = ease((s+.94)/.36) - ease((s+.2)/.2)
+        + ease((s-.16)/.22) - ease((s-.73)/.29);
+      const contact = ease((s+1.55)/.57) - ease((s-1.03)/.56);
+      const judge = actors[1];
+      if (judge.grip) {
+        judge.actor.position.set(.72,0,.13);
+        stamp.position.set(.39-.23*carry,.79+.056*carry+.155*lift,.42+.09*carry);
+        judge.grip.reach(stamp,.103,contact,contact*(.38+.39*carry-.18*lift));
+      }
+      paper.userData.imprint.visible = s >= 0;
     }
-    if (prop==='paper') {paper.rotation.y=-0.29*end;paper.position.x=-0.24*end;}
+    if (paperEdge) {
+      // Follow the last line of dialogue, including any voice extension.
+      const s = t - strikeTime;
+      const push = ease(s/.56);
+      const contact = ease((s+.76)/.69) - ease((s-.55)/.72);
+      paper.rotation.y = -.18*push;
+      paper.position.x = .16-.19*push;
+      const presenter = actors[1];
+      if (presenter.grip) {
+        presenter.actor.position.set(.69,0,.13);
+        presenter.grip.reach(paperEdge,0,contact,contact*(.81+.21*push));
+      }
+    }
     const burn = ease((t-9.6)/2.8);
     if (fire.length) {
       paper.position.y=0.68-0.14*burn;
@@ -612,7 +648,7 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
       for (const [i, role] of script.cast.entries()) {
         const source = role === 'chi' ? npc.getPrologueSceneData().chiPheoActor :
           npc.riggedStoryNpcs.find(r => r.entityId === 'eco:npc-'+role || r.npcRef?.id === 'npc-'+role);
-        const actor = castActor(source, live.set.stage, i ? 1 : -1);
+        const actor = castActor(source, live.set.stage, i ? 1 : -1, script.prop);
         if (high) actor.actor.traverse(node => { if (node.isMesh) node.castShadow = true; });
         actors.push(actor);
       }
@@ -736,7 +772,7 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
         actors[i].update(t,dt,beat===1-i,f.id === 'public-trial' ? 0.08 : mood,
           t - (beat === 0 ? 0 : beat === 1 ? b0End : b1End), ease((t-b1End)/3));
       }
-      set.move(t);
+      set.move(t,b1End);
       const aspect = renderer.domElement.clientWidth / Math.max(1,renderer.domElement.clientHeight);
       const fit = Math.max(1,1.68/aspect);
       get('header').style.opacity=String(1-ease((t-3.6)/1.3));

@@ -1,11 +1,422 @@
 // =============================================================================
 // VŨ ĐẠI KỲ ÁN: ĐÊM CANH TƯ (1938–1941 INDOCHINA FORENSIC SPECIMEN PLATES)
-// Museum-grade procedural Canvas 2D renderer on handmade Giấy Dó paper with
-// charcoal shading, cross-hatched sepia ink, natural pigments & brush callouts.
-// Cached by clue and inspection state. No textures are fetched at runtime.
+// Photorealistic forensic evidence plates mounted on handmade Giấy Dó paper
+// with archival borders, vintage vignette & crisp forensic callout labels,
+// backed by a museum-grade procedural Canvas 2D fallback while loading/offline.
 // =============================================================================
 
 const _plateUrlCache = new Map();
+const _cluePhotoCache = new Map();
+
+export const CLUE_PHOTO_PATHS = Object.freeze({
+  'clue-vet-dao-nguc': '/textures/clues/clue-vet-dao-nguc.jpg',
+  'clue-vet-mau-ao-chi': '/textures/clues/clue-vet-mau-ao-chi.jpg',
+  'clue-sac-mat-tu-thi': '/textures/clues/clue-sac-mat-tu-thi.jpg',
+  'clue-de-giay-kho': '/textures/clues/clue-de-giay-kho.jpg',
+  'clue-vet-hoen-tu-thi': '/textures/clues/clue-vet-hoen-tu-thi.jpg',
+  'clue-tu-the-co-cung': '/textures/clues/clue-tu-the-co-cung.jpg',
+  'clue-dan-cho-ba-kien': '/textures/clues/clue-dan-cho-ba-kien.jpg',
+  'clue-ba-la-ngon-bep': '/textures/clues/clue-ba-la-ngon-bep.jpg',
+  'clue-chi-to-hoa-hien': '/textures/clues/clue-chi-to-hoa-hien.jpg',
+  'clue-khay-thuoc-phien': '/textures/clues/clue-khay-thuoc-phien.jpg',
+  'clue-guoc-moc-ba-ba': '/textures/clues/clue-guoc-moc-ba-ba.jpg',
+  'clue-ao-lua-so-no-buong': '/textures/clues/clue-ao-lua-so-no-buong.jpg',
+  'clue-don-thuoc-lang-ky': '/textures/clues/clue-don-thuoc-lang-ky.jpg',
+  'clue-dong-bac-tu-lang': '/textures/clues/clue-dong-bac-tu-lang.jpg',
+  'clue-dau-chan-doi-tao': '/textures/clues/clue-dau-chan-doi-tao.jpg',
+  'clue-goi-ba-lao-hac': '/textures/clues/clue-goi-ba-lao-hac.jpg',
+  'clue-sach-duoc-ong-giao': '/textures/clues/clue-sach-duoc-ong-giao.jpg',
+  'clue-vet-keo-ben-do': '/textures/clues/clue-vet-keo-ben-do.jpg',
+  'clue-vo-dao-hau-cung': '/textures/clues/clue-vo-dao-hau-cung.jpg',
+});
+
+export const WASHED_SILK_PHOTO_PATH = '/textures/clues/clue-chi-to-hoa-hien-washed.jpg';
+
+// Manifest of clue photo assets currently present under `/textures/clues/`.
+// Clues not yet listed fall back instantaneously to the procedural Canvas 2D
+// renderer with zero 404 console noise. Add keys here as Wave 2 photos land.
+export const AVAILABLE_CLUE_PHOTO_KEYS = Object.freeze(
+  new Set([
+    'clue-tu-the-co-cung',
+    'clue-chi-to-hoa-hien',
+    'clue-khay-thuoc-phien',
+    'clue-guoc-moc-ba-ba',
+    'clue-dau-chan-doi-tao',
+    'clue-goi-ba-lao-hac',
+    'clue-sach-duoc-ong-giao',
+    'clue-vet-keo-ben-do',
+    'clue-vo-dao-hau-cung',
+  ])
+);
+
+const PHOTO_CALLOUTS = Object.freeze({
+  'clue-vet-dao-nguc': [
+    ['Lưỡi dao cong', false],
+    ['Mép áo khô', true],
+  ],
+  'clue-vet-mau-ao-chi': [
+    ['Vệt máu ngang áo', true],
+    ['Cặn dưới đáy chén', false],
+  ],
+  'clue-sac-mat-tu-thi': [
+    ['Móng tay tím bầm', true],
+    ['Vành môi tím', true],
+  ],
+  'clue-de-giay-kho': [
+    ['Chỉ gai khô', false],
+    ['Rãnh đế giày', true],
+  ],
+  'clue-vet-hoen-tu-thi': [
+    ['Mảng tím ở lưng', true],
+    ['Vai áo', false],
+  ],
+  'clue-tu-the-co-cung': [
+    ['Khuỷu tay cứng', true],
+    ['Vệt dài trên nền', false],
+  ],
+  'clue-dan-cho-ba-kien': [
+    ['Mõm chó', true],
+    ['Tai dựng', false],
+  ],
+  'clue-ba-la-ngon-bep': [
+    ['Bã lá nấu nhừ', true],
+    ['Chìa đồng', false],
+  ],
+  'clue-chi-to-hoa-hien': [
+    ['Máu khô', true],
+    ['Đầu sợi tưa', false],
+  ],
+  'clue-chi-to-hoa-hien:washed': [
+    ['Vệt máu tan', false],
+    ['Tơ màu hoa hiên', true],
+  ],
+  'clue-khay-thuoc-phien': [
+    ['Nhựa đen đặc', true],
+    ['Bầu tẩu', false],
+  ],
+  'clue-guoc-moc-ba-ba': [
+    ['Bùn và lá chuối', true],
+    ['Quai nhung', false],
+  ],
+  'clue-ao-lua-so-no-buong': [
+    ['Gấu lụa rách', true],
+    ['Sổ dưới hũ gạo', true],
+  ],
+  'clue-don-thuoc-lang-ky': [
+    ['Thục địa và kỷ tử', false],
+    ['Giấy gói thuốc', true],
+  ],
+  'clue-dong-bac-tu-lang': [
+    ['Hai hào bạc', true],
+    ['Bầu rượu', false],
+  ],
+  'clue-dau-chan-doi-tao': [
+    ['Dấu chân ngoài tường', true],
+    ['Cỏ ướt', false],
+  ],
+  'clue-goi-ba-lao-hac': [
+    ['Gói giấy bản', true],
+    ['Bột trắng', false],
+  ],
+  'clue-sach-duoc-ong-giao': [
+    ['Trang lá ngón', true],
+    ['Mảnh đơn chuộc vườn', false],
+  ],
+  'clue-vet-keo-ben-do': [
+    ['Vệt đỏ trên mái chèo', true],
+    ['Hai rãnh song song', false],
+  ],
+  'clue-vo-dao-hau-cung': [
+    ['Chỗ trống trên giá', true],
+    ['Dòng chữ bị cạo', false],
+  ],
+});
+
+function normalizeWashedSilk(clueId, washedSilk) {
+  return Boolean(washedSilk && clueId === 'clue-chi-to-hoa-hien');
+}
+
+function getPhotoAssetKey(clueId, washedSilk = false) {
+  return normalizeWashedSilk(clueId, washedSilk) ? 'clue-chi-to-hoa-hien:washed' : clueId;
+}
+
+export function hasCluePhotoAsset(clueId, washedSilk = false) {
+  return AVAILABLE_CLUE_PHOTO_KEYS.has(getPhotoAssetKey(clueId, washedSilk));
+}
+
+export function getCluePhotoPath(clueId, washedSilk = false) {
+  if (normalizeWashedSilk(clueId, washedSilk)) {
+    return WASHED_SILK_PHOTO_PATH;
+  }
+  return CLUE_PHOTO_PATHS[clueId] || '';
+}
+
+function invalidatePlateCacheForClue(clueId, effectiveWashed) {
+  const prefix = `${clueId}|${effectiveWashed ? 1 : 0}|`;
+  for (const key of _plateUrlCache.keys()) {
+    if (key.startsWith(prefix)) {
+      _plateUrlCache.delete(key);
+    }
+  }
+}
+
+export function getLoadedCluePhoto(clueId, washedSilk = false) {
+  if (!hasCluePhotoAsset(clueId, washedSilk)) return null;
+  const url = getCluePhotoPath(clueId, washedSilk);
+  if (!url) return null;
+  const entry = _cluePhotoCache.get(url);
+  if (entry && entry.status === 'loaded' && entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
+    return entry.img;
+  }
+  return null;
+}
+
+export function preloadCluePhoto(clueId, washedSilk = false, onLoaded = null) {
+  if (typeof Image === 'undefined') return null;
+  const effectiveWashed = normalizeWashedSilk(clueId, washedSilk);
+  if (!hasCluePhotoAsset(clueId, effectiveWashed)) return null;
+  const url = getCluePhotoPath(clueId, effectiveWashed);
+  if (!url) return null;
+
+  const existing = _cluePhotoCache.get(url);
+  if (existing) {
+    if (existing.status === 'loaded' && existing.img && existing.img.naturalWidth > 0) {
+      if (typeof onLoaded === 'function') {
+        try {
+          onLoaded(existing.img, clueId, effectiveWashed);
+        } catch (_) {
+          // Isolate callback errors
+        }
+      }
+      return existing.img;
+    }
+    if (existing.status === 'loading' && typeof onLoaded === 'function') {
+      existing.callbacks.add(onLoaded);
+    }
+    return null;
+  }
+
+  const img = new Image();
+  img.decoding = 'async';
+  const entry = {
+    url,
+    clueId,
+    washedSilk: effectiveWashed,
+    img,
+    status: 'loading',
+    callbacks: new Set(),
+  };
+  if (typeof onLoaded === 'function') entry.callbacks.add(onLoaded);
+  _cluePhotoCache.set(url, entry);
+
+  img.onload = () => {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      entry.status = 'loaded';
+      invalidatePlateCacheForClue(clueId, effectiveWashed);
+      const callbacks = [...entry.callbacks];
+      entry.callbacks.clear();
+      for (const cb of callbacks) {
+        try {
+          cb(img, clueId, effectiveWashed);
+        } catch (_) {
+          // Isolate callback errors
+        }
+      }
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.dispatchEvent === 'function' &&
+        typeof CustomEvent === 'function'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('clue-plate-loaded', {
+            detail: { clueId, washedSilk: effectiveWashed, url },
+          })
+        );
+      }
+    } else {
+      entry.status = 'error';
+      entry.callbacks.clear();
+    }
+  };
+  img.onerror = () => {
+    entry.status = 'error';
+    entry.callbacks.clear();
+  };
+  img.src = url;
+  return null;
+}
+
+export function preloadAllCluePhotos() {
+  if (typeof Image === 'undefined') return;
+  for (const key of AVAILABLE_CLUE_PHOTO_KEYS) {
+    if (key === 'clue-chi-to-hoa-hien:washed') {
+      preloadCluePhoto('clue-chi-to-hoa-hien', true);
+    } else {
+      preloadCluePhoto(key, false);
+    }
+  }
+}
+
+function drawCoverPhotoInFrame(
+  ctx,
+  img,
+  x,
+  y,
+  w,
+  h,
+  { mattePx = 0, showCorners = false, vignetteAlpha = 0.28, warmTintAlpha = 0.05 } = {}
+) {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH || w <= 0 || h <= 0) return;
+
+  ctx.save();
+  if (mattePx > 0) {
+    // Soft shadow beneath mounted archival photograph
+    ctx.save();
+    ctx.shadowColor = 'rgba(42, 24, 12, 0.34)';
+    ctx.shadowBlur = mattePx * 1.8;
+    ctx.shadowOffsetX = mattePx * 0.45;
+    ctx.shadowOffsetY = mattePx * 0.7;
+    ctx.fillStyle = '#efe3c8';
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(58, 39, 22, 0.62)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
+  }
+
+  const ix = x + mattePx;
+  const iy = y + mattePx;
+  const iw = Math.max(1, w - mattePx * 2);
+  const ih = Math.max(1, h - mattePx * 2);
+
+  // Object-cover crop centered cleanly without distortion
+  const srcRatio = natW / natH;
+  const dstRatio = iw / ih;
+  let sx = 0;
+  let sy = 0;
+  let sw = natW;
+  let sh = natH;
+  if (srcRatio > dstRatio) {
+    sw = natH * dstRatio;
+    sx = (natW - sw) * 0.5;
+  } else if (srcRatio < dstRatio) {
+    sh = natW / dstRatio;
+    sy = (natH - sh) * 0.5;
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ix, iy, iw, ih);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, ix, iy, iw, ih);
+
+  // Subtle warm archival paper glaze so photograph harmonizes with Giấy Dó
+  if (warmTintAlpha > 0) {
+    ctx.fillStyle = `rgba(164, 124, 68, ${warmTintAlpha})`;
+    ctx.fillRect(ix, iy, iw, ih);
+  }
+
+  // Subtle vintage oil-lamp lens vignette around edges
+  if (vignetteAlpha > 0) {
+    const cx = ix + iw * 0.5;
+    const cy = iy + ih * 0.5;
+    const innerR = Math.min(iw, ih) * 0.36;
+    const outerR = Math.hypot(iw, ih) * 0.56;
+    const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    vig.addColorStop(0, 'rgba(22, 13, 7, 0)');
+    vig.addColorStop(0.66, 'rgba(22, 13, 7, 0.04)');
+    vig.addColorStop(1, `rgba(22, 13, 7, ${vignetteAlpha})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(ix, iy, iw, ih);
+  }
+  ctx.restore();
+
+  // Crisp inner hairline around photographic print
+  ctx.strokeStyle = 'rgba(42, 26, 14, 0.48)';
+  ctx.lineWidth = 0.85;
+  ctx.strokeRect(ix + 0.4, iy + 0.4, iw - 0.8, ih - 0.8);
+
+  // Classic 1940s archival dark-sepia photo-mounting corners (góc dán ảnh)
+  if (showCorners) {
+    const cs = Math.max(7, Math.min(13, Math.round(Math.min(w, h) * 0.042)));
+    const corners = [
+      [x - 1, y - 1, 1, 1],
+      [x + w + 1, y - 1, -1, 1],
+      [x - 1, y + h + 1, 1, -1],
+      [x + w + 1, y + h + 1, -1, -1],
+    ];
+    ctx.fillStyle = 'rgba(54, 36, 22, 0.84)';
+    ctx.strokeStyle = 'rgba(232, 214, 178, 0.42)';
+    ctx.lineWidth = 0.7;
+    for (const [cx, cy, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + dx * cs, cy);
+      ctx.lineTo(cx, cy + dy * cs);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawPhotoCalloutStrip(ctx, w, h, clueId, effectiveWashed) {
+  if (unmarkedPlates.has(ctx) || w < 460) return;
+  const key = effectiveWashed && clueId === 'clue-chi-to-hoa-hien' ? 'clue-chi-to-hoa-hien:washed' : clueId;
+  const items = PHOTO_CALLOUTS[key];
+  if (!items || !items.length) return;
+
+  ctx.save();
+  ctx.font = 'italic 500 12.2px "Noto Serif", Cambria, "Times New Roman", Georgia, serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+
+  const padL = 16;
+  const padR = 10;
+  const pillH = 22;
+  const gap = 14;
+  const measured = items.map(([text, isCrimson]) => {
+    const tw = ctx.measureText(text).width;
+    return { text, isCrimson, pw: Math.ceil(tw + padL + padR) };
+  });
+
+  const totalW = measured.reduce((sum, it) => sum + it.pw, 0) + gap * (measured.length - 1);
+  let curX = Math.max(28, (w - totalW) * 0.5);
+  const cy = h - 32;
+  const py = cy - pillH * 0.5;
+
+  for (const it of measured) {
+    const col = it.isCrimson ? '#7e1e14' : '#261910';
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(38, 22, 10, 0.24)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1.5;
+    ctx.fillStyle = 'rgba(244, 232, 206, 0.96)';
+    ctx.fillRect(curX, py, it.pw, pillH);
+    ctx.restore();
+
+    ctx.strokeStyle = it.isCrimson ? 'rgba(136, 36, 24, 0.52)' : 'rgba(86, 58, 34, 0.42)';
+    ctx.lineWidth = 0.95;
+    ctx.strokeRect(curX, py, it.pw, pillH);
+
+    // Archival ink index dot
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(curX + 8.5, cy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillText(it.text, curX + padL, cy + 0.5);
+    curX += it.pw + gap;
+  }
+  ctx.restore();
+}
 
 function hashSeed(str) {
   let h = 2166136261 >>> 0;
@@ -1772,9 +2183,20 @@ const PLATE_LABELS = {
 };
 
 export function drawWallSketch(ctx, clueId, x, y, width, height) {
+  const photo = getLoadedCluePhoto(clueId, false);
   ctx.save();
   ctx.translate(x, y);
-  drawSpecimenArtwork(ctx, width, height, clueId, false, makeRng(clueId));
+  if (photo) {
+    drawCoverPhotoInFrame(ctx, photo, 0, 0, width, height, {
+      mattePx: 0,
+      showCorners: false,
+      vignetteAlpha: 0.28,
+      warmTintAlpha: 0.06,
+    });
+  } else {
+    preloadCluePhoto(clueId, false);
+    drawSpecimenArtwork(ctx, width, height, clueId, false, makeRng(clueId));
+  }
   ctx.restore();
 }
 
@@ -1793,13 +2215,46 @@ export function renderForensicSpecimenCanvas(
   const ctx = cvs.getContext('2d');
   if (!ctx) return cvs;
 
-  const rng = makeRng(`${clueId}:${washedSilk ? 'washed' : 'raw'}`);
+  const effectiveWashed = normalizeWashedSilk(clueId, washedSilk);
+  const photo = getLoadedCluePhoto(clueId, effectiveWashed);
+  if (!photo) {
+    preloadCluePhoto(clueId, effectiveWashed);
+  }
+
+  const rng = makeRng(`${clueId}:${effectiveWashed ? 'washed' : 'raw'}`);
   const meta = PLATE_LABELS[clueId] || [`TIÊU BẢN · ${clueId.toUpperCase()}`, 'Làng Vũ Đại 1941'];
-  const codeTitle = 'KÝ HỌA';
+  const codeTitle = photo ? 'ẢNH VẬT CHỨNG' : 'KÝ HỌA';
   drawGiayDoPaperBase(ctx, w, h, rng, codeTitle, meta[1]);
   if (unmarked) unmarkedPlates.add(ctx);
   try {
-    drawSpecimenArtwork(ctx, w, h, clueId, Boolean(washedSilk), rng);
+    if (photo) {
+      if (w >= 460) {
+        const fx = unmarked ? 54 : 58;
+        const fy = 58;
+        const fw = w - fx * 2;
+        const fh = unmarked ? h - 88 : h - 106;
+        drawCoverPhotoInFrame(ctx, photo, fx, fy, fw, fh, {
+          mattePx: 4,
+          showCorners: true,
+          vignetteAlpha: 0.3,
+          warmTintAlpha: 0.05,
+        });
+        drawPhotoCalloutStrip(ctx, w, h, clueId, effectiveWashed);
+      } else {
+        const fx = 24;
+        const fy = 35;
+        const fw = w - fx * 2;
+        const fh = h - 54;
+        drawCoverPhotoInFrame(ctx, photo, fx, fy, fw, fh, {
+          mattePx: 2.5,
+          showCorners: true,
+          vignetteAlpha: 0.24,
+          warmTintAlpha: 0.04,
+        });
+      }
+    } else {
+      drawSpecimenArtwork(ctx, w, h, clueId, effectiveWashed, rng);
+    }
   } finally {
     unmarkedPlates.delete(ctx);
     ctx.restore(); // Pop only the paper clip owned by this canvas.
@@ -1809,13 +2264,22 @@ export function renderForensicSpecimenCanvas(
 
 export function getForensicPlateDataUrl(
   clueId,
-  { washedSilk = false, highRes = false, unmarked = false } = {}
+  { washedSilk = false, highRes = false, unmarked = false, onLoaded = null } = {}
 ) {
-  const cacheKey = `${clueId}|${washedSilk ? 1 : 0}|${highRes ? 'hi' : 'lo'}|${unmarked}`;
+  const effectiveWashed = normalizeWashedSilk(clueId, washedSilk);
+  const cacheKey = `${clueId}|${effectiveWashed ? 1 : 0}|${highRes ? 'hi' : 'lo'}|${Boolean(unmarked)}`;
+  const photo = getLoadedCluePhoto(clueId, effectiveWashed);
+  if (!photo) {
+    preloadCluePhoto(clueId, effectiveWashed, onLoaded);
+  }
   const hit = _plateUrlCache.get(cacheKey);
   if (hit) return hit;
 
-  const cvs = renderForensicSpecimenCanvas(clueId, { washedSilk, highRes, unmarked });
+  const cvs = renderForensicSpecimenCanvas(clueId, {
+    washedSilk: effectiveWashed,
+    highRes,
+    unmarked,
+  });
   if (!cvs || typeof cvs.toDataURL !== 'function') return '';
   const dataUrl = cvs.toDataURL('image/png');
   _plateUrlCache.set(cacheKey, dataUrl);

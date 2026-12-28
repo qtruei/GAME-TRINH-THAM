@@ -103,6 +103,12 @@ const headersContent = `/asset/*
 
 /audio/voices/*
   Cache-Control: no-cache
+
+/audio/foley/*
+  Cache-Control: public, max-age=604800, immutable
+
+/audio/music/*
+  Cache-Control: public, max-age=604800, immutable
 `;
 fs.writeFileSync(path.join(DIST, '_headers'), headersContent, 'utf8');
 

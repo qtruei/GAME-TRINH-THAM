@@ -4608,3 +4608,40 @@ html:not(.is-mobile-touch) [data-case-page] #brick-wall-gates-grid > :not(.case-
   [data-case-page] .brick-wall-layout {grid-template-columns:1fr}
   [data-case-page] .brick-wall-gates-col {position:static;grid-row:1}
 }
+
+.menu-setting-row.is-mixer-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.audio-mixer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.audio-mixer-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: #e7d1ae;
+}
+.audio-mixer-item span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.audio-mixer-item strong {
+  color: #f4cc83;
+  font-weight: 600;
+}
+.audio-mixer-item input[type="range"] {
+  width: 100%;
+  accent-color: #d79c4c;
+  cursor: pointer;
+}
+@media (max-width:640px) {
+  .audio-mixer-grid {
+    grid-template-columns: 1fr;
+  }
+}

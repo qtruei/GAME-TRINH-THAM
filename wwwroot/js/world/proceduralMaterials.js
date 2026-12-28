@@ -301,13 +301,15 @@ export function createVietnameseMaterials() {
         '#include <map_fragment>',
         `#include <map_fragment>
         vec2 tCell = floor(vTileWorldPos.xz * 4.5);
+        float tileFw = max(fwidth(vTileWorldPos.x), fwidth(vTileWorldPos.z)) * 4.5;
+        float tileAa = 1.0 - smoothstep(0.22, 0.65, tileFw);
         float tRnd = tileHash(tCell);
         float macroW = 0.5 + 0.5 * sin(vTileWorldPos.x * 0.65 + cos(vTileWorldPos.z * 0.58) * 1.6);
-        // Subtle freshly replaced warmer tiles (~4%) + pale weathered tiles (~18%) for authentic lived-in roofs
+        // Subtle freshly replaced warmer tiles (~4%) + pale weathered tiles (~18%), band-limited at distance
         vec3 paleTile = diffuseColor.rgb * vec3(1.16, 1.13, 1.08) + vec3(0.04, 0.035, 0.025);
         vec3 freshTile = diffuseColor.rgb * vec3(1.26, 0.96, 0.84) + vec3(0.045, 0.012, 0.005);
-        float isPale = smoothstep(0.76, 0.92, tRnd);
-        float isFresh = smoothstep(0.955, 0.985, tRnd);
+        float isPale = smoothstep(0.76, 0.92, tRnd) * tileAa;
+        float isFresh = smoothstep(0.955, 0.985, tRnd) * tileAa;
         vec3 baseCol = mix(diffuseColor.rgb * (0.90 + 0.16 * macroW), paleTile, isPale * 0.56);
         diffuseColor.rgb = mix(baseCol, freshTile, isFresh * 0.72);
         `
@@ -582,14 +584,17 @@ export function createVietnameseMaterials() {
       `float limeHash(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 41.3); return fract(p.x * p.y); }\n` +
       `float limeNoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(limeHash(i), limeHash(i+vec2(1.0,0.0)), u.x), mix(limeHash(i+vec2(0.0,1.0)), limeHash(i+vec2(1.0,1.0)), u.x), u.y); }\n` +
       `float limeFbm(vec2 p){ float s = 0.0; float a = 0.5; for(int i=0;i<4;i++){ s += a * limeNoise(p); p *= 2.13; a *= 0.5; } return s; }\n` +
+      `float limeAaBrick(float c, float m){ float fw = clamp(fwidth(c), 0.0005, 0.5); float f = fract(c); float e = smoothstep(m - fw, m + fw, f) * (1.0 - smoothstep(1.0 - fw, 1.0, f)); return mix(e, 1.0 - m, smoothstep(0.26, 0.5, fw)); }\n` +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
         vec2 wp = vLimeWorldPos.xz;
         float wallCoord = wp.x * 0.77 + wp.y * 0.64;
+        float wallFw = max(fwidth(wallCoord), fwidth(vLimeWorldPos.y));
+        float fineAa = 1.0 - smoothstep(0.022, 0.068, wallFw);
         float wallPosHash = limeFbm(wp * 0.25 + vec2(3.1, 7.4));
         float grit = limeFbm(vec2(wallCoord * 3.8, vLimeWorldPos.y * 4.2));
-        float fineGrit = limeNoise(vec2(wallCoord * 14.0, vLimeWorldPos.y * 15.0));
+        float fineGrit = mix(0.5, limeNoise(vec2(wallCoord * 14.0, vLimeWorldPos.y * 15.0)), fineAa);
 
         // Linear-calibrated authentic ivory-white & pale-grey aged lime plaster (sun-facing faces slightly paler/sun-bleached!)
         vec3 ivoryLime = vec3(0.57, 0.55, 0.50);
@@ -603,17 +608,17 @@ export function createVietnameseMaterials() {
 
         // Multi-frequency vertical rainwater drip streaks under coping (organic post-rain patina!)
         float drip1 = limeFbm(vec2(wallCoord * 2.8, vLimeWorldPos.y * 0.45));
-        float drip2 = limeNoise(vec2(wallCoord * 9.5, vLimeWorldPos.y * 1.1));
+        float drip2 = mix(0.5, limeNoise(vec2(wallCoord * 9.5, vLimeWorldPos.y * 1.1)), 1.0 - smoothstep(0.04, 0.11, wallFw));
         float dripMask = smoothstep(0.45, 0.96, hNorm) * smoothstep(0.44, 0.74, drip1 * 0.7 + drip2 * 0.3);
         limeBase = mix(limeBase, vec3(0.24, 0.23, 0.21), dripMask * 0.55);
 
-        // Crisp fractured micro-chips exposing fired red-brown clay brick courses
+        // Crisp anti-aliased fractured micro-chips exposing fired red-brown clay brick courses
         float chipFbm = limeFbm(vec2(wallCoord * 2.4 + 4.3, vLimeWorldPos.y * 3.2));
-        float chipDetail = limeFbm(vec2(wallCoord * 9.0, vLimeWorldPos.y * 11.0));
+        float chipDetail = mix(0.5, limeFbm(vec2(wallCoord * 9.0, vLimeWorldPos.y * 11.0)), fineAa);
         float chipZone = smoothstep(0.08, 0.24, hNorm) * (1.0 - smoothstep(0.46, 0.72, hNorm));
         float isChipped = smoothstep(0.66, 0.70, chipFbm * 0.68 + chipDetail * 0.32) * chipZone;
-        float brickRow = step(0.18, fract(vLimeWorldPos.y * 13.0));
-        float brickCol = step(0.10, fract(wallCoord * 5.2 + floor(vLimeWorldPos.y * 13.0) * 0.5));
+        float brickRow = limeAaBrick(vLimeWorldPos.y * 13.0, 0.18);
+        float brickCol = limeAaBrick(wallCoord * 5.2 + floor(vLimeWorldPos.y * 13.0) * 0.5, 0.10);
         vec3 exposedBrick = mix(vec3(0.22, 0.19, 0.16), vec3(0.32, 0.12, 0.07), brickRow * brickCol) * (0.85 + 0.3 * fineGrit);
         limeBase = mix(limeBase, exposedBrick, isChipped * 0.92);
 
@@ -654,13 +659,16 @@ export function createVietnameseMaterials() {
       `float gHash(vec2 p){ p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 41.3); return fract(p.x * p.y); }\n` +
       `float gNoise(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); vec2 u = f*f*(3.0-2.0*f); return mix(mix(gHash(i), gHash(i+vec2(1.0,0.0)), u.x), mix(gHash(i+vec2(0.0,1.0)), gHash(i+vec2(1.0,1.0)), u.x), u.y); }\n` +
       `float gFbm(vec2 p){ float s = 0.0; float a = 0.5; for(int i=0;i<4;i++){ s += a * gNoise(p); p *= 2.13; a *= 0.5; } return s; }\n` +
+      `float gAaBrick(float c, float m){ float fw = clamp(fwidth(c), 0.0005, 0.5); float f = fract(c); float e = smoothstep(m - fw, m + fw, f) * (1.0 - smoothstep(1.0 - fw, 1.0, f)); return mix(e, 1.0 - m, smoothstep(0.26, 0.5, fw)); }\n` +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         vec2 wp = vGateWorldPos.xz;
         float wallCoord = wp.x * 0.82 + wp.y * 0.68 + vGateLocalPos.z * 0.45;
+        float gateFw = max(fwidth(wallCoord), fwidth(vGateLocalPos.y));
+        float gateFineAa = 1.0 - smoothstep(0.018, 0.058, gateFw);
         float grit = gFbm(vec2(wallCoord * 4.5, vGateLocalPos.y * 4.8));
-        float fineGrit = gNoise(vec2(wallCoord * 16.0, vGateLocalPos.y * 17.0));
+        float fineGrit = mix(0.5, gNoise(vec2(wallCoord * 16.0, vGateLocalPos.y * 17.0)), gateFineAa);
         float topRefH = abs(vGateLocalPos.x) > 1.84 ? 1.28 : 2.76;
         float hNorm = clamp(vGateLocalPos.y / topRefH, 0.0, 1.0);
 
@@ -671,8 +679,8 @@ export function createVietnameseMaterials() {
 
         // Bold vertical charcoal-moss eave rainwater streaks hanging down from under roof eaves & cornices!
         float colStreakA = gFbm(vec2(wallCoord * 7.5, 1.7));
-        float colStreakB = gNoise(vec2(wallCoord * 19.0, 4.3));
-        float fingerWave = 0.5 + 0.5 * sin(wallCoord * 21.0 + colStreakA * 4.2);
+        float colStreakB = mix(0.5, gNoise(vec2(wallCoord * 19.0, 4.3)), gateFineAa);
+        float fingerWave = 0.5 + 0.5 * sin(wallCoord * 21.0 + colStreakA * 4.2) * gateFineAa;
         float dripLen = 0.16 + 0.66 * clamp(colStreakA * 0.65 + fingerWave * 0.35 - 0.24, 0.0, 1.0);
         float verticalReach = smoothstep(1.0 - dripLen, 0.98, hNorm);
         float underEaveSoot = smoothstep(0.84, 0.99, hNorm) * 0.78;
@@ -683,11 +691,11 @@ export function createVietnameseMaterials() {
         float lichen = smoothstep(0.54, 0.74, gFbm(vec2(wallCoord * 2.2 + 5.4, vGateLocalPos.y * 2.4)));
         limeBase = mix(limeBase, vec3(0.12, 0.13, 0.095), lichen * 0.52);
 
-        // Exposed dark-red fired brick courses where old lime flaked off
+        // Exposed dark-red fired brick courses with analytical mortar anti-aliasing
         float chipFbm = gFbm(vec2(wallCoord * 3.1 + 2.1, vGateLocalPos.y * 3.6));
         float isChipped = smoothstep(0.64, 0.69, chipFbm) * smoothstep(0.10, 0.24, hNorm) * (1.0 - smoothstep(0.58, 0.80, hNorm));
-        float bRow = step(0.18, fract(vGateLocalPos.y * 13.5));
-        float bCol = step(0.11, fract(wallCoord * 5.4 + floor(vGateLocalPos.y * 13.5) * 0.5));
+        float bRow = gAaBrick(vGateLocalPos.y * 13.5, 0.18);
+        float bCol = gAaBrick(wallCoord * 5.4 + floor(vGateLocalPos.y * 13.5) * 0.5, 0.11);
         vec3 oldBrick = mix(vec3(0.14, 0.12, 0.10), vec3(0.25, 0.09, 0.05), bRow * bCol);
         limeBase = mix(limeBase, oldBrick, isChipped * 0.92);
 

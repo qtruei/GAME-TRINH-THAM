@@ -10,6 +10,7 @@ import {
   getVillageMask,
 } from '../config/villageConfig.js';
 import { COMPACT_VALLEY_CONFIG } from '../config/villageArtConfig.js';
+import { waterWake } from './shaders/waterAndWindShaders.js';
 
 function buildTerrainRibbon(points, width, crownOffset, material, uvLen = 2.8, isDirt = false) {
   if (!points || points.length < 2) return new THREE.Mesh();
@@ -339,9 +340,11 @@ export async function buildTerrainAndWater(scene, mats, assetManager, registry) 
           '#include <map_fragment>',
           /* glsl */ `
           vec2 wp = vTerrainWorldPos.xz;
+          float tv_terrainFw = max(length(dFdx(wp)), length(dFdy(wp)));
+          float tv_fineKeep = 1.0 - smoothstep(0.08, 0.28, tv_terrainFw);
           vec2 baseUv = wp * 0.075;
           float villageMask = smoothstep(0.22, 0.78, vVillageMask);
-          float procGrain = vNoise2(wp * 0.85) * 0.6 + vNoise2(wp * 3.4) * 0.4;
+          float procGrain = vNoise2(wp * 0.85) * 0.6 + mix(0.5, vNoise2(wp * 3.4), tv_fineKeep) * 0.4;
           vec3 ktxDetail = vec3(0.24 + procGrain * 0.16, 0.28 + procGrain * 0.18, 0.13 + procGrain * 0.09);
           if (uHasKtx > 0.5) {
             vec4 c1 = texture2D(uGrass1, baseUv * 1.2);
@@ -431,13 +434,14 @@ export async function buildTerrainAndWater(scene, mats, assetManager, registry) 
             float hC = vNoise2(nWp * 4.2);
             float hX = vNoise2((nWp + vec2(eps, 0.0)) * 4.2);
             float hZ = vNoise2((nWp + vec2(0.0, eps)) * 4.2);
-            vec2 gXZ = vec2(hC - hX, hC - hZ) * 1.6 * (1.0 - waterFlat);
+            vec2 gXZ = vec2(hC - hX, hC - hZ) * (1.6 * tv_fineKeep) * (1.0 - waterFlat);
             soilPerturb = normalize(vec3(gXZ.x, 1.0, gXZ.y));
           }
           if (tv_nFloodedPaddy > 0.05) {
-            // Subtle wind micro-ripples on flooded paddy water between rice hills
-            float rw1 = sin(nWp.x * 3.8 + nWp.y * 2.9) * 0.032;
-            float rw2 = cos(nWp.x * 5.1 - nWp.y * 4.3) * 0.024;
+            // Subtle wind micro-ripples on flooded paddy water, band-limited at grazing angles
+            float paddyRippleAa = 1.0 - smoothstep(0.06, 0.24, tv_terrainFw);
+            float rw1 = sin(nWp.x * 3.8 + nWp.y * 2.9) * 0.032 * paddyRippleAa;
+            float rw2 = cos(nWp.x * 5.1 - nWp.y * 4.3) * 0.024 * paddyRippleAa;
             soilPerturb = normalize(mix(soilPerturb, normalize(vec3(rw1, 1.0, rw2)), tv_nFloodedPaddy * 0.85));
           }
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(soilPerturb, 0.0)).xyz), 0.85));
@@ -677,13 +681,14 @@ export async function buildTerrainAndWater(scene, mats, assetManager, registry) 
     rebuildTerrainElevations,
     startTerrainKtxStream,
     updateDistanceLOD,
-    update(elapsed) {
+    update(elapsed, speed = 0, mode = 'dry', x, z, mobile = false) {
+      waterWake.update(elapsed, speed, mode, x, z, mobile);
       if (mats.waterNormal) {
         mats.waterNormal.offset.x = (elapsed * 0.018) % 1;
         mats.waterNormal.offset.y = (elapsed * 0.009) % 1;
       }
       riverWaterMesh.position.y = WATER_LEVEL_RIVER + Math.sin(elapsed * 1.25) * 0.016;
     },
-    dispose() {},
+    dispose() { waterWake.reset(); },
   };
 }

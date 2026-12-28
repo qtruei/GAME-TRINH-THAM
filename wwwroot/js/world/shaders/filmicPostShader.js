@@ -72,8 +72,16 @@ export function createFilmicPatinaMaterial() {
         vec3( -0.016493938717834573, -0.016493938717834257, 1.2519364065950405 )
       );
 
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      // Pixel-aligned Interleaved Gradient Noise (Jimenez) — zero sin()-hash stripes & zero UV aliasing
+      float ign(vec2 fragCoord) {
+        return fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
+      }
+
+      // Triangular-PDF blue-noise dither in [-1, 1] to remove 8-bit dark-fog banding without white-noise snow
+      float triDither(vec2 fragCoord, float phase) {
+        float n1 = ign(fragCoord + vec2(phase * 5.588238, phase * 2.138912));
+        float n2 = ign(fragCoord + vec2(phase * 2.138912 + 17.0, phase * 5.588238 + 31.0));
+        return n1 - n2;
       }
 
       vec3 sampleClampedHdr(vec2 uvCoord) {
@@ -118,27 +126,35 @@ export function createFilmicPatinaMaterial() {
         return uLens.x * uLens.y / mix(uLens.y, uLens.x, d);
       }
 
-      // Golden-angle aperture in linear light. Reject nearer silhouettes when
-      // filtering the background, keeping faces sharp against lanterns.
+      // Golden-angle aperture in linear light with per-pixel IGN rotation & Karis firefly damping.
+      // Rejects nearer silhouettes when filtering the background, keeping faces sharp against lanterns.
       vec3 lensColor(float radius, float z) {
-        vec3 sum = sampleClampedHdr(vUv);
-        float weight = 1.0;
-        vec2 dir = vec2(1.,0.);
+        const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
+        vec3 centerHdr = sampleClampedHdr(vUv);
+        float centerW = 1.0 / (1.0 + dot(centerHdr, kLuma) * 0.25);
+        vec3 sum = centerHdr * centerW;
+        float weight = centerW;
+        float ang = ign(gl_FragCoord.xy) * 6.2831853;
+        vec2 dir = vec2(cos(ang), sin(ang));
         for (int i = 0; i < 12; i++) {
-          dir = mat2(-.73737,.67549,-.67549,-.73737) * dir;
-          vec2 uv = vUv + uTexelSize * dir * radius * sqrt((float(i)+.5)/12.);
+          dir = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * dir;
+          vec2 uv = vUv + uTexelSize * dir * radius * sqrt((float(i) + 0.5) / 12.0);
           float tapZ = lensDistance(uv);
-          float keep = smoothstep(z*.72, z*.94, tapZ);
-          sum += sampleClampedHdr(uv) * keep;
-          weight += keep;
+          float keep = smoothstep(z * 0.72, z * 0.94, tapZ);
+          vec3 tapHdr = sampleClampedHdr(uv);
+          float tapW = keep / (1.0 + dot(tapHdr, kLuma) * 0.25);
+          sum += tapHdr * tapW;
+          weight += tapW;
         }
-        return exactAgxSrgb(sum / weight);
+        return exactAgxSrgb(sum / max(weight, 1e-5));
       }
 
       void main() {
         vec3 baseCenter = sampleDisplaySrgb(vUv);
+        // 1-LSB spatial triangular IGN dither eliminates 8-bit dark-fog banding with zero temporal snow
+        float dither = triDither(gl_FragCoord.xy, 0.0) * (0.85 / 255.0);
 
-        // 1-Tap Light Tier [G] Fast-Path: exact AgX + sRGB display output with zero scene-shader recompile!
+        // 1-Tap Light Tier [G] Fast-Path: exact AgX + sRGB display output + anti-banding IGN dither
         if (uQualityTier < 0.5) {
           if (uDrunkAwaken > 0.001) {
             float dAmt = clamp(uDrunkAwaken, 0.0, 1.25);
@@ -148,37 +164,48 @@ export function createFilmicPatinaMaterial() {
             vec3 ghostFast = sampleDisplaySrgb(vUv + ghostOffFast);
             vec3 fastCol = mix(baseCenter, ghostFast, clamp(dAmt * (0.28 + r2Fast * 0.36), 0.0, 0.52));
             fastCol *= clamp(1.0 - r2Fast * dAmt * 0.62, 0.25, 1.0);
-            pc_fragColor = vec4(fastCol, 1.0);
+            pc_fragColor = vec4(clamp(fastCol + dither, 0.0, 1.0), 1.0);
             return;
           }
-          pc_fragColor = vec4(baseCenter, 1.0);
+          pc_fragColor = vec4(clamp(baseCenter + dither, 0.0, 1.0), 1.0);
           return;
         }
 
         vec2 centered = vUv - 0.5;
         float r2 = dot(centered, centered);
 
-        vec2 caOffset = centered * r2 * (0.0012 + uDread * 0.0055);
-        vec3 c = baseCenter;
-        float minSubPxSq = 0.25 * dot(uTexelSize, uTexelSize);
-        if (dot(caOffset, caOffset) >= minSubPxSq) {
-          c.r = sampleDisplaySrgb(vUv + caOffset).r;
-          c.b = sampleDisplaySrgb(vUv - caOffset).b;
-        }
-
-        // 5-Tap Contrast-Adaptive Sharpening (CAS) evaluated directly in exact AgX+sRGB space
-        // with low-contrast mist guard so blue-noise volumetric fog gradients stay 100% velvety smooth!
+        // Sample unshifted cross neighbors FIRST so firefly denoising & CAS never suffer CA channel ringing
         vec3 n = sampleDisplaySrgb(vUv + vec2(0.0, uTexelSize.y));
         vec3 s = sampleDisplaySrgb(vUv - vec2(0.0, uTexelSize.y));
         vec3 e = sampleDisplaySrgb(vUv + vec2(uTexelSize.x, 0.0));
         vec3 w = sampleDisplaySrgb(vUv - vec2(uTexelSize.x, 0.0));
 
-        vec3 minRGB = min(c, min(min(n, s), min(e, w)));
-        vec3 maxRGB = max(c, max(max(n, s), max(e, w)));
+        vec3 minN = min(min(n, s), min(e, w));
+        vec3 maxN = max(max(n, s), max(e, w));
+        float nSpread = max(max(maxN.r - minN.r, maxN.g - minN.g), maxN.b - minN.b);
+
+        // Surgical 1-pixel specular firefly denoiser (squashes isolated 1px sparkle impulses while preserving edges & stars)
+        float spikeExcess = max(max(baseCenter.r - maxN.r, baseCenter.g - maxN.g), baseCenter.b - maxN.b);
+        float fireflyMask = smoothstep(0.10, 0.28, spikeExcess) * smoothstep(0.22, 0.06, nSpread);
+        vec3 cleanCenter = mix(baseCenter, min(baseCenter, maxN + vec3(0.055)), fireflyMask * 0.85);
+
+        // 5-Tap Contrast-Adaptive Sharpening (CAS) with strict [minRGB, maxRGB] overshoot clamp & mist guard
+        vec3 minRGB = min(cleanCenter, minN);
+        vec3 maxRGB = max(cleanCenter, maxN);
         float peakContrast = max(max(maxRGB.r - minRGB.r, maxRGB.g - minRGB.g), maxRGB.b - minRGB.b);
         float mistSmoothGuard = smoothstep(0.036, 0.095, peakContrast);
         float casWeight = -0.085 * mistSmoothGuard * (1.0 - clamp(peakContrast * 2.5, 0.0, 1.0));
-        vec3 sharpRgb = clamp((c + (n + s + e + w) * casWeight) / (1.0 + 4.0 * casWeight), 0.0, 1.0);
+        vec3 sharpRgb = (cleanCenter + (n + s + e + w) * casWeight) / (1.0 + 4.0 * casWeight);
+        sharpRgb = clamp(sharpRgb, minRGB, maxRGB);
+
+        // Apply lateral Chromatic Aberration AFTER CAS as a smooth delta (zero cross-channel CAS ringing!)
+        vec2 caOffset = centered * r2 * (0.0012 + uDread * 0.0055);
+        float minSubPxSq = 0.25 * dot(uTexelSize, uTexelSize);
+        if (dot(caOffset, caOffset) >= minSubPxSq) {
+          sharpRgb.r += sampleDisplaySrgb(vUv + caOffset).r - baseCenter.r;
+          sharpRgb.b += sampleDisplaySrgb(vUv - caOffset).b - baseCenter.b;
+          sharpRgb = clamp(sharpRgb, 0.0, 1.0);
+        }
 
         // Zero-overhead drunken double-vision & heavy-eyelid defocus (active ONLY during 1941 prologue stagger & ~4.5s kiln awakening; 0 taps & bit-identical in normal gameplay!)
         if (uDrunkAwaken > 0.001) {
@@ -190,26 +217,27 @@ export function createFilmicPatinaMaterial() {
           sharpRgb = mix(sharpRgb, drunkGhost, clamp(dAmt * (0.28 + r2 * 0.38), 0.0, 0.54));
         }
 
-        // Dual-Scale Screen-Space Micro-Cavity & Ground Contact Crevice Shadowing (2 diagonal taps + reused cross taps)
-        vec2 cavStep = uTexelSize * 3.15;
-        vec3 dA = sampleDisplaySrgb(vUv + vec2(-cavStep.x * 0.65, cavStep.y * 1.35));
-        vec3 dB = sampleDisplaySrgb(vUv + vec2(cavStep.x * 0.65, -cavStep.y * 0.85));
+        // Symmetrized, variance-guarded Screen-Space Micro-Cavity (avoids crawling noise on high-frequency brick/foliage)
+        vec2 cavStep = uTexelSize * 2.5;
+        vec3 dA = sampleDisplaySrgb(vUv + vec2(-cavStep.x, cavStep.y));
+        vec3 dB = sampleDisplaySrgb(vUv + vec2(cavStep.x, -cavStep.y));
         const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
         float surrLuma = dot((dA + dB + e + w) * 0.25, lumaW);
         float vertCrevice = dot((dA + n + s + dB) * 0.25, lumaW);
 
         float luma = dot(sharpRgb, lumaW);
-        float rawCavity = max(surrLuma - luma, (vertCrevice - luma) * 1.25);
-        float cavityOcc = clamp(rawCavity * 2.85, 0.0, 0.30) * mistSmoothGuard * (1.0 - smoothstep(0.32, 0.74, luma));
+        float rawCavity = max(surrLuma - luma, (vertCrevice - luma) * 1.18);
+        float detailGuard = 1.0 - smoothstep(0.14, 0.34, peakContrast);
+        float cavityOcc = clamp(rawCavity * 2.65, 0.0, 0.28) * mistSmoothGuard * detailGuard * (1.0 - smoothstep(0.32, 0.74, luma));
         vec3 cavityRgb = sharpRgb * (1.0 - cavityOcc);
+        luma = dot(cavityRgb, lumaW);
         if (uLens.w > 0.0) {
           float z = lensDistance(vUv);
-          float coc = abs(1.0 - uLens.z / max(z,0.15));
-          float radius = min(6.0, max(0.,coc-.14) * uLens.w / (720. * uTexelSize.y));
-          if (radius > .55) {
-            cavityRgb = mix(cavityRgb, lensColor(radius,z), smoothstep(.55,1.75,radius));
-            luma = dot(cavityRgb,lumaW);
-            cavityOcc = 0.;
+          float coc = abs(1.0 - uLens.z / max(z, 0.15));
+          float radius = min(6.0, max(0.0, coc - 0.14) * uLens.w / (720.0 * uTexelSize.y));
+          if (radius > 0.55) {
+            cavityRgb = mix(cavityRgb, lensColor(radius, z), smoothstep(0.55, 1.75, radius));
+            luma = dot(cavityRgb, lumaW);
           }
         }
 
@@ -217,18 +245,19 @@ export function createFilmicPatinaMaterial() {
         float warmLampKeep = clamp((cavityRgb.r - cavityRgb.b) * 2.2, 0.0, 1.0);
         float coldMoonKeep = clamp((cavityRgb.b - cavityRgb.r) * 2.4, 0.0, 1.0);
         float satKeep = clamp(0.80 + 0.16 * warmLampKeep + 0.18 * coldMoonKeep, 0.80, 0.98);
-        vec3 graded = mix(vec3(luma * (1.0 - cavityOcc)), cavityRgb, satKeep);
+        vec3 graded = mix(vec3(luma), cavityRgb, satKeep);
         // Keep dark timber readable and roll the bright shoulder off gently.
         graded = pow(max(graded, vec3(0.0)), vec3(1.035));
-        graded += .034 * (1. - smoothstep(.04,.44,luma)) * smoothstep(.0,.12,luma);
-        graded -= .055 * smoothstep(.78,1.,graded);
+        graded += 0.034 * (1.0 - smoothstep(0.04, 0.44, luma)) * smoothstep(0.0, 0.12, luma);
+        graded -= 0.055 * smoothstep(0.78, 1.0, graded);
         float shadowWeight = (1.0 - smoothstep(0.015, 0.38, luma)) * (1.0 - warmLampKeep * 0.78);
         graded = mix(graded, graded * vec3(0.76, 0.89, 1.08), shadowWeight * 0.56);
 
         float vig = 1.0 - r2 * (0.52 + uDread * 0.16 + uDrunkAwaken * 0.48);
-        float grainT = mod(uTime, 600.0);
-        float grain = (hash(vUv * 680.0 + fract(grainT * 13.0)) - 0.5) * (0.0085 + uDread * 0.004);
-        vec3 col = graded * vig + grain;
+        // Clean shadow-masked 24fps triangular-PDF 35mm patina + anti-banding IGN dither (zero white-noise snow in darks!)
+        float grainFrame = floor(mod(uTime, 600.0) * 24.0);
+        float filmPatina = triDither(gl_FragCoord.xy, grainFrame) * (0.0022 + uDread * 0.0026) * smoothstep(0.05, 0.26, luma);
+        vec3 col = graded * vig + dither + filmPatina;
         pc_fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
       }
     `,

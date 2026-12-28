@@ -62,3 +62,4 @@ if (fs.existsSync(distDir)) {
     `✓ dist-cf verified (${distFiles.length} files, largest: ${largest.file} ${(largest.bytes / 1048576).toFixed(2)} MiB < 25 MiB)`
   );
 }
+

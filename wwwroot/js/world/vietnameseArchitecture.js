@@ -1,6 +1,8 @@
 import { observations } from '../gameplay/discovery.js';
 import { drawWallSketch } from '../ui/forensicSketchPlates.js';
 import * as THREE from 'three';
+import { weatherHall, createYardDetails } from './baKienDetails.js';
+import { createBreakableProps } from './breakableProps.js';
 import {
   ZONES,
   RIVER_SAMPLES,
@@ -365,6 +367,7 @@ export async function buildVietnameseArchitecture(
   const pendingHeroCallbacks = [];
   const pendingProtoCallbacks = [];
   const marketWaresGroups = [];
+  let breakables;
   const shadowLodGroups = [];
   const _archLodBox = new THREE.Box3();
   const _archMeshBox = new THREE.Box3();
@@ -2342,6 +2345,12 @@ export async function buildVietnameseArchitecture(
       yard.position.set(0, 0.02, 0);
       yard.receiveShadow = true;
       compound.add(yard);
+      const compact = window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches;
+      const litter = createYardDetails(compact);
+      breakables = createBreakableProps(compound, compact, registry);
+      registerDetailPropLod(breakables.group, compound, compact ? 21 : 32, compact ? 24 : 38);
+      compound.add(litter);
+      registerDetailPropLod(litter, compound, compact ? 19 : 29, compact ? 23 : 38);
 
       // Tường hậu (`-Z` local) & 2 tường bên (`-X`, `+X` local)
       const backW = new THREE.Mesh(
@@ -2449,6 +2458,7 @@ export async function buildVietnameseArchitecture(
         pedestal.position.set(bx, 0.25, bz);
         pedestal.castShadow = true;
         compound.add(pedestal);
+        breakables.plinths.push(pedestal.position);
         whenProtoReady('bonsaiPot', (pPot) => {
           const potClone = pPot.clone(true);
           potClone.position.set(bx, 0.47, bz);
@@ -2492,7 +2502,9 @@ export async function buildVietnameseArchitecture(
     root.add(mainHall);
 
     whenHeroReady('nhaBaKien', (proto) => {
-      mainHall.add(proto.clone(true));
+      const hall = proto.clone(true);
+      weatherHall(hall);
+      mainHall.add(hall);
     });
     registerShadowLodGroup(mainHall, hallWX, hallWZ, 64, 80, null, Infinity);
     addContactAoDecal(mainHall, 10.6, 7.2, 0.015, 0.5);
@@ -6611,11 +6623,40 @@ export async function buildVietnameseArchitecture(
       shrineGroup.add(altar);
 
       const tablet = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.68, 0.10),
+        new THREE.BoxGeometry(0.56, 0.72, 0.10),
         mats.ironwoodMat
       );
-      tablet.position.set(0, 1.54, -0.52);
+      tablet.position.set(0, 1.56, -0.52);
       shrineGroup.add(tablet);
+
+      // Khung viền sơn son thếp vàng & ảnh thờ Thần Miếu Thổ Thần
+      const shrineDeityFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(0.50, 0.50, 0.022),
+        new THREE.MeshStandardMaterial({
+          color: 0x9c7232,
+          roughness: 0.42,
+          metalness: 0.45,
+        })
+      );
+      shrineDeityFrame.position.set(0, 1.64, -0.466);
+      shrineGroup.add(shrineDeityFrame);
+
+      const shrineDeityTex = new THREE.TextureLoader().load('/textures/mieu-tho-than-portrait.jpg');
+      shrineDeityTex.colorSpace = THREE.SRGBColorSpace;
+      const shrineDeityPortrait = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.45, 0.45),
+        new THREE.MeshStandardMaterial({
+          map: shrineDeityTex,
+          emissiveMap: shrineDeityTex,
+          emissive: new THREE.Color(0xffe0b2),
+          emissiveIntensity: 0.24,
+          roughness: 0.52,
+          metalness: 0.04,
+        })
+      );
+      shrineDeityPortrait.name = 'Mieu_Tho_Than_Portrait';
+      shrineDeityPortrait.position.set(0, 1.64, -0.453);
+      shrineGroup.add(shrineDeityPortrait);
 
       // Mái ngói mũi hài 2 tầng chồng diêm đao cong truyền thống Bắc Bộ + Hoành phi chữ Hán
       const lowerRoof = createCurvedRoof(3.75, 3.05, 0.92, mats.roofTileMat, 0.56, 0.38);
@@ -7177,6 +7218,7 @@ export async function buildVietnameseArchitecture(
 
   return {
     root,
+    breakables,
     startDeferredStream: () => (startDeferredStreamFn ? startDeferredStreamFn() : Promise.resolve()),
     updateDistanceLOD,
     spawnArchitecturePrefab: wrappedSpawnArchitecturePrefab,
@@ -7198,6 +7240,7 @@ export async function buildVietnameseArchitecture(
       }
     },
     dispose() {
+      breakables.dispose();
       boxGeoCache.clear();
     },
   };

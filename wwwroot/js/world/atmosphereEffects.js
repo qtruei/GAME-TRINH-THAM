@@ -985,7 +985,7 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
 
   // Randomized Folk-Horror Storm Lightning & Delayed Rolling Thunder State Machine
   let strikeStartElapsed = -99.0;
-  let nextStrikeAt = 5.5 + Math.random() * 6.5;
+  let nextStrikeAt = 3.5 + Math.random() * 4.0;
   let boltAzimuth = -1.15;
   let strikePeakStrength = 1.0;
   let pendingThunderAt = Infinity;
@@ -1004,8 +1004,8 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
       .set(Math.cos(boltAzimuth), 0.34 + Math.random() * 0.12, Math.sin(boltAzimuth))
       .normalize();
     skyUniforms.uBoltSeed.value = 5.0 + Math.random() * 95.0;
-    pendingThunderAt = currentElapsed + 0.48 + Math.random() * 0.68;
-    nextStrikeAt = currentElapsed + 11.5 + Math.random() * 11.5;
+    pendingThunderAt = currentElapsed + 0.38 + Math.random() * 0.55;
+    nextStrikeAt = currentElapsed + 9.0 + Math.random() * 10.5;
   }
 
   function setScreenSpaceFogEnabled(enabled) {

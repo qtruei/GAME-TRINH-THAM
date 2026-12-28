@@ -184,7 +184,7 @@ export function getVietnameseCanvasRiceAssets(windHook) {
     metalness: 0.0,
     envMapIntensity: 0.85,
   });
-  if (windHook) windHook(mat);
+  if (windHook) windHook(mat, geo);
 
   const baseBeforeCompile = mat.onBeforeCompile;
   const baseKeyFn = mat.customProgramCacheKey;

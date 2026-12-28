@@ -252,6 +252,30 @@
                             </div>
                             <button id="pill-voice" type="button" class="secondary-btn menu-setting-btn">Lời thoại: 100% <kbd>V</kbd></button>
                         </div>
+                        <div class="menu-setting-row is-mixer-row">
+                            <div class="menu-setting-info">
+                                <span class="menu-setting-name">Bộ trộn 4 kênh âm thanh</span>
+                                <span class="menu-setting-desc">Tách riêng Nhạc nền, Môi trường làng, Hiệu ứng bước chân/cửa và Lời thoại</span>
+                            </div>
+                            <div class="audio-mixer-grid" aria-label="Bộ trộn âm lượng 4 kênh">
+                                <label class="audio-mixer-item" for="audio-slider-music">
+                                    <span>Nhạc nền <strong id="audio-val-music">75%</strong></span>
+                                    <input id="audio-slider-music" type="range" min="0" max="100" step="5" value="75" />
+                                </label>
+                                <label class="audio-mixer-item" for="audio-slider-ambience">
+                                    <span>Môi trường <strong id="audio-val-ambience">85%</strong></span>
+                                    <input id="audio-slider-ambience" type="range" min="0" max="100" step="5" value="85" />
+                                </label>
+                                <label class="audio-mixer-item" for="audio-slider-sfx">
+                                    <span>Hiệu ứng <strong id="audio-val-sfx">100%</strong></span>
+                                    <input id="audio-slider-sfx" type="range" min="0" max="100" step="5" value="100" />
+                                </label>
+                                <label class="audio-mixer-item" for="audio-slider-voice">
+                                    <span>Lời thoại <strong id="audio-val-voice">100%</strong></span>
+                                    <input id="audio-slider-voice" type="range" min="0" max="100" step="5" value="100" />
+                                </label>
+                            </div>
+                        </div>
                         <div class="menu-setting-row is-graphics-row">
                             <div class="menu-setting-info">
                                 <span class="menu-setting-name">Chất lượng hình ảnh &amp; Bộ đếm FPS</span>

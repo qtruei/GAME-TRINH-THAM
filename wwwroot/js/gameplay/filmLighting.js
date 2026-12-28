@@ -89,9 +89,13 @@ export function riverSurface(scene, dawn) {
       void main(){
         vec3 eye = normalize(cameraPosition-world);
         vec2 p = world.xz;
-        float a = sin(p.y*14.+sin(p.x*4.+clock)+clock*1.7);
-        float b = sin(p.x*5.-p.y*27.+clock*2.1);
-        float c = sin(p.x*13.+p.y*49.+clock*3.2);
+        float fw = max(length(dFdx(p)), length(dFdy(p)));
+        float fa = 1.0 - smoothstep(0.04, 0.14, fw);
+        float fb = 1.0 - smoothstep(0.02, 0.075, fw);
+        float fc = 1.0 - smoothstep(0.012, 0.042, fw);
+        float a = sin(p.y*14.+sin(p.x*4.+clock)+clock*1.7) * fa;
+        float b = sin(p.x*5.-p.y*27.+clock*2.1) * fb;
+        float c = sin(p.x*13.+p.y*49.+clock*3.2) * fc;
         vec2 wave = vec2(.027*b+.015*c,.087*a+.036*b+.027*c);
         float fresnel = pow(1.-clamp(eye.y+wave.y,0.,1.),3.);
         vec3 sky = mix(vec3(.06,.12,.19),vec3(.42,.24,.14),sunrise);

@@ -1,13 +1,42 @@
 import { VILLAGE_PONDS } from '../config/villageConfig.js';
+import { createAudioDirector, resolveMusicStateFromContext } from './audioDirector.js';
+
+const AUDIO_MIXER_STORAGE_KEY = 'vudai_audio_mixer_v1';
+
+function readStoredMixerVolumes() {
+  const defaults = { music: 0.75, ambience: 0.85, sfx: 1.0 };
+  try {
+    if (typeof localStorage === 'undefined') return defaults;
+    const raw = localStorage.getItem(AUDIO_MIXER_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    const clamp = (v, fallback) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback;
+    };
+    return {
+      music: clamp(parsed?.music, defaults.music),
+      ambience: clamp(parsed?.ambience, defaults.ambience),
+      sfx: clamp(parsed?.sfx, defaults.sfx),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveStoredMixerVolumes(vols) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(AUDIO_MIXER_STORAGE_KEY, JSON.stringify(vols));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
 
 /**
- * Procedural Northern Vietnamese Rural Horror Soundscape with 3D Binaural HRTF Spatialization
- * (Web Audio API `PannerNode('HRTF')` — zero external audio file dependency):
- * - Gió đêm luồn lũy tre xào xạc (Filtered pink-noise wind bed)
- * - Tiếng mõ tre Trương Tuần điểm canh định vị không gian 3D HRTF sau lưng / đầu ngõ
- * - Tiếng ếch nhái định vị 3D từ đúng hướng Ao Làng gần nhất
- * - Tiếng cú đêm rúc trên tán đa cổ thụ / lò gạch hoang định vị 3D HRTF
- * - Tiếng cọt kẹt bản lề cổng gỗ lim định vị 3D ngay cánh cửa vừa mở
+ * Hybrid Northern Vietnamese Rural Horror Soundscape with 3D Binaural HRTF Spatialization,
+ * 4-Bus Mixing (Music / Ambience / SFX / Voice), 2D/3D Wall Occlusion, 9-Surface Footsteps,
+ * Water Immersion, and 7-Zone Ambient + 10-State Adaptive Music Director.
  */
 export function createVillageAudio() {
   /** @type {AudioContext | null} */
@@ -15,11 +44,105 @@ export function createVillageAudio() {
   /** @type {GainNode | null} */
   let outputGain = null;
   /** @type {GainNode | null} */
+  let worldDuckGain = null;
+  /** @type {BiquadFilterNode | null} */
+  let underwaterFilter = null;
+  /** @type {GainNode | null} */
+  let musicBusGain = null;
+  /** @type {GainNode | null} */
+  let ambienceBusGain = null;
+  /** @type {GainNode | null} */
+  let sfxBusGain = null;
+  /** @type {GainNode | null} */
   let masterGain = null;
+  /** @type {BiquadFilterNode | null} */
+  let windFilterNode = null;
+  /** @type {GainNode | null} */
+  let windGainNode = null;
+  const busVolumes = readStoredMixerVolumes();
+  let pauseMenuOpen = false;
+  function mixedVolume(bus) {
+    const factor = !pauseMenuOpen ? 1 : bus === 'music' ? 0.30 : bus === 'ambience' ? 0.20 : 1;
+    return busVolumes[bus] * factor;
+  }
+  function setPauseMenuOpen(open) {
+    if (pauseMenuOpen === open) return;
+    pauseMenuOpen = open;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const fade = open ? 0.08 : 0.16;
+    musicBusGain?.gain.setTargetAtTime(mixedVolume('music'), now, fade);
+    ambienceBusGain?.gain.setTargetAtTime(mixedVolume('ambience'), now, fade);
+  }
   let isMuted = false;
   let isVoiceDucked = false;
   let isStarted = false;
   let stepAccumulator = 0;
+  let wetClothesRemainSec = 0;
+  let nextWetDripAt = 0;
+  let underwaterEndAt = 0;
+  let surfaceGaspTimer = 0;
+  const isMobileLike =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)')?.matches || (navigator?.maxTouchPoints || 0) > 1);
+  const maxActiveClips = isMobileLike ? 12 : 20;
+  const lowPriorityClipLimit = Math.max(4, maxActiveClips - 4);
+  // Seconds in village-v1.mp3. Keep the quiet gaps between clips out of playback.
+  const clips = {
+    grass: [0, .51], mudA: [.61, .72], mudB: [1.43, .79],
+    wadeA: [2.32, .97], wadeB: [3.39, .98], strokeA: [4.47, 1.3],
+    strokeB: [5.87, 1.66], splash: [7.63, 1.02], open: [8.75, 1.17],
+    close: [10.02, 1.13], boltOut: [11.25, .76], boltIn: [12.12, .83],
+    dip: [13.05, .63],
+  };
+  let recordings = null, recordingRequest = null;
+  let wetStep = 0, swimStroke = 0;
+  const activeClips = new Set();
+  async function loadRecordings(context) {
+    const request = new AbortController();
+    recordingRequest = request;
+    try {
+      const response = await fetch('/audio/foley/village-v1.mp3', { signal: request.signal });
+      if (!response.ok) return;
+      const buffer = await context.decodeAudioData(await response.arrayBuffer());
+      if (context === ctx && buffer.duration >= 13.68) recordings = buffer;
+    } catch {
+      // Offline, aborted session or unsupported decoder: retain synthesized effects.
+    }
+  }
+
+  function playClip(name, volume, dest = masterGain, delay = 0, rate = 1, priority = 1, pan = 0) {
+    if (!recordings || !ctx || !dest || isMuted) return false;
+    const cap = priority <= 0 ? lowPriorityClipLimit : maxActiveClips;
+    if (activeClips.size >= cap) return true; // Don't start a fallback on overload.
+    const entry = clips[name];
+    if (!entry) return false;
+    const [offset, duration] = entry;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = recordings;
+    source.playbackRate.value = rate;
+    gain.gain.value = volume;
+    let panner = null;
+    if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      source.connect(panner);
+      panner.connect(gain);
+    } else {
+      source.connect(gain);
+    }
+    gain.connect(dest);
+    activeClips.add(source);
+    source.onended = () => {
+      activeClips.delete(source);
+      source.disconnect();
+      if (panner) panner.disconnect();
+      gain.disconnect();
+    };
+    source.start(ctx.currentTime + delay, offset, duration);
+    return true;
+  }
   let nextBambooClapAt = 5.5;
   let nextCricketAt = 1.5;
   let nextFrogAt = 4.0;
@@ -36,15 +159,17 @@ export function createVillageAudio() {
     { x: 80.9, y: 7.4, z: -42.0 },  // Lò Gạch Đồng Lúa
   ];
 
-  // Pre-baked zero-hitch AudioBuffer caches & 8-voice reusable HRTF PannerNode pool
-  const HRTF_POOL_SIZE = 8;
-  /** @type {Array<{ panner: PannerNode, busyUntil: number }>} */
+  // Pre-baked zero-hitch AudioBuffer caches & reusable HRTF PannerNode pool (with occlusion LowPass)
+  const HRTF_POOL_SIZE = isMobileLike ? 8 : 12;
+  /** @type {Array<{ panner: PannerNode, filter: BiquadFilterNode, gain: GainNode, busyUntil: number, destBus: AudioNode | null }>} */
   const hrtfPool = [];
   let hrtfCursor = 0;
 
   let footstepBrickBufs = [];
   let footstepWoodBufs = [];
   let footstepDirtBufs = [];
+  let footstepLeavesBufs = [];
+  let footstepGravelBufs = [];
   let footstepVarIdx = 0;
   let paperRustleBuf = null;
   let waterSplashBufs = [];
@@ -117,8 +242,19 @@ export function createVillageAudio() {
   let lastUy = NaN;
   let lastUz = NaN;
 
-  function acquireHrtfPanner(wx, wy, wz, refDist = 5.0, maxDist = 95.0, rolloff = 1.15, holdSec = 0.5) {
-    if (!ctx || !masterGain || hrtfPool.length === 0) return masterGain;
+  function acquireHrtfPanner(
+    wx,
+    wy,
+    wz,
+    refDist = 5.0,
+    maxDist = 95.0,
+    rolloff = 1.15,
+    holdSec = 0.5,
+    targetBus = null,
+    occlusionOverride = null
+  ) {
+    const fallbackBus = targetBus || masterGain;
+    if (!ctx || !fallbackBus || hrtfPool.length === 0) return fallbackBus;
     const now = ctx.currentTime;
     let chosen = null;
     for (let i = 0; i < hrtfPool.length; i++) {
@@ -145,8 +281,36 @@ export function createVillageAudio() {
     } else {
       panner.setPosition(wx, wy, wz);
     }
+    const desiredBus = targetBus || masterGain;
+    if (desiredBus && chosen.destBus !== desiredBus) {
+      try {
+        chosen.gain.disconnect();
+      } catch {
+        // Ignore disconnect race
+      }
+      chosen.gain.connect(desiredBus);
+      chosen.destBus = desiredBus;
+    }
+    const occ =
+      occlusionOverride === true
+        ? { lowpassHz: 760, gainScale: 0.52 }
+        : occlusionOverride === false
+          ? { lowpassHz: 20000, gainScale: 1.0 }
+          : director.evaluateOcclusion(wx, wy, wz);
+    chosen.filter.frequency.setValueAtTime(occ.lowpassHz, now);
+    chosen.gain.gain.setValueAtTime(occ.gainScale, now);
     return panner;
   }
+
+  const director = createAudioDirector({
+    getContext: () => ctx,
+    getMusicBus: () => musicBusGain,
+    getAmbienceBus: () => ambienceBusGain,
+    acquireHrtfPanner,
+    getListenerPos: () => listenerPos,
+    getWindNodes: () => ({ windFilter: windFilterNode, windGain: windGainNode }),
+    isMuted: () => isMuted,
+  });
 
   function syncListener(camPos, camDir, camUp) {
     if (!camPos) return;
@@ -304,14 +468,35 @@ export function createVillageAudio() {
     outputGain.gain.value = isMuted ? 0.0 : 1.0;
     outputGain.connect(ctx.destination);
 
-    masterGain = ctx.createGain();
-    masterGain.gain.value = isVoiceDucked ? 0.196 : 0.44;
-    masterGain.connect(outputGain);
+    worldDuckGain = ctx.createGain();
+    worldDuckGain.gain.value = isVoiceDucked ? 0.196 : 0.44;
+    worldDuckGain.connect(outputGain);
+
+    underwaterFilter = ctx.createBiquadFilter();
+    underwaterFilter.type = 'lowpass';
+    underwaterFilter.frequency.value = 20000;
+    underwaterFilter.Q.value = 0.7;
+    underwaterFilter.connect(worldDuckGain);
+
+    musicBusGain = ctx.createGain();
+    musicBusGain.gain.value = mixedVolume('music');
+    musicBusGain.connect(worldDuckGain);
+
+    ambienceBusGain = ctx.createGain();
+    ambienceBusGain.gain.value = mixedVolume('ambience');
+    ambienceBusGain.connect(underwaterFilter);
+
+    sfxBusGain = ctx.createGain();
+    sfxBusGain.gain.value = busVolumes.sfx;
+    sfxBusGain.connect(underwaterFilter);
+
+    masterGain = sfxBusGain;
+    void loadRecordings(ctx);
     attachMobileLifecycleAutoResume();
     playSilentUnlockPulse();
     resumeIfSuspendedOrInterrupted();
 
-    // Initialize 8-voice persistent HRTF PannerNode pool
+    // Initialize reusable HRTF PannerNode pool with per-voice occlusion LowPass & bus routing
     hrtfPool.length = 0;
     for (let i = 0; i < HRTF_POOL_SIZE; i++) {
       const panner = ctx.createPanner();
@@ -320,8 +505,16 @@ export function createVillageAudio() {
       panner.refDistance = 5.0;
       panner.maxDistance = 95.0;
       panner.rolloffFactor = 1.15;
-      panner.connect(masterGain);
-      hrtfPool.push({ panner, busyUntil: 0 });
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 20000;
+      filter.Q.value = 0.75;
+      const gain = ctx.createGain();
+      gain.gain.value = 1.0;
+      panner.connect(filter);
+      filter.connect(gain);
+      gain.connect(sfxBusGain);
+      hrtfPool.push({ panner, filter, gain, busyUntil: 0, destBus: sfxBusGain });
     }
 
     // Pre-bake reusable transient SFX AudioBuffers once (0.0ms synthesis during gameplay!)
@@ -336,6 +529,14 @@ export function createVillageAudio() {
     footstepDirtBufs = [
       buildDecayingNoiseBuffer(ctx, 0.085, 0.35, false),
       buildDecayingNoiseBuffer(ctx, 0.082, 0.34, false),
+    ];
+    footstepLeavesBufs = [
+      buildDecayingNoiseBuffer(ctx, 0.115, 0.42, true),
+      buildDecayingNoiseBuffer(ctx, 0.105, 0.38, true),
+    ];
+    footstepGravelBufs = [
+      buildDecayingNoiseBuffer(ctx, 0.095, 0.32, false),
+      buildDecayingNoiseBuffer(ctx, 0.088, 0.30, false),
     ];
 
     {
@@ -388,96 +589,205 @@ export function createVillageAudio() {
 
     windSrc.connect(windFilter);
     windFilter.connect(windGain);
-    windGain.connect(masterGain);
+    windGain.connect(ambienceBusGain);
+    windFilterNode = windFilter;
+    windGainNode = windGain;
     windSrc.start();
+
+    // Continuous subtle nocturnal rural insect bed (dế đêm râm ran hậu cảnh)
+    const insectLen = Math.floor(ctx.sampleRate * 2.0);
+    const insectBuf = ctx.createBuffer(1, insectLen, ctx.sampleRate);
+    const iOut = insectBuf.getChannelData(0);
+    const sr = ctx.sampleRate;
+    for (let i = 0; i < insectLen; i++) {
+      const t = i / sr;
+      // Layered amplitude-modulated cricket shimmer (~4.25 kHz + ~5.1 kHz, 18 Hz & 24 Hz wing-pulse)
+      const pulseA = 0.5 + 0.5 * Math.sin(2 * Math.PI * 18.0 * t);
+      const pulseB = 0.5 + 0.5 * Math.sin(2 * Math.PI * 24.0 * t + 1.1);
+      const slowSwell = 0.65 + 0.35 * Math.sin(2 * Math.PI * 0.5 * t);
+      const toneA = Math.sin(2 * Math.PI * 4260 * t) * pulseA * 0.55;
+      const toneB = Math.sin(2 * Math.PI * 5120 * t) * pulseB * 0.32;
+      iOut[i] = (toneA + toneB) * slowSwell * 0.35;
+    }
+    const insectSrc = ctx.createBufferSource();
+    insectSrc.buffer = insectBuf;
+    insectSrc.loop = true;
+    const insectBp = ctx.createBiquadFilter();
+    insectBp.type = 'bandpass';
+    insectBp.frequency.value = 4550;
+    insectBp.Q.value = 1.4;
+    const insectGain = ctx.createGain();
+    insectGain.gain.value = 0.032;
+    insectSrc.connect(insectBp);
+    insectBp.connect(insectGain);
+    insectGain.connect(ambienceBusGain);
+    insectSrc.start();
 
     isStarted = true;
   }
 
   function playCricketChirp() {
-    if (!ctx || !masterGain || isMuted) return;
+    if (!ctx || !ambienceBusGain || isMuted) return;
     const now = ctx.currentTime;
-    const pulses = 3 + Math.floor(Math.random() * 3);
-    const baseFreq = 3950 + Math.random() * 380;
+    const isTrillSpecies = Math.random() < 0.42;
+    const bursts = isTrillSpecies ? 2 : 1;
+    const pulsesPerBurst = isTrillSpecies ? 4 + Math.floor(Math.random() * 3) : 4 + Math.floor(Math.random() * 4);
+    const baseFreq = isTrillSpecies ? 4750 + Math.random() * 520 : 3880 + Math.random() * 460;
     const ang = Math.random() * Math.PI * 2;
-    const dist = 4.5 + Math.random() * 11.0;
+    const dist = 3.8 + Math.random() * 8.0;
+    const totalDur = bursts * (pulsesPerBurst * 0.052 + 0.14) + 0.12;
     const dest = acquireHrtfPanner(
       listenerPos.x + Math.cos(ang) * dist,
-      listenerPos.y - 1.1,
+      listenerPos.y - 1.0,
       listenerPos.z + Math.sin(ang) * dist,
-      3.5,
-      36.0,
-      1.2,
-      pulses * 0.06 + 0.08
+      5.5,
+      44.0,
+      1.0,
+      totalDur,
+      ambienceBusGain,
+      false
     );
 
-    for (let i = 0; i < pulses; i++) {
-      const t = now + i * 0.055;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(baseFreq, t);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.026, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
-      osc.connect(g);
-      g.connect(dest);
-      osc.onended = () => {
-        osc.disconnect();
-        g.disconnect();
-      };
-      osc.start(t);
-      osc.stop(t + 0.046);
+    const peak = isTrillSpecies ? 0.088 : 0.108;
+    for (let b = 0; b < bursts; b++) {
+      const burstStart = now + b * (pulsesPerBurst * 0.052 + 0.13);
+      for (let i = 0; i < pulsesPerBurst; i++) {
+        const t = burstStart + i * 0.050;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const g = ctx.createGain();
+        const og = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseFreq, t);
+        overtone.type = 'triangle';
+        overtone.frequency.setValueAtTime(baseFreq * 1.498, t);
+        og.gain.value = 0.22;
+
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(peak, t + 0.009);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.041);
+
+        osc.connect(g);
+        overtone.connect(og);
+        og.connect(g);
+        g.connect(dest);
+        osc.onended = () => {
+          osc.disconnect();
+          overtone.disconnect();
+          og.disconnect();
+          g.disconnect();
+        };
+        osc.start(t);
+        overtone.start(t);
+        osc.stop(t + 0.045);
+        overtone.stop(t + 0.045);
+      }
     }
   }
 
   function playPaddyFrog() {
-    if (!ctx || !masterGain || isMuted) return;
+    if (!ctx || !ambienceBusGain || isMuted) return;
     const now = ctx.currentTime;
 
-    // Position frog in 3D HRTF at the nearest village pond edge!
-    let fx = listenerPos.x + 14;
-    let fz = listenerPos.z - 12;
+    // Directional 3D azimuth toward nearest village pond/river, clamped to audible countryside radius (8..20m)
+    let dirX = 0.72;
+    let dirZ = -0.68;
     let bestD = Infinity;
     for (const p of VILLAGE_PONDS) {
       if (p.cx < -500) continue;
-      const d = Math.hypot(p.cx - listenerPos.x, p.cz - listenerPos.z);
-      if (d < bestD) {
+      const dx = p.cx - listenerPos.x;
+      const dz = p.cz - listenerPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < bestD && d > 0.5) {
         bestD = d;
-        const a = Math.random() * Math.PI * 2;
-        fx = p.cx + Math.cos(a) * p.rx * 0.85;
-        fz = p.cz + Math.sin(a) * p.rz * 0.85;
+        dirX = dx / d;
+        dirZ = dz / d;
       }
     }
-    const dest = acquireHrtfPanner(fx, 0.25, fz, 7.0, 90.0, 1.0, 0.28);
+    const spreadAng = (Math.random() - 0.5) * 0.85;
+    const cosS = Math.cos(spreadAng);
+    const sinS = Math.sin(spreadAng);
+    const rx = dirX * cosS - dirZ * sinS;
+    const rz = dirX * sinS + dirZ * cosS;
+    const effDist = Math.max(7.5, Math.min(18.5, Number.isFinite(bestD) ? bestD * 0.45 : 13.0));
+    const nearWaterBoost = bestD < 24.0 ? 1.25 : 1.0;
 
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const g = ctx.createGain();
+    // 3 authentic Vietnamese rural night amphibians: 0 = Ễnh ương trầm, 1 = Ếch đồng, 2 = Chẫu chuộc / nhái bén
+    const speciesRoll = Math.random();
+    const species = speciesRoll < 0.36 ? 'bullfrog' : speciesRoll < 0.72 ? 'paddy' : 'treefrog';
+    const calls = species === 'bullfrog' ? 2 : species === 'paddy' ? 2 + Math.floor(Math.random() * 2) : 3;
+    const callGap = species === 'bullfrog' ? 0.52 : species === 'paddy' ? 0.30 : 0.17;
+    const callDur = species === 'bullfrog' ? 0.36 : species === 'paddy' ? 0.21 : 0.11;
 
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(145, now);
-    osc.frequency.exponentialRampToValueAtTime(195, now + 0.09);
-    osc.frequency.exponentialRampToValueAtTime(130, now + 0.18);
+    const dest = acquireHrtfPanner(
+      listenerPos.x + rx * effDist,
+      0.25,
+      listenerPos.z + rz * effDist,
+      11.0,
+      95.0,
+      0.85,
+      calls * callGap + callDur + 0.15,
+      ambienceBusGain,
+      false
+    );
 
-    filter.type = 'bandpass';
-    filter.frequency.value = 520;
-    filter.Q.value = 3.5;
+    for (let i = 0; i < calls; i++) {
+      const t = now + i * callGap;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
 
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(0.052, now + 0.03);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      if (species === 'bullfrog') {
+        // Ễnh ương: "ồm... ộp!" trầm ấm đặc trưng đêm mưa Bắc Bộ
+        const base = 92 + Math.random() * 18;
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.42, t + callDur * 0.45);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.86, t + callDur);
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(340, t);
+        filter.frequency.exponentialRampToValueAtTime(460, t + callDur * 0.5);
+        filter.Q.value = 4.2;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.22 * nearWaterBoost, t + 0.045);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + callDur);
+      } else if (species === 'paddy') {
+        // Ếch đồng: "ộp! ộp! ộp!" giòn rền ngoài bờ ruộng
+        const base = 165 + Math.random() * 35;
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.52, t + callDur * 0.4);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.88, t + callDur);
+        filter.type = 'bandpass';
+        filter.frequency.value = 640 + Math.random() * 140;
+        filter.Q.value = 3.4;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.19 * nearWaterBoost, t + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + callDur);
+      } else {
+        // Chẫu chuộc / nhái bén: "chẫu-chuộc!" cao gọn ven bụi chuối
+        const base = 520 + Math.random() * 110;
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.62, t + callDur * 0.55);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.15, t + callDur);
+        filter.type = 'bandpass';
+        filter.frequency.value = 1280 + Math.random() * 220;
+        filter.Q.value = 3.2;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.135 * nearWaterBoost, t + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + callDur);
+      }
 
-    osc.connect(filter);
-    filter.connect(g);
-    g.connect(dest);
-    osc.onended = () => {
-      osc.disconnect();
-      filter.disconnect();
-      g.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.22);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        osc.disconnect();
+        filter.disconnect();
+        g.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + callDur + 0.03);
+    }
   }
 
   function playBambooClapper() {
@@ -513,7 +823,7 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const perch = OWL_PERCHES[Math.floor(Math.random() * OWL_PERCHES.length)];
-    const dest = acquireHrtfPanner(perch.x, perch.y, perch.z, 12.0, 140.0, 0.82, 1.3);
+    const dest = acquireHrtfPanner(perch.x, perch.y, perch.z, 12.0, 140.0, 0.82, 1.3, ambienceBusGain, false);
 
     [0, 0.62].forEach((offset, idx) => {
       const t = now + offset;
@@ -542,26 +852,71 @@ export function createVillageAudio() {
     });
   }
 
-  function playFootstep(surfaceOrHard = false) {
+  function playFootstep(surfaceOrHard = false, intensity = 1, exhausted = false) {
     if (!ctx || !masterGain || isMuted) return;
-    const isWood = surfaceOrHard === 'wood';
-    const isBrick = surfaceOrHard === 'brick' || surfaceOrHard === true;
-    const pool = isWood ? footstepWoodBufs : isBrick ? footstepBrickBufs : footstepDirtBufs;
+    const stepScale = exhausted ? intensity * 1.12 : intensity;
+    const rate = (exhausted ? 0.84 : 0.90) + Math.random() * 0.20;
+    const surface =
+      typeof surfaceOrHard === 'string'
+        ? surfaceOrHard
+        : surfaceOrHard === true
+          ? 'brick'
+          : 'dirt';
+
+    // Wet shoe overlay for 9s after exiting river/pond
+    if (wetClothesRemainSec > 0 && surface !== 'puddle' && surface !== 'mud') {
+      playClip('dip', 0.14 * stepScale, masterGain, 0.02, 1.18 + Math.random() * 0.16, 0);
+    }
+
+    if (surface === 'grass' && playClip('grass', 0.23 * stepScale, masterGain, 0, rate, 0)) return;
+    if (surface === 'mud' && playClip(wetStep++ % 2 ? 'mudB' : 'mudA', 0.32 * stepScale, masterGain, 0, rate, 0)) return;
+    if (surface === 'puddle' && playClip(wetStep++ % 2 ? 'wadeB' : 'wadeA', 0.28 * stepScale, masterGain, 0, rate, 0)) return;
+    if (surface === 'paddy') {
+      playClip(wetStep++ % 2 ? 'mudB' : 'mudA', 0.28 * stepScale, masterGain, 0, rate, 0);
+      playClip('grass', 0.16 * stepScale, masterGain, 0.03, 1.04 + Math.random() * 0.14, 0);
+      return;
+    }
+
+    const isWood = surface === 'wood';
+    const isBrick = surface === 'brick';
+    const isLeaves = surface === 'leaves';
+    const isGravel = surface === 'gravel';
+    const pool = isWood
+      ? footstepWoodBufs
+      : isBrick
+        ? footstepBrickBufs
+        : isLeaves
+          ? footstepLeavesBufs
+          : isGravel
+            ? footstepGravelBufs
+            : footstepDirtBufs;
     if (!pool || pool.length === 0) return;
 
     const now = ctx.currentTime;
     const buf = pool[footstepVarIdx++ & 1] || pool[0];
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = 0.94 + Math.random() * 0.12;
+    src.playbackRate.value = (exhausted ? 0.88 : 0.94) + Math.random() * 0.14;
 
     const filter = ctx.createBiquadFilter();
-    filter.type = isWood ? 'bandpass' : 'lowpass';
-    filter.frequency.value = isWood ? 360 : isBrick ? 950 : 420;
+    filter.type = isWood || isLeaves || isGravel ? 'bandpass' : 'lowpass';
+    filter.frequency.value = isWood
+      ? 360
+      : isBrick
+        ? 950
+        : isLeaves
+          ? 2450 + Math.random() * 480
+          : isGravel
+            ? 1480 + Math.random() * 360
+            : 420;
     if (isWood) filter.Q.value = 1.6;
+    if (isLeaves) filter.Q.value = 1.1;
+    if (isGravel) filter.Q.value = 1.35;
 
     const g = ctx.createGain();
-    g.gain.value = isWood ? 0.082 : isBrick ? 0.075 : 0.055;
+    g.gain.value =
+      stepScale *
+      (isWood ? 0.082 : isBrick ? 0.075 : isLeaves ? 0.072 : isGravel ? 0.078 : 0.055);
 
     src.connect(filter);
     filter.connect(g);
@@ -572,15 +927,39 @@ export function createVillageAudio() {
       g.disconnect();
     };
     src.start(now);
+
+    // Subtle wooden plank weight creak on wood floors
+    if (isWood && Math.random() < 0.38) {
+      const creak = ctx.createOscillator();
+      const cg = ctx.createGain();
+      creak.type = 'triangle';
+      creak.frequency.setValueAtTime(140 + Math.random() * 45, now + 0.02);
+      creak.frequency.linearRampToValueAtTime(102, now + 0.14);
+      cg.gain.setValueAtTime(0.0001, now + 0.02);
+      cg.gain.exponentialRampToValueAtTime(0.018 * stepScale, now + 0.05);
+      cg.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      creak.connect(cg);
+      cg.connect(masterGain);
+      creak.onended = () => {
+        creak.disconnect();
+        cg.disconnect();
+      };
+      creak.start(now + 0.02);
+      creak.stop(now + 0.16);
+    }
   }
 
-  function playDoorCreak(worldPos = null) {
+  function playDoorCreak(worldPos = null, opening = true) {
     ensureStarted();
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 1.4, worldPos.z, 2.5, 32.0, 1.1, 0.5)
+      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 1.4, worldPos.z, 2.5, 32.0, 1.1, 1.65)
       : masterGain;
+    if (playClip(opening ? 'open' : 'close', .24, dest, opening ? .24 : 0, 1.18)) {
+      playClip(opening ? 'boltOut' : 'boltIn', .22, dest, opening ? 0 : .71);
+      return;
+    }
 
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -656,6 +1035,7 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted || waterSplashBufs.length === 0) return;
     const now = ctx.currentTime;
     const clampedS = Math.max(0.25, Math.min(1.2, strength));
+    if (playClip(clampedS < .5 ? 'dip' : 'splash', .46 * clampedS, masterGain, 0, 1.14 - .22 * clampedS)) return;
     const buf = waterSplashBufs[splashVarIdx++ & 1] || waterSplashBufs[0];
     const rate = Math.max(0.75, 1.25 - clampedS * 0.35);
     const dur = buf.duration / rate;
@@ -678,6 +1058,273 @@ export function createVillageAudio() {
     src.onended = () => {
       src.disconnect();
       filter.disconnect();
+      g.disconnect();
+    };
+    src.start(now);
+  }
+
+  function playSwimStroke() {
+    const isRight = swimStroke++ % 2 === 1;
+    const pan = isRight ? 0.24 : -0.24;
+    if (!playClip(isRight ? 'strokeB' : 'strokeA', 0.23, masterGain, 0, 1.12 + Math.random() * 0.08, 1, pan)) {
+      playWaterSplash(0.45);
+    }
+  }
+
+  function playSurfaceGasp() {
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    const len = Math.max(64, Math.floor(ctx.sampleRate * 0.42));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI) * Math.exp(-i / (len * 0.62));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(760, now);
+    bp.frequency.exponentialRampToValueAtTime(1450, now + 0.34);
+    bp.Q.value = 2.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.14, now + 0.07);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.40);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(masterGain);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      g.disconnect();
+    };
+    src.start(now);
+  }
+
+  function triggerWaterPlunge(strength = 0.72) {
+    ensureStarted();
+    playWaterSplash(strength);
+    if (!ctx || !underwaterFilter || isMuted) return;
+    if (strength < 0.56) return;
+    const now = ctx.currentTime;
+    const plungeDur = 0.9 + Math.min(0.6, (strength - 0.5) * 0.9);
+    underwaterEndAt = now + plungeDur;
+    underwaterFilter.frequency.cancelScheduledValues(now);
+    underwaterFilter.frequency.setValueAtTime(20000, now);
+    underwaterFilter.frequency.exponentialRampToValueAtTime(360, now + 0.14);
+    underwaterFilter.frequency.setValueAtTime(360, now + plungeDur * 0.72);
+    underwaterFilter.frequency.exponentialRampToValueAtTime(20000, now + plungeDur);
+    if (surfaceGaspTimer) clearTimeout(surfaceGaspTimer);
+    surfaceGaspTimer = setTimeout(() => {
+      surfaceGaspTimer = 0;
+      playSurfaceGasp();
+    }, Math.round(plungeDur * 820));
+  }
+
+  function playLanternDouseSizzle() {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    const len = Math.max(64, Math.floor(ctx.sampleRate * 0.38));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.34));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(3200, now);
+    hp.frequency.exponentialRampToValueAtTime(1400, now + 0.36);
+    const g = ctx.createGain();
+    g.gain.value = 0.11;
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(masterGain);
+    src.onended = () => {
+      src.disconnect();
+      hp.disconnect();
+      g.disconnect();
+    };
+    src.start(now);
+  }
+
+  function notifyExitedWater() {
+    wetClothesRemainSec = 9.0;
+    nextWetDripAt = 0;
+  }
+
+  function playLanternLight() {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    // Match strike + soft wick flame whoosh
+    const len = Math.max(64, Math.floor(ctx.sampleRate * 0.24));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const strike = t < 0.22 ? Math.exp(-t * 16) : 0;
+      const flame = t > 0.18 ? Math.sin(((t - 0.18) / 0.82) * Math.PI) * 0.65 : 0;
+      data[i] = (Math.random() * 2 - 1) * (strike + flame);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2800, now);
+    bp.frequency.exponentialRampToValueAtTime(620, now + 0.22);
+    bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.value = 0.095;
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(masterGain);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      g.disconnect();
+    };
+    src.start(now);
+  }
+
+  function playBottleSlosh() {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    [0, 0.16].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 310 : 390, t);
+      osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 540 : 280, t + 0.11);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.045, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + 0.14);
+    });
+  }
+
+  function playChestOpen(worldPos = null) {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const dest = worldPos
+      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 0.9, worldPos.z, 2.2, 24.0, 1.1, 1.3)
+      : masterGain;
+    playClip('boltOut', 0.24, dest, 0, 1.28, 1);
+    playClip('open', 0.22, dest, 0.16, 0.86, 1);
+  }
+
+  function playMetalPickup() {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    [1680, 2640].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.025);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + 0.22);
+      g.gain.setValueAtTime(0.0001, now + idx * 0.025);
+      g.gain.exponentialRampToValueAtTime(idx === 0 ? 0.048 : 0.026, now + idx * 0.025 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      osc.start(now + idx * 0.025);
+      osc.stop(now + 0.26);
+    });
+  }
+
+  function playClothRustle() {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted || !paperRustleBuf) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = paperRustleBuf;
+    src.playbackRate.value = 0.68 + Math.random() * 0.14;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 980;
+    const g = ctx.createGain();
+    g.gain.value = 0.068;
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(masterGain);
+    src.onended = () => {
+      src.disconnect();
+      lp.disconnect();
+      g.disconnect();
+    };
+    src.start(now);
+  }
+
+  function playEvidenceInspect(material = 'paper') {
+    const kind = String(material || 'paper').toLowerCase();
+    if (kind === 'metal' || kind === 'knife' || kind === 'key' || kind === 'coin') {
+      playMetalPickup();
+      return;
+    }
+    if (kind === 'cloth' || kind === 'fabric') {
+      playClothRustle();
+      return;
+    }
+    if (kind === 'bottle' || kind === 'wine') {
+      playBottleSlosh();
+      return;
+    }
+    if (kind === 'wood' || kind === 'chest') {
+      playChestOpen();
+      return;
+    }
+    playPaperRustle();
+  }
+
+  function playWatchmanFootstep(worldPos, isChasing = false, occluded = null) {
+    if (!ctx || !masterGain || isMuted || !worldPos) return;
+    const pool = footstepBrickBufs.length ? footstepBrickBufs : footstepDirtBufs;
+    if (!pool.length) return;
+    const now = ctx.currentTime;
+    const dest = acquireHrtfPanner(
+      worldPos.x,
+      (worldPos.y ?? 0) + 0.25,
+      worldPos.z,
+      3.4,
+      34.0,
+      1.25,
+      0.24,
+      sfxBusGain,
+      occluded
+    );
+    const buf = pool[footstepVarIdx++ & 1] || pool[0];
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = (isChasing ? 0.96 : 0.84) + Math.random() * 0.12;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = isChasing ? 1120 : 820;
+    const g = ctx.createGain();
+    g.gain.value = isChasing ? 0.24 : 0.16;
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(dest);
+    src.onended = () => {
+      src.disconnect();
+      lp.disconnect();
       g.disconnect();
     };
     src.start(now);
@@ -813,7 +1460,7 @@ export function createVillageAudio() {
   }
 
   function playThunderRumble(worldPos = null, intensity = 1.0) {
-    if (!ctx || !masterGain || isMuted) return;
+    if (!ctx || !ambienceBusGain || isMuted) return;
     const chosenBuf =
       thunderBufs.length > 0
         ? thunderBufs[Math.floor(Math.random() * thunderBufs.length)]
@@ -821,40 +1468,54 @@ export function createVillageAudio() {
     if (!chosenBuf) return;
 
     const now = ctx.currentTime;
-    const rate = Math.max(0.82, Math.min(1.12, 1.06 - intensity * 0.14));
+    const clampedI = Math.max(0.55, Math.min(1.4, Number(intensity) || 1.0));
+    const rate = Math.max(0.80, Math.min(1.10, 1.04 - clampedI * 0.14));
     const dur = chosenBuf.duration / rate;
 
     const src = ctx.createBufferSource();
     src.buffer = chosenBuf;
     src.playbackRate.value = rate;
 
+    // Open filter high on initial lightning crack ("đùng!"), then roll down into deep storm rumble
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(280 + intensity * 190, now);
-    lp.frequency.exponentialRampToValueAtTime(88, now + dur * 0.85);
+    lp.frequency.setValueAtTime(1450 + clampedI * 650, now);
+    lp.frequency.exponentialRampToValueAtTime(340, now + 0.42);
+    lp.frequency.exponentialRampToValueAtTime(105, now + dur * 0.9);
 
     const subOsc = ctx.createOscillator();
     const subGain = ctx.createGain();
     subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(58, now);
-    subOsc.frequency.exponentialRampToValueAtTime(28, now + 1.8);
+    subOsc.frequency.setValueAtTime(64, now);
+    subOsc.frequency.exponentialRampToValueAtTime(28, now + 2.2);
     subGain.gain.setValueAtTime(0.0001, now);
-    subGain.gain.exponentialRampToValueAtTime(0.16 * intensity, now + 0.09);
-    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
+    subGain.gain.exponentialRampToValueAtTime(0.28 * clampedI, now + 0.08);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.5);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(0.24 * Math.min(1.35, intensity), now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.58 * clampedI, now + 0.045);
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
+    // Sky thunder must NOT be occluded by ground-level walls (occlusionOverride = false)
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 65.0, worldPos.z, 45.0, 360.0, 0.45, dur + 0.1)
-      : masterGain;
+      ? acquireHrtfPanner(
+          worldPos.x,
+          worldPos.y ?? 65.0,
+          worldPos.z,
+          95.0,
+          380.0,
+          0.35,
+          dur + 0.15,
+          ambienceBusGain,
+          false
+        )
+      : ambienceBusGain;
     src.connect(lp);
     lp.connect(g);
     g.connect(dest);
     subOsc.connect(subGain);
-    subGain.connect(masterGain);
+    subGain.connect(ambienceBusGain);
 
     src.onended = () => {
       src.disconnect();
@@ -868,7 +1529,7 @@ export function createVillageAudio() {
 
     src.start(now);
     subOsc.start(now);
-    subOsc.stop(now + 2.2);
+    subOsc.stop(now + 2.6);
   }
 
   function stopPrologueMusic(fadeSec = 1.4) {
@@ -918,7 +1579,7 @@ export function createVillageAudio() {
     const bus = ctx.createGain();
     bus.gain.setValueAtTime(0.0001, now);
     bus.gain.exponentialRampToValueAtTime(isMuted ? 0.0001 : 0.24, now + 1.8);
-    bus.connect(masterGain);
+    bus.connect(musicBusGain || masterGain);
 
     // Dark 1941 Bắc Bộ folk-horror drone (bowed đàn nhị / trầm địa ngục D2 + A2 + LFO lowpass)
     const droneLp = ctx.createBiquadFilter();
@@ -1150,16 +1811,18 @@ export function createVillageAudio() {
     });
   }
 
-  function playCeramicCupDrop() {
+  function playCeramicCupDrop(pos = null, strength = 1, broken = true) {
     ensureStarted();
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
+    const dest = pos ? acquireHrtfPanner(pos.x, pos.y, pos.z, 2, 20, 1.2, .55) : masterGain;
     // Glazed earthenware cup hitting brick floor & bouncing twice ("choang... cạch-cạch")
     [
       [0.0, 1460, 2190, 0.19, 0.18],
       [0.17, 1540, 2310, 0.11, 0.13],
       [0.30, 1610, 2420, 0.06, 0.10],
     ].forEach(([off, f1, f2, peak, dur]) => {
+      if (!broken && off > 0) return;
       const t = now + off;
       const o1 = ctx.createOscillator();
       const o2 = ctx.createOscillator();
@@ -1174,12 +1837,12 @@ export function createVillageAudio() {
       bp.frequency.value = f1 * 1.2;
       bp.Q.value = 5.5;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(peak * Math.max(.08, strength), t + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o1.connect(bp);
       o2.connect(bp);
       bp.connect(g);
-      g.connect(masterGain);
+      g.connect(dest);
       o1.onended = () => {
         o1.disconnect();
         o2.disconnect();
@@ -2409,11 +3072,51 @@ export function createVillageAudio() {
 
   function setVoiceDucking(isSpeaking) {
     isVoiceDucked = Boolean(isSpeaking);
-    if (!ctx || !masterGain) return;
+    if (!ctx || !worldDuckGain) return;
     const now = ctx.currentTime;
     const target = isVoiceDucked ? 0.196 : 0.44;
     const tau = isVoiceDucked ? 0.06 : 0.18;
-    masterGain.gain.setTargetAtTime(target, now, tau);
+    worldDuckGain.gain.setTargetAtTime(target, now, tau);
+  }
+
+  function setBusVolume(busName, value) {
+    const clamped = Math.max(0, Math.min(1, Number(value)));
+    if (!Number.isFinite(clamped)) return busVolumes[busName] ?? 1;
+    if (busName !== 'music' && busName !== 'ambience' && busName !== 'sfx') return clamped;
+    busVolumes[busName] = clamped;
+    saveStoredMixerVolumes(busVolumes);
+    if (ctx) {
+      const now = ctx.currentTime;
+      const targetNode =
+        busName === 'music' ? musicBusGain : busName === 'ambience' ? ambienceBusGain : sfxBusGain;
+      if (targetNode) {
+        targetNode.gain.setTargetAtTime(mixedVolume(busName), now, 0.04);
+      }
+    }
+    return clamped;
+  }
+
+  function getBusVolumes() {
+    return { ...busVolumes };
+  }
+
+  function setLineOfSightChecker(fn) {
+    director.setLineOfSightChecker(fn);
+  }
+
+  function setZoneContext(zoneId, isDaytime = false) {
+    director.setZone(zoneId, isDaytime);
+  }
+
+  function setMusicState(stateOrCtx, suspicion = 0) {
+    if (pauseMenuOpen && typeof stateOrCtx === 'object') return director.getState().musicState;
+    if (stateOrCtx && typeof stateOrCtx === 'object') {
+      const resolved = resolveMusicStateFromContext(stateOrCtx);
+      director.setMusicState(resolved, stateOrCtx.suspicion ?? suspicion);
+      return resolved;
+    }
+    director.setMusicState(stateOrCtx, suspicion);
+    return stateOrCtx;
   }
 
   function getAudioContext() {
@@ -2438,6 +3141,13 @@ export function createVillageAudio() {
     getAudioContext,
     getMasterGain,
     setVoiceDucking,
+    setBusVolume,
+    getBusVolumes,
+    setPauseMenuOpen,
+    setLineOfSightChecker,
+    setZoneContext,
+    setMusicState,
+    getDirectorState: () => director.getState(),
     syncListener,
     setWatchmanPos(x, y, z) {
       watchmanPos.x = x;
@@ -2457,7 +3167,19 @@ export function createVillageAudio() {
     playPaperRustle,
     playWallSound,
     playWaterSplash,
+    triggerWaterPlunge,
+    playSurfaceGasp,
+    playLanternDouseSizzle,
+    notifyExitedWater,
+    playSwimStroke,
     playOarStroke,
+    playLanternLight,
+    playBottleSlosh,
+    playChestOpen,
+    playMetalPickup,
+    playClothRustle,
+    playEvidenceInspect,
+    playWatchmanFootstep,
     playJumpSound,
     playLandThud,
     playDogBark,
@@ -2487,18 +3209,29 @@ export function createVillageAudio() {
     playVillagerPanicGasp,
     playBaKienAuthorityShout,
     playAllyShushWhisper,
-    update(elapsed, dt, speedMetersPerSec, onHardSurface, isWading = false) {
+    update(elapsed, dt, speedMetersPerSec, onHardSurface, isWading = false, crouched = false, exhausted = false) {
       if (!isStarted || isMuted) return;
+
+      if (wetClothesRemainSec > 0) {
+        wetClothesRemainSec = Math.max(0, wetClothesRemainSec - dt);
+        if (elapsed >= nextWetDripAt) {
+          nextWetDripAt = elapsed + 1.9 + Math.random() * 1.4;
+          director.playZoneDrip({ x: listenerPos.x, y: listenerPos.y - 0.65, z: listenerPos.z });
+        }
+      }
 
       if (speedMetersPerSec > 0.35) {
         stepAccumulator += dt * speedMetersPerSec;
-        const strideLen = speedMetersPerSec > 5.5 ? 2.15 : 1.65;
+        const strideLen = speedMetersPerSec > 5.5 ? 2.15 : crouched ? 1.38 : 1.65;
         if (stepAccumulator >= strideLen) {
-          stepAccumulator = 0;
+          stepAccumulator %= strideLen;
+          const intensity = crouched ? 0.52 : speedMetersPerSec > 5.5 ? 1.16 : 1;
           if (isWading) {
-            playWaterSplash(0.38);
+            if (!playClip(wetStep++ % 2 ? 'wadeB' : 'wadeA', 0.32 * intensity, masterGain, 0, 0.94 + Math.random() * 0.12, 0)) {
+              playWaterSplash(0.38);
+            }
           } else {
-            playFootstep(onHardSurface);
+            playFootstep(onHardSurface, intensity, exhausted);
           }
         }
       } else {
@@ -2506,11 +3239,11 @@ export function createVillageAudio() {
       }
 
       if (elapsed >= nextCricketAt) {
-        nextCricketAt = elapsed + 1.4 + Math.random() * 2.8;
+        nextCricketAt = elapsed + 0.75 + Math.random() * 1.45;
         playCricketChirp();
       }
       if (elapsed >= nextFrogAt) {
-        nextFrogAt = elapsed + 4.0 + Math.random() * 6.5;
+        nextFrogAt = elapsed + 1.8 + Math.random() * 3.0;
         playPaddyFrog();
       }
       if (elapsed >= nextBambooClapAt) {
@@ -2521,12 +3254,20 @@ export function createVillageAudio() {
         nextOwlHootAt = elapsed + 16.0 + Math.random() * 15.0;
         playDistantNightOwl();
       }
+
+      director.update(elapsed);
     },
     dispose() {
       stopPrologueMusic(0.05);
+      director.dispose();
       isStarted = false;
       isMuted = true;
       isVoiceDucked = false;
+      wetClothesRemainSec = 0;
+      if (surfaceGaspTimer) {
+        clearTimeout(surfaceGaspTimer);
+        surfaceGaspTimer = 0;
+      }
       if (lifecycleAbort) {
         lifecycleAbort.abort();
         lifecycleAbort = null;
@@ -2537,11 +3278,20 @@ export function createVillageAudio() {
       }
       for (let i = 0; i < hrtfPool.length; i++) {
         hrtfPool[i].panner.disconnect();
+        hrtfPool[i].filter.disconnect();
+        hrtfPool[i].gain.disconnect();
       }
       hrtfPool.length = 0;
+      recordingRequest?.abort();
+      recordingRequest = null;
+      recordings = null;
+      for (const source of activeClips) source.stop();
+      activeClips.clear();
       footstepBrickBufs = [];
       footstepWoodBufs = [];
       footstepDirtBufs = [];
+      footstepLeavesBufs = [];
+      footstepGravelBufs = [];
       waterSplashBufs = [];
       dogBreathBufs = [];
       thunderBufs = [];
@@ -2553,6 +3303,13 @@ export function createVillageAudio() {
         ctx = null;
       }
       outputGain = null;
+      worldDuckGain = null;
+      underwaterFilter = null;
+      musicBusGain = null;
+      ambienceBusGain = null;
+      sfxBusGain = null;
+      windFilterNode = null;
+      windGainNode = null;
       masterGain = null;
     },
   };

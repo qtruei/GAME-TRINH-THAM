@@ -551,7 +551,7 @@ export function createStealthPursuitSystem({
         if (w.doorBashTimer >= DOOR_BASH_DURATION) {
           closedDoor.isOpen = true;
           audio?.playDoorBash?.(closedDoor.pos);
-          audio?.playDoorCreak?.(closedDoor.pos);
+          audio?.playDoorCreak?.(closedDoor.pos, true);
           w.doorBashTarget = null;
           w.doorBashTimer = 0;
         }
@@ -1345,6 +1345,18 @@ export function createStealthPursuitSystem({
       }
 
       w.agent.setWorldPose(w.x, w.y, w.z, w.yaw, w.speed, w.alert);
+
+      // 3D HRTF + Wall-Occluded Watchman Footsteps (zero extra raycasts: reuses `hasDirectLos`)
+      if (w.speed > 0.38 && horizDist < 28.0) {
+        w.footstepAccum = (w.footstepAccum || 0) + safeDt * w.speed;
+        const watchStride = w.alert === 'chase' ? 1.85 : 1.35;
+        if (w.footstepAccum >= watchStride) {
+          w.footstepAccum %= watchStride;
+          audio?.playWatchmanFootstep?.({ x: w.x, y: w.y, z: w.z }, w.alert === 'chase', !hasDirectLos);
+        }
+      } else if (w.footstepAccum) {
+        w.footstepAccum = 0.4;
+      }
 
       // 3. Physical Line-of-Sight Capture Check (`<= 1.42m`, `|dy| < 1.35m`, `mode !== 'swim'`, `hasLineOfSight === true` for `0.22s`)
       const canPhysicallyCapture =

@@ -1278,7 +1278,7 @@ export class VillageAssetManager {
         let cached = this.windMatCache.get(mat);
         if (!cached) {
           cached = mat.clone();
-          windHook(cached);
+          windHook(cached, child.geometry);
           this.windMatCache.set(mat, cached);
         }
         mat = cached;

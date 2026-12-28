@@ -28,6 +28,28 @@ const GRID_COLS = 44;
 const GRID_ROWS = 44;
 const _EMPTY_CELL = Object.freeze([]);
 
+// Positive outside, negative inside. Reuse the closed doorway's actual orientation.
+function boxGap(b, x, z, radius) {
+  const dx = x - b.cx, dz = z - b.cz;
+  const u = Math.abs(dx * b._cosR - dz * b._sinR) - b.sx * .5;
+  const v = Math.abs(dx * b._sinR + dz * b._cosR) - b.sz * .5;
+  return (u > 0 && v > 0 ? Math.hypot(u, v) : Math.max(u, v)) - radius;
+}
+
+// Separating axes of both oriented boxes. Only the cart translates during a step.
+function cartGap(a, b, x, z) {
+  if (b.isCircle) return boxGap(a, b.cx + a.cx - x, b.cz + a.cz - z, b.radius);
+  const dx = x - b.cx, dz = z - b.cz;
+  const c = Math.abs(a._cosR * b._cosR + a._sinR * b._sinR);
+  const s = Math.abs(a._sinR * b._cosR - a._cosR * b._sinR);
+  return Math.max(
+    Math.abs(dx * a._cosR - dz * a._sinR) - (a.sx + b.sx * c + b.sz * s) * .5,
+    Math.abs(dx * a._sinR + dz * a._cosR) - (a.sz + b.sx * s + b.sz * c) * .5,
+    Math.abs(dx * b._cosR - dz * b._sinR) - (b.sx + a.sx * c + a.sz * s) * .5,
+    Math.abs(dx * b._sinR + dz * b._cosR) - (b.sz + a.sx * s + a.sz * c) * .5
+  );
+}
+
 export class WorldRegistry {
   constructor() {
     this.colliders = [];
@@ -910,11 +932,33 @@ export class WorldRegistry {
     return best;
   }
 
-  registerDynamicProp(entry, radius = 0.95) {
+  registerDynamicProp(entry, radius = 0.95, massKg = 90, drag = 4.6) {
     if (!entry) return null;
-    const rec = { entry, radius, vx: 0, vz: 0 };
+    const box = this._byOwner.get(entry.id)?.colliders.find(b => !b.isCircle);
+    const rec = { entry, radius, box, massKg, drag, vx: 0, vz: 0 };
     this.dynamicProps.push(rec);
     return rec;
+  }
+
+  isPropBlocked(prop, nextX, nextZ) {
+    const a = prop.box;
+    if (!a) return false;
+    this._ensureSpatialGrid();
+    const x = a.cx + nextX - prop.entry.x, z = a.cz + nextZ - prop.entry.z;
+    // The grid already covers the entire box plus a 90 cm margin on each side.
+    for (let row = a._r0; row <= a._r1; row++) {
+      for (let col = a._c0; col <= a._c1; col++) {
+        const nearby = this._colliderCells[row * GRID_COLS + col] || _EMPTY_CELL;
+        for (const b of nearby) {
+          if (!b.enabled || b.ownerId === prop.entry.id ||
+              b.maxY <= prop.entry.y || b.minY >= prop.entry.y + 1.08 * prop.entry.scale) continue;
+          const gap = cartGap(a, b, x, z);
+          // Permit escape from a pre-existing overlap in an edited layout.
+          if (gap < 0 && gap < cartGap(a, b, a.cx, a.cz) - 1e-6) return true;
+        }
+      }
+    }
+    return false;
   }
 
   applyPlayerPropImpulses(px, pz, pvx, pvz, playerRadius = 0.42) {
@@ -924,18 +968,35 @@ export class WorldRegistry {
       const dp = this.dynamicProps[i];
       const ent = dp.entry;
       if (!ent || ent.deleted) continue;
-      const rSum = dp.radius * (ent.scale || 1.0) + playerRadius + 0.18;
-      const dx = ent.x - px;
-      const dz = ent.z - pz;
+      const scale = ent.scale || 1;
+      let dx = ent.x - px, dz = ent.z - pz;
+      let reach = dp.radius * scale + playerRadius + .02;
+      // Push along the contact normal instead of steering toward the cart's
+      // centre when the player brushes the long side off-centre.
+      const b = dp.box;
+      if (b) {
+        if (!b.enabled) continue;
+        const u = (px - b.cx) * b._cosR - (pz - b.cz) * b._sinR;
+        const v = (px - b.cx) * b._sinR + (pz - b.cz) * b._cosR;
+        const du = Math.max(-b.sx * .5, Math.min(b.sx * .5, u)) - u;
+        const dv = Math.max(-b.sz * .5, Math.min(b.sz * .5, v)) - v;
+        dx = du * b._cosR + dv * b._sinR;
+        dz = dv * b._cosR - du * b._sinR;
+        reach = playerRadius + .02;
+      }
       const dSq = dx * dx + dz * dz;
-      if (dSq > 1e-4 && dSq < rSum * rSum) {
+      if (dSq > 1e-4 && dSq < reach * reach) {
         const d = Math.sqrt(dSq);
         const nx = dx / d;
         const nz = dz / d;
-        const push = Math.max(0, (pvx * nx + pvz * nz) * 0.72);
-        if (push > 0.1) {
-          dp.vx = nx * push;
-          dp.vz = nz * push;
+        const normalSpeed = pvx * nx + pvz * nz;
+        if (normalSpeed <= .1) continue;
+        // Approximate a 70 kg player transferring momentum to the loaded cart.
+        const transfer = 70 / (70 + dp.massKg * scale ** 3);
+        const push = normalSpeed * transfer - (dp.vx * nx + dp.vz * nz);
+        if (push > 0.01) {
+          dp.vx += nx * push;
+          dp.vz += nz * push;
         }
       }
     }
@@ -1277,7 +1338,7 @@ export class WorldRegistry {
       pivot2.rotation.y = door.currentRotY2;
       if (pivot2.matrixAutoUpdate === false) pivot2.updateMatrix();
     }
-    if (colliderBox) colliderBox.enabled = !_isOpen;
+    if (colliderBox) colliderBox.baseEnabled = colliderBox.enabled = !_isOpen;
     this.doors.push(door);
     return door;
   }
@@ -1554,6 +1615,21 @@ export class WorldRegistry {
     let nearbyDoorSwinging = false;
 
     for (const d of this._activeDoors) {
+      // Reverse a closing door before re-enabling its collider on a body.
+      const b = d.collider;
+      if (!d.isOpen && b && !b.baseEnabled) {
+        let blocked = hasPlayerPos && boxGap(b, px, pz, PLAYER_CONFIG.collisionRadius) < 0;
+        for (let i = 0; !blocked && i < this.dynamicProps.length; i++) {
+          const { entry, box, radius } = this.dynamicProps[i];
+          if (!entry.deleted) blocked = box
+            ? cartGap(box, b, box.cx, box.cz) < 0
+            : boxGap(b, entry.x, entry.z, radius * (entry.scale || 1)) < 0;
+        }
+        if (blocked) {
+          d.isOpen = true;
+          d.angVel = d.angVel2 = 0;
+        }
+      }
       const target = d.isOpen ? d.openRotY : d.closedRotY;
       const target2 = d.pivot2 ? (d.isOpen ? d.openRotY2 : d.closedRotY2) : 0;
 

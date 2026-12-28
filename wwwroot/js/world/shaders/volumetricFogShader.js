@@ -61,9 +61,9 @@ function buildSeamlessFogNoiseTexture() {
   const tex = new THREE.DataTexture(data, sz, sz, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.minFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
@@ -203,16 +203,20 @@ export function createScreenSpaceVolumetricFogMaterial() {
                              + vec3(0.24, 0.28, 0.34) * uFogLightning;
 
         float groundPlayMode = 1.0 - smoothstep(10.0, 20.0, uCamPos.y);
-        float jitter = textureLod(uFogNoiseTex, gl_FragCoord.xy * 0.0078125, 0.0).b;
+        // Analytical Interleaved Gradient Noise (float32, zero 128px tiling, zero texture fetch)
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         float maxMarchDist = mix(54.0, 23.5, groundPlayMode);
         float marchMax = min(rayLen, maxMarchDist);
+        bool hasHandheldCone = (uFogLantern > 0.01) && (groundPlayMode > 0.01);
 
         int numSteps = 5;
         if (uFogAdaptiveSteps > 0.5) {
           if (uFogQuality < 0.5) {
+            numSteps = 3;
+          } else if (groundPlayMode > 0.95 && rayLen > 24.6) {
             numSteps = 2;
-          } else if (rayLen < 3.4 || (groundPlayMode > 0.95 && rayLen > 23.8)) {
-            numSteps = 2;
+          } else if (rayLen < 2.2 && !hasHandheldCone) {
+            numSteps = 3;
           } else {
             numSteps = 5;
           }
@@ -226,7 +230,6 @@ export function createScreenSpaceVolumetricFogMaterial() {
         float fogT = mod(uFogTime, 7200.0);
         vec2 windA = vec2(fogT * 0.0155, -fogT * 0.0108);
         vec2 windB = vec2(-fogT * 0.0235, fogT * 0.0152);
-        bool hasHandheldCone = (uFogLantern > 0.01) && (groundPlayMode > 0.01);
         vec3 lDirNorm = hasHandheldCone ? normalize(uFogLanternDir + vec3(0.0, 0.0, -0.0001)) : vec3(0.0, 0.0, -1.0);
 
         bool hasLamp0 = false;
@@ -259,17 +262,19 @@ export function createScreenSpaceVolumetricFogMaterial() {
           if (s >= numSteps) break;
           float tMid = (float(s) + 0.5) * stepLen;
           vec3 pMidStep = uCamPos + rayDir * tMid;
-          float fracT = (float(s) + 0.38 + 0.24 * jitter) * invSteps;
+          // Centered low-amplitude IGN jitter for cloud plumes only (zero depth bias, zero point-lamp stipple)
+          float fracT = clamp((float(s) + 0.5 + 0.16 * (jitter - 0.5)) * invSteps, 0.0, 1.0);
           float t = marchMax * fracT;
           vec3 p = uCamPos + rayDir * t;
+          float noiseLod = clamp(log2(max(tMid * 0.16, 1.0)), 0.0, 3.0);
 
-          vec2 nA = textureLod(uFogNoiseTex, p.xz * 0.036 + vec2(p.y * 0.075, -p.y * 0.056) + windA, 0.0).rg;
+          vec2 nA = textureLod(uFogNoiseTex, p.xz * 0.036 + vec2(p.y * 0.075, -p.y * 0.056) + windA, noiseLod).rg;
           float billow = nA.r;
           float tendril = nA.g;
           if (uFogQuality >= 0.5) {
-            // Curl-advected vortex domain warp using nA.rg (zero extra texture fetches, true swirling mist plumes!)
+            // Curl-advected vortex domain warp using nA.rg (distance-mipped so far mist never shimmers!)
             vec2 curlWarp = (nA - 0.5) * 0.26;
-            vec2 nB = textureLod(uFogNoiseTex, p.xz * 0.084 - vec2(p.y * 0.112, p.y * 0.082) + windB + curlWarp, 0.0).rg;
+            vec2 nB = textureLod(uFogNoiseTex, p.xz * 0.084 - vec2(p.y * 0.112, p.y * 0.082) + windB + curlWarp, min(noiseLod + 0.65, 3.5)).rg;
             billow = nA.r * 0.60 + nB.r * 0.40;
             tendril = nA.g * 0.48 + nB.g * 0.52;
           }
@@ -293,9 +298,10 @@ export function createScreenSpaceVolumetricFogMaterial() {
           float stepExt = sigma * stepLen;
           float stepTrans = exp(-stepExt);
 
+          // Evaluate steep point-light scatter at unjittered pMidStep to eliminate salt-and-pepper lamp stipple!
           vec3 handheldScatter = vec3(0.0);
           if (hasHandheldCone) {
-            vec3 toSample = p - uFogLanternWorld;
+            vec3 toSample = pMidStep - uFogLanternWorld;
             float dLampSq = dot(toSample, toSample);
             if (dLampSq < 56.25) {
               float invDLamp = inversesqrt(max(dLampSq, 1e-6));
@@ -313,17 +319,17 @@ export function createScreenSpaceVolumetricFogMaterial() {
           if (anyVillageLamp) {
             float vGlow = 0.0;
             if (hasLamp0) {
-              vec3 dv0 = p - uFogLamp0.xyz;
+              vec3 dv0 = pMidStep - uFogLamp0.xyz;
               float dSq0 = dot(dv0, dv0);
               if (dSq0 < 48.0) vGlow += uFogLamp0.w * exp(-dSq0 * 0.095) * 0.30;
             }
             if (hasLamp1) {
-              vec3 dv1 = p - uFogLamp1.xyz;
+              vec3 dv1 = pMidStep - uFogLamp1.xyz;
               float dSq1 = dot(dv1, dv1);
               if (dSq1 < 48.0) vGlow += uFogLamp1.w * exp(-dSq1 * 0.095) * 0.30;
             }
             if (hasLamp2) {
-              vec3 dv2 = p - uFogLamp2.xyz;
+              vec3 dv2 = pMidStep - uFogLamp2.xyz;
               float dSq2 = dot(dv2, dv2);
               if (dSq2 < 48.0) vGlow += uFogLamp2.w * exp(-dSq2 * 0.095) * 0.30;
             }
@@ -438,16 +444,19 @@ if (!THREE.ShaderChunk.__villageHeightFogPatched) {
                              + vec3( 0.24, 0.28, 0.34 ) * uFogLightning;
 
         float groundPlayMode = 1.0 - smoothstep( 10.0, 20.0, cameraPosition.y );
-        float jitter = texture2DLodEXT( uFogNoiseTex, gl_FragCoord.xy * 0.0078125, 0.0 ).b;
+        float jitter = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
         float maxMarchDist = mix( 54.0, 23.5, groundPlayMode );
         float marchMax = min( rayLen, maxMarchDist );
+        bool hasHandheldCone = ( uFogLantern > 0.01 ) && ( groundPlayMode > 0.01 );
 
         int numSteps = 5;
         if ( uFogAdaptiveSteps > 0.5 ) {
           if ( uFogQuality < 0.5 ) {
+            numSteps = 3;
+          } else if ( groundPlayMode > 0.95 && rayLen > 24.6 ) {
             numSteps = 2;
-          } else if ( rayLen < 3.4 || ( groundPlayMode > 0.95 && rayLen > 23.8 ) ) {
-            numSteps = 2;
+          } else if ( rayLen < 2.2 && !hasHandheldCone ) {
+            numSteps = 3;
           } else {
             numSteps = 5;
           }
@@ -461,7 +470,6 @@ if (!THREE.ShaderChunk.__villageHeightFogPatched) {
         float fogT = mod( uFogTime, 7200.0 );
         vec2 windA = vec2( fogT * 0.0155, -fogT * 0.0108 );
         vec2 windB = vec2( -fogT * 0.0235, fogT * 0.0152 );
-        bool hasHandheldCone = ( uFogLantern > 0.01 ) && ( groundPlayMode > 0.01 );
         vec3 lDirNorm = hasHandheldCone ? normalize( uFogLanternDir + vec3( 0.0, 0.0, -0.0001 ) ) : vec3( 0.0, 0.0, -1.0 );
 
         bool hasLamp0 = false;
@@ -493,16 +501,17 @@ if (!THREE.ShaderChunk.__villageHeightFogPatched) {
           if ( s >= numSteps ) break;
           float tMid = ( float( s ) + 0.5 ) * stepLen;
           vec3 pMidStep = cameraPosition + rayDir * tMid;
-          float fracT = ( float( s ) + 0.38 + 0.24 * jitter ) * invSteps;
+          float fracT = clamp( ( float( s ) + 0.5 + 0.16 * ( jitter - 0.5 ) ) * invSteps, 0.0, 1.0 );
           float t = marchMax * fracT;
           vec3 p = cameraPosition + rayDir * t;
+          float noiseLod = clamp( log2( max( tMid * 0.16, 1.0 ) ), 0.0, 3.0 );
 
-          vec2 nA = texture2DLodEXT( uFogNoiseTex, p.xz * 0.036 + vec2( p.y * 0.075, -p.y * 0.056 ) + windA, 0.0 ).rg;
+          vec2 nA = texture2DLodEXT( uFogNoiseTex, p.xz * 0.036 + vec2( p.y * 0.075, -p.y * 0.056 ) + windA, noiseLod ).rg;
           float billow = nA.r;
           float tendril = nA.g;
           if ( uFogQuality >= 0.5 ) {
             vec2 curlWarp = ( nA - 0.5 ) * 0.26;
-            vec2 nB = texture2DLodEXT( uFogNoiseTex, p.xz * 0.084 - vec2( p.y * 0.112, p.y * 0.082 ) + windB + curlWarp, 0.0 ).rg;
+            vec2 nB = texture2DLodEXT( uFogNoiseTex, p.xz * 0.084 - vec2( p.y * 0.112, p.y * 0.082 ) + windB + curlWarp, min( noiseLod + 0.65, 3.5 ) ).rg;
             billow = nA.r * 0.60 + nB.r * 0.40;
             tendril = nA.g * 0.48 + nB.g * 0.52;
           }
@@ -527,7 +536,7 @@ if (!THREE.ShaderChunk.__villageHeightFogPatched) {
 
           vec3 handheldScatter = vec3( 0.0 );
           if ( hasHandheldCone ) {
-            vec3 toSample = p - uFogLanternWorld;
+            vec3 toSample = pMidStep - uFogLanternWorld;
             float dLampSq = dot( toSample, toSample );
             if ( dLampSq < 56.25 ) {
               float invDLamp = inversesqrt( max( dLampSq, 1e-6 ) );
@@ -545,17 +554,17 @@ if (!THREE.ShaderChunk.__villageHeightFogPatched) {
           if ( anyVillageLamp ) {
             float vGlow = 0.0;
             if ( hasLamp0 ) {
-              vec3 dv0 = p - uFogLamp0.xyz;
+              vec3 dv0 = pMidStep - uFogLamp0.xyz;
               float dSq0 = dot( dv0, dv0 );
               if ( dSq0 < 48.0 ) vGlow += uFogLamp0.w * exp( -dSq0 * 0.095 ) * 0.30;
             }
             if ( hasLamp1 ) {
-              vec3 dv1 = p - uFogLamp1.xyz;
+              vec3 dv1 = pMidStep - uFogLamp1.xyz;
               float dSq1 = dot( dv1, dv1 );
               if ( dSq1 < 48.0 ) vGlow += uFogLamp1.w * exp( -dSq1 * 0.095 ) * 0.30;
             }
             if ( hasLamp2 ) {
-              vec3 dv2 = p - uFogLamp2.xyz;
+              vec3 dv2 = pMidStep - uFogLamp2.xyz;
               float dSq2 = dot( dv2, dv2 );
               if ( dSq2 < 48.0 ) vGlow += uFogLamp2.w * exp( -dSq2 * 0.095 ) * 0.30;
             }

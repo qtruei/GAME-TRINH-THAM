@@ -202,6 +202,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
 
   // Gentle natural breeze sway (prevents distracting foliage edge shimmer when walking or panning camera)
   const windHook = (mat) => enableWindSway(mat, 0.028, 0.20);
+  const groundcoverWindHook = (mat, geometry) => enableWindSway(mat, 0.028, 0.20, geometry);
+  const shrubWindHook = (mat, geometry) => enableWindSway(mat, 0.028, 0.20, geometry, .48);
 
   const tasks = [];
   let completed = 0;
@@ -574,6 +576,12 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
                   : 46.0,
       ...opts,
     };
+    if (bundleKey === 'web-bui-ram-scan' || bundleKey === 'taro' || bundleKey === 'subpond-taro') {
+      mergedOpts.windHook = shrubWindHook;
+    } else if (bundleKey === 'paddy-rice' || (GROUNDCOVER_BUNDLE_SET.has(bundleKey) &&
+        (opts.windHook || bundleKey === 'clover'))) {
+      mergedOpts.windHook = groundcoverWindHook;
+    }
     const isMicroLod = Boolean(isGroundcover || isSmallProp);
     let aerialMaxDist = 90.0;
     if (AERIAL_ALWAYS_VISIBLE_BUNDLES.has(bundleKey) || th >= 4.4) {
