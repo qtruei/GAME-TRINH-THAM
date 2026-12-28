@@ -7504,7 +7504,9 @@ const pillVoice = document.getElementById('pill-voice');
         if (p85 > 18.0) {
           drsHighHeadroomStreak = 0;
           if (dynamicResScale > 0.72) {
-            const step = p50 > 33 ? 0.14 : 0.08;
+            // On touch GPUs recover faster from sustained sub-40 FPS.
+            // Keep the same resolution floor and gradual recovery on fast frames.
+            const step = p50 > 33 || (p50 > 25 && isMobileTouchGpu()) ? 0.14 : 0.08;
             dynamicResScale = Math.max(0.72, +(dynamicResScale - step).toFixed(2));
             applyRenderResolution();
           } else if (!manualQualityChosen && highQualityPost && p50 > 21.0) {

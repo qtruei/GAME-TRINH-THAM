@@ -476,7 +476,21 @@ export function createMobileControls({
   let accumAerialOrbit = 0;
   let accumAerialZoom = 0;
 
+  // Keep input synchronous, coalesce high-frequency touch events into one DOM update.
+  let knobFrame = 0, knobX = 0, knobY = 0;
+  function paintKnob() {
+    knobFrame = 0;
+    if (joyKnob) joyKnob.style.transform = `translate3d(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px, 0px)`;
+    joyBase?.classList.toggle('is-sprinting', analogOut.sprinting);
+  }
+  function cancelKnobPaint() {
+    if (knobFrame) cancelAnimationFrame(knobFrame);
+    knobFrame = 0;
+  }
+  signal.addEventListener('abort', cancelKnobPaint, { once: true });
+
   function resetActiveTouches() {
+    cancelKnobPaint();
     lastConsumeTs = 0;
     moveTouchId = null;
     lookTouchId = null;
@@ -638,11 +652,9 @@ export function createMobileControls({
     const clamped = Math.min(JOY_MAX_RADIUS_PX, dist);
     const inv = dist > 1e-4 ? 1 / dist : 0;
     const travel = clamped * JOY_KNOB_TRAVEL_PX / JOY_MAX_RADIUS_PX;
-    const kx = dx * inv * travel;
-    const ky = dy * inv * travel;
-    if (joyKnob) {
-      joyKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
-    }
+    knobX = dx * inv * travel;
+    knobY = dy * inv * travel;
+    if (!knobFrame) knobFrame = requestAnimationFrame(paintKnob);
 
     const norm = clamped / JOY_MAX_RADIUS_PX;
     if (norm <= JOY_DEADZONE) {
@@ -650,7 +662,6 @@ export function createMobileControls({
       analogOut.forward = 0;
       analogOut.magnitude = 0;
       analogOut.sprinting = false;
-      joyBase?.classList.remove('is-sprinting');
       return;
     }
 
@@ -661,7 +672,6 @@ export function createMobileControls({
     analogOut.forward = +(uy * remapped).toFixed(4);
     analogOut.magnitude = +remapped.toFixed(4);
     analogOut.sprinting = norm >= JOY_SPRINT_THRESHOLD && uy > 0.25;
-    joyBase?.classList.toggle('is-sprinting', analogOut.sprinting);
   }
 
   // Left floating analog thumbstick listeners
@@ -708,6 +718,7 @@ export function createMobileControls({
     if (moveTouchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier === moveTouchId) {
+        cancelKnobPaint();
         moveTouchId = null;
         analogOut.right = 0;
         analogOut.forward = 0;
