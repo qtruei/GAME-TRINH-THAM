@@ -722,7 +722,8 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
 
   let cachedSmokeCount = -1;
   // One GPU record per hearth. Each group of nine instances shares that record.
-  function syncSmokeSourcesIfNeeded() {
+  function syncSmokeSourcesIfNeeded(eye, limitSq) {
+    let inRange = !eye;
     const srcs = registry.smokeSources;
     const count = Math.min(srcs.length, maxSmokeSources);
     let dirty = false;
@@ -733,6 +734,11 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
       const y = Math.fround(src.pos.y);
       const z = Math.fround(src.pos.z);
       const intensity = src.disabled ? 0 : Math.fround(src.intensity);
+      if (!inRange && intensity > 0) {
+        const dx = x - eye.x, dz = z - eye.z;
+        // Keep a margin for float32 rounding at the shader's cutoff.
+        inRange = dx * dx + dz * dz <= limitSq + 1;
+      }
       const b = i * 4;
       if (smokeSourceDataArr[b] === x && smokeSourceDataArr[b + 1] === y &&
           smokeSourceDataArr[b + 2] === z && smokeSourceDataArr[b + 3] === intensity) continue;
@@ -747,6 +753,7 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
       smokeInstGeo.instanceCount = count * puffsPerSource;
     }
     if (dirty) smokeSourceAttr.needsUpdate = true;
+    smokeMesh.visible = inRange && count > 0;
   }
   syncSmokeSourcesIfNeeded();
 
@@ -1252,16 +1259,19 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
       }
 
       // Update curling night hearth & kiln smoke (1 GPU instanced draw call + zero-alloc dirty sync)
-      syncSmokeSourcesIfNeeded();
       const smokeLimitSq =
         isHighCam
           ? 90000
           : PERF_LOD_CONFIG.smokeActiveMaxDist * PERF_LOD_CONFIG.smokeActiveMaxDist;
+      syncSmokeSourcesIfNeeded(playerPos, smokeLimitSq);
       smokeMat.uniforms.uTime.value = elapsed;
       smokeMat.uniforms.uPlayerPos.value.copy(playerPos);
       smokeMat.uniforms.uSmokeLimitSq.value = smokeLimitSq;
 
       // Update eerie drifting biological fireflies (100% GPU vertex shader)
+      // Highest possible point: hub 1.7 + scatter 2.2 + drift .45.
+      // Above 61 m the entire batch is beyond the shader's 56 m fade.
+      fireflies.visible = playerPos.y < 61;
       ffMat.uniforms.uTime.value = elapsed;
     },
     dispose() {
