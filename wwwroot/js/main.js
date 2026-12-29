@@ -8462,13 +8462,16 @@ const pillVoice = document.getElementById('pill-voice');
       }
     }
     syncMobileHudDirty(anyModalVisible || isInspectorOpen());
+    camera.getWorldDirection(forwardVec);
+    const nearbyShadowMotion = nearbyDoorSwinging
+      ? 3
+      : ecoSystem?.hasNearbyDynamicCaster?.(px, pz, forwardVec.x, forwardVec.z, 8.5) ?? 0;
     lantern.update(
       elapsed,
       Math.min(1.2, actualSpeed / PLAYER_CONFIG.walkSpeed),
-      nearbyDoorSwinging,
+      nearbyShadowMotion,
       latestLocomotionMode === 'swim'
     );
-    camera.getWorldDirection(forwardVec);
     audio.syncListener?.(camera.position, forwardVec, camera.up);
     voice.updateSpatialListener?.(camera.position);
     if (runPeriodicCheck) {
@@ -9510,6 +9513,7 @@ const pillVoice = document.getElementById('pill-voice');
         triangles: lastSceneTriangles,
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
+        shadowUpdates: lantern.getShadowUpdateCount?.() ?? 0,
       };
     },
     findEntity(prefix) {

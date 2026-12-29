@@ -533,6 +533,11 @@ export function createPlayerLanternRig(camera, mats, assetManager = null, regist
   let shadowAllowed = true;
   let lastEffectiveShadowState = null;
   let lastShadowUpdateAt = -1;
+  let shadowDirty = true;
+  let shadowUpdateCount = 0;
+  let prevCamX = NaN;
+  let prevCamY = NaN;
+  let prevCamZ = NaN;
   let prevTime = 0;
   let prevCamYaw = 0;
   let prevCamPitch = 0;
@@ -560,17 +565,22 @@ export function createPlayerLanternRig(camera, mats, assetManager = null, regist
       spotLight.shadow.camera.far = 8.0;
       spotLight.shadow.camera.updateProjectionMatrix();
       spotLight.shadow.needsUpdate = true;
+      shadowDirty = false;
+      shadowUpdateCount++;
     } else {
       // Collapse shadow frustum to a 5cm empty far-slice for 1 frame so depth map clears to 1.0 (zero ghost shadows, 0ms recompile!)
       spotLight.shadow.camera.near = 7.95;
       spotLight.shadow.camera.far = 8.0;
       spotLight.shadow.camera.updateProjectionMatrix();
       spotLight.shadow.needsUpdate = true;
+      shadowDirty = false;
+      shadowUpdateCount++;
     }
   }
 
   function applyState() {
     isOn = mode > 0;
+    shadowDirty = true;
     lanternGroup.visible = true; // Keep porcelain & glass lamp visible in hand across all 3 tiers
     // Never mutate spotLight.visible, fillLight.visible, or spotLight.castShadow (+0 runtime shader compiles!)
     spotLight.visible = true;
@@ -652,10 +662,12 @@ export function createPlayerLanternRig(camera, mats, assetManager = null, regist
       }
     },
     requestShadowRefresh() {
+      shadowDirty = true;
       if (isOn && rig.visible && shadowAllowed) {
         spotLight.shadow.needsUpdate = true;
       }
     },
+    getShadowUpdateCount: () => shadowUpdateCount,
     toggle() {
       mode = mode === 2 ? 1 : mode === 1 ? 0 : 2;
       applyState();
@@ -799,16 +811,41 @@ export function createPlayerLanternRig(camera, mats, assetManager = null, regist
         .normalize();
 
       if (shadowAllowed) {
+        const camMoved =
+          !Number.isFinite(prevCamX) ||
+          Math.abs(eye.x - prevCamX) > 0.012 ||
+          Math.abs(eye.y - prevCamY) > 0.012 ||
+          Math.abs(eye.z - prevCamZ) > 0.012;
+        if (camMoved) {
+          prevCamX = eye.x;
+          prevCamY = eye.y;
+          prevCamZ = eye.z;
+        }
         const isCameraOrHandMoving =
+          camMoved ||
           moveSpeedRatio > 0.015 ||
-          Math.abs(dYaw) > 0.00035 ||
-          Math.abs(dPitch) > 0.00035 ||
-          Math.abs(wristLagX) > 0.0012 ||
-          Math.abs(wristLagY) > 0.0012 ||
-          nearbyMotion;
-        if (isCameraOrHandMoving || elapsed - lastShadowUpdateAt >= 0.05) {
+          Math.abs(dYaw) > 0.0008 ||
+          Math.abs(dPitch) > 0.0008 ||
+          Math.abs(wristLagX) > 0.0022 ||
+          Math.abs(wristLagY) > 0.0022 ||
+          tremorIntensity > 0.001;
+        // On-demand shadow updates:
+        // - Dirty/teleport/mode-change: update immediately (0-frame latency)
+        // - Camera/hand/door swinging: smooth 60Hz cap (0.016s — prevents 180Hz triple shadow redraws!)
+        // - Actively walking NPC/watchman/dog in lantern cone (nearbyMotion === 2): 20Hz (0.05s)
+        // - Stationary idle NPC in lantern cone (nearbyMotion === 1): 6Hz (0.16s) for gentle breathing/gesture sway
+        // - Completely idle static scene: 0 shadow passes/sec!
+        const dtShadow = elapsed - lastShadowUpdateAt;
+        const shouldRefreshShadow =
+          shadowDirty ||
+          ((isCameraOrHandMoving || nearbyMotion === 3) && dtShadow >= 0.016) ||
+          (nearbyMotion === 2 && dtShadow >= 0.05) ||
+          (nearbyMotion === 1 && dtShadow >= 0.16);
+        if (shouldRefreshShadow) {
           spotLight.shadow.needsUpdate = true;
+          shadowDirty = false;
           lastShadowUpdateAt = elapsed;
+          shadowUpdateCount++;
         }
       }
     },

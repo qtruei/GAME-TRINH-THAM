@@ -4238,6 +4238,51 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
       };
     },
     isPointInBananaBush,
+    hasNearbyDynamicCaster(px, pz, dirX = 0, dirZ = 0, radius = 8.5) {
+      // Returns: 2 = actively walking/moving caster in lantern cone, 1 = stationary idle caster in cone, 0 = none
+      const rSq = radius * radius;
+      const hasDir = dirX * dirX + dirZ * dirZ > 0.5;
+      let level = 0;
+      const watchmen = npcSystem.getWatchmenAgents?.();
+      if (watchmen) {
+        for (let i = 0; i < watchmen.length; i++) {
+          const w = watchmen[i];
+          if (!w || !w.holder || !w.holder.visible) continue;
+          const dx = w.holder.position.x - px;
+          const dz = w.holder.position.z - pz;
+          const dSq = dx * dx + dz * dz;
+          if (dSq > rSq) continue;
+          if (hasDir && dSq > 4.0 && dx * dirX + dz * dirZ < 0.0) continue;
+          return 2;
+        }
+      }
+      for (let i = 0; i < activeVillageDogs.length; i++) {
+        const dg = activeVillageDogs[i];
+        if (!dg) continue;
+        const dx = dg.x - px;
+        const dz = dg.z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > rSq) continue;
+        if (hasDir && dSq > 4.0 && dx * dirX + dz * dirZ < 0.0) continue;
+        if ((dg.curSpeed || 0) > 0.04 || dg.baitEatTimer > 0) return 2;
+        level = 1;
+      }
+      const npcs = npcSystem.riggedStoryNpcs;
+      if (npcs) {
+        for (let i = 0; i < npcs.length; i++) {
+          const rn = npcs[i];
+          if (!rn || !rn.holder || !rn.holder.visible) continue;
+          const dx = rn.holder.position.x - px;
+          const dz = rn.holder.position.z - pz;
+          const dSq = dx * dx + dz * dz;
+          if (dSq > rSq) continue;
+          if (hasDir && dSq > 4.0 && dx * dirX + dz * dirZ < 0.0) continue;
+          if ((rn.speed || 0) > 0.04 || rn.isWalking) return 2;
+          level = 1;
+        }
+      }
+      return level;
+    },
     throwDogBait,
     distractNearbyDogsWithBait: throwDogBait,
     tickDogBait(dt) {
