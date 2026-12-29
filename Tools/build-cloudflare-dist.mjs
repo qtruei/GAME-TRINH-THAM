@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist-cf');
@@ -52,6 +54,322 @@ function copyDir(src, dst, filterFn = null) {
   }
 }
 
+const REGEX_PRECEDING_KEYWORDS = new Set([
+  'return', 'typeof', 'void', 'delete', 'throw', 'case', 'in',
+  'instanceof', 'of', 'new', 'else', 'do', 'yield', 'await',
+]);
+const REGEX_PRECEDING_PUNCT = new Set([
+  '(', '[', '{', ',', ';', ':', '=', '!', '&', '|', '?', '~', '^', '+', '-', '*', '%', '<', '>',
+]);
+
+// Lossless, zero-dependency JS lexer that strips comments & redundant indentation/blank lines
+// while preserving strings, template literals (nested ${...}), regex literals, and ASI newlines.
+function minifyJsSafe(src) {
+  const n = src.length;
+  const out = [];
+  let i = 0;
+  let lastSigType = 'punct'; // 'ident' | 'number' | 'punct' | 'close' | 'regex'
+  let lastWord = '';
+  const templateBraceStack = [];
+
+  const isIdentStart = (c) =>
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_' || c === '$' || c.charCodeAt(0) > 127;
+  const isIdentPart = (c) => isIdentStart(c) || (c >= '0' && c <= '9');
+
+  const canStartRegex = () => {
+    if (lastSigType === 'punct') return true;
+    if (lastSigType === 'ident' && REGEX_PRECEDING_KEYWORDS.has(lastWord)) return true;
+    return false;
+  };
+
+  while (i < n) {
+    const ch = src[i];
+    const next = i + 1 < n ? src[i + 1] : '';
+
+    // Template literal continuation after closing '}' of `${...}`
+    if (ch === '}' && templateBraceStack.length > 0 && templateBraceStack[templateBraceStack.length - 1] === 0) {
+      templateBraceStack.pop();
+      out.push('}');
+      i++;
+      // Resume scanning template literal body
+      while (i < n) {
+        const tc = src[i];
+        if (tc === '\\') {
+          out.push(tc, i + 1 < n ? src[i + 1] : '');
+          i += 2;
+          continue;
+        }
+        if (tc === '`') {
+          out.push('`');
+          i++;
+          lastSigType = 'close';
+          lastWord = '';
+          break;
+        }
+        if (tc === '$' && src[i + 1] === '{') {
+          out.push('${');
+          i += 2;
+          templateBraceStack.push(0);
+          lastSigType = 'punct';
+          lastWord = '';
+          break;
+        }
+        out.push(tc);
+        i++;
+      }
+      continue;
+    }
+
+    // Track brace depth inside template `${ ... }`
+    if (templateBraceStack.length > 0) {
+      if (ch === '{') templateBraceStack[templateBraceStack.length - 1]++;
+      else if (ch === '}') templateBraceStack[templateBraceStack.length - 1]--;
+    }
+
+    // Line comment
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < n && src[i] !== '\n' && src[i] !== '\r') i++;
+      continue;
+    }
+
+    // Block comment
+    if (ch === '/' && next === '*') {
+      i += 2;
+      let hadNewline = false;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n' || src[i] === '\r') hadNewline = true;
+        i++;
+      }
+      i += 2;
+      out.push(hadNewline ? '\n' : ' ');
+      continue;
+    }
+
+    // String literals
+    if (ch === '\'' || ch === '"') {
+      const quote = ch;
+      out.push(ch);
+      i++;
+      while (i < n) {
+        const sc = src[i];
+        if (sc === '\\') {
+          out.push(sc, i + 1 < n ? src[i + 1] : '');
+          i += 2;
+          continue;
+        }
+        out.push(sc);
+        i++;
+        if (sc === quote) break;
+      }
+      lastSigType = 'close';
+      lastWord = '';
+      continue;
+    }
+
+    // Template literal start
+    if (ch === '`') {
+      out.push('`');
+      i++;
+      while (i < n) {
+        const tc = src[i];
+        if (tc === '\\') {
+          out.push(tc, i + 1 < n ? src[i + 1] : '');
+          i += 2;
+          continue;
+        }
+        if (tc === '`') {
+          out.push('`');
+          i++;
+          lastSigType = 'close';
+          lastWord = '';
+          break;
+        }
+        if (tc === '$' && src[i + 1] === '{') {
+          out.push('${');
+          i += 2;
+          templateBraceStack.push(0);
+          lastSigType = 'punct';
+          lastWord = '';
+          break;
+        }
+        out.push(tc);
+        i++;
+      }
+      continue;
+    }
+
+    // Regex literal vs division operator
+    if (ch === '/' && canStartRegex()) {
+      out.push('/');
+      i++;
+      let inClass = false;
+      while (i < n) {
+        const rc = src[i];
+        if (rc === '\\') {
+          out.push(rc, i + 1 < n ? src[i + 1] : '');
+          i += 2;
+          continue;
+        }
+        if (rc === '[') inClass = true;
+        else if (rc === ']') inClass = false;
+        out.push(rc);
+        i++;
+        if (rc === '/' && !inClass) break;
+      }
+      while (i < n && /[a-z]/i.test(src[i])) {
+        out.push(src[i]);
+        i++;
+      }
+      lastSigType = 'regex';
+      lastWord = '';
+      continue;
+    }
+
+    // Identifier / keyword
+    if (isIdentStart(ch)) {
+      const start = i;
+      i++;
+      while (i < n && isIdentPart(src[i])) i++;
+      const word = src.slice(start, i);
+      out.push(word);
+      lastSigType = 'ident';
+      lastWord = word;
+      continue;
+    }
+
+    // Number
+    if (ch >= '0' && ch <= '9') {
+      const start = i;
+      i++;
+      while (i < n && /[0-9a-fA-FxXoObBn_.eE]/.test(src[i])) {
+        if ((src[i] === 'e' || src[i] === 'E') && (src[i + 1] === '+' || src[i + 1] === '-')) {
+          i += 2;
+          continue;
+        }
+        i++;
+      }
+      out.push(src.slice(start, i));
+      lastSigType = 'number';
+      lastWord = '';
+      continue;
+    }
+
+    // Whitespace
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+      out.push(ch);
+      i++;
+      continue;
+    }
+
+    // Punctuation / operators
+    out.push(ch);
+    if (ch === ')' || ch === ']') {
+      lastSigType = 'close';
+    } else if ((ch === '+' && next === '+') || (ch === '-' && next === '-')) {
+      out.push(next);
+      i++;
+      lastSigType = 'close';
+    } else if (REGEX_PRECEDING_PUNCT.has(ch)) {
+      lastSigType = 'punct';
+    } else {
+      lastSigType = 'close';
+    }
+    lastWord = '';
+    i++;
+  }
+
+  // Safely strip leading/trailing horizontal whitespace & empty lines outside multiline template literals
+  const commentFree = out.join('');
+  const lines = commentFree.split(/\r?\n/);
+  const trimmed = [];
+  let inTemplate = false;
+  let tmplDepth = 0;
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    if (inTemplate) {
+      trimmed.push(line);
+    } else {
+      const t = line.trim();
+      if (t.length > 0) trimmed.push(t);
+    }
+    // Lightweight scan to detect if this line leaves an open template literal
+    for (let k = 0; k < line.length; k++) {
+      const c = line[k];
+      if (c === '\\') { k++; continue; }
+      if (!inTemplate && (c === '\'' || c === '"')) {
+        const q = c;
+        k++;
+        while (k < line.length) {
+          if (line[k] === '\\') { k += 2; continue; }
+          if (line[k] === q) break;
+          k++;
+        }
+      } else if (!inTemplate && c === '`') {
+        inTemplate = true;
+        tmplDepth = 0;
+      } else if (inTemplate) {
+        if (c === '$' && line[k + 1] === '{') { tmplDepth++; k++; }
+        else if (c === '}' && tmplDepth > 0) { tmplDepth--; }
+        else if (c === '`' && tmplDepth === 0) { inTemplate = false; }
+      }
+    }
+  }
+  return trimmed.join('\n') + '\n';
+}
+
+function minifyCssSafe(src) {
+  // Strip /* ... */ comments while respecting single/double quoted strings
+  const n = src.length;
+  const out = [];
+  let i = 0;
+  while (i < n) {
+    const ch = src[i];
+    if (ch === '\'' || ch === '"') {
+      const q = ch;
+      out.push(ch);
+      i++;
+      while (i < n) {
+        if (src[i] === '\\') {
+          out.push(src[i], i + 1 < n ? src[i + 1] : '');
+          i += 2;
+          continue;
+        }
+        out.push(src[i]);
+        if (src[i++] === q) break;
+      }
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out
+    .join('')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0)
+    .join('\n')
+    .replace(/\s*([{};,])\s*/g, '$1')
+    .replace(/;}/g, '}') + '\n';
+}
+
+function walkFiles(dir, ext) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkFiles(full, ext));
+    else if (entry.isFile() && (!ext || entry.name.endsWith(ext))) out.push(full);
+  }
+  return out;
+}
+
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
 
@@ -70,6 +388,62 @@ copyDir(
 if (fs.existsSync(layoutSrc)) {
   fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
   fs.copyFileSync(layoutSrc, path.join(DIST, 'data', 'village-layout.json'));
+}
+
+// Snapshot pre-minification source hashes so we still catch mid-build source mutations.
+const sourcePreHashes = new Map();
+for (const sub of ['js', 'css']) {
+  for (const srcFile of walkFiles(path.join(WWW, sub))) {
+    const rel = path.relative(WWW, srcFile).split(path.sep).join('/');
+    sourcePreHashes.set(rel, createHash('sha256').update(fs.readFileSync(srcFile)).digest('hex'));
+  }
+}
+
+// Losslessly minify shipped JS, CSS & JSON in dist-cf (zero external dependencies; syntax-checked).
+const minifyStats = {
+  js: { files: 0, rawBytes: 0, minBytes: 0, rawBrBytes: 0, minBrBytes: 0 },
+  css: { files: 0, rawBytes: 0, minBytes: 0, rawBrBytes: 0, minBrBytes: 0 },
+  json: { files: 0, rawBytes: 0, minBytes: 0 },
+};
+const brOpts = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } };
+
+for (const jsFile of walkFiles(path.join(DIST, 'js'), '.js')) {
+  const rawBuf = fs.readFileSync(jsFile);
+  const minStr = minifyJsSafe(rawBuf.toString('utf8'));
+  const minBuf = Buffer.from(minStr, 'utf8');
+  fs.writeFileSync(jsFile, minBuf);
+  execFileSync(process.execPath, ['--check', jsFile], { stdio: 'inherit' });
+  minifyStats.js.files++;
+  minifyStats.js.rawBytes += rawBuf.length;
+  minifyStats.js.minBytes += minBuf.length;
+  minifyStats.js.rawBrBytes += brotliCompressSync(rawBuf, brOpts).length;
+  minifyStats.js.minBrBytes += brotliCompressSync(minBuf, brOpts).length;
+}
+
+for (const cssFile of walkFiles(path.join(DIST, 'css'), '.css')) {
+  const rawBuf = fs.readFileSync(cssFile);
+  const minStr = minifyCssSafe(rawBuf.toString('utf8'));
+  const open = (minStr.match(/\{/g) || []).length;
+  const close = (minStr.match(/\}/g) || []).length;
+  if (open !== close) {
+    throw new Error(`Minified CSS brace mismatch in ${cssFile}: open=${open}, close=${close}`);
+  }
+  const minBuf = Buffer.from(minStr, 'utf8');
+  fs.writeFileSync(cssFile, minBuf);
+  minifyStats.css.files++;
+  minifyStats.css.rawBytes += rawBuf.length;
+  minifyStats.css.minBytes += minBuf.length;
+  minifyStats.css.rawBrBytes += brotliCompressSync(rawBuf, brOpts).length;
+  minifyStats.css.minBrBytes += brotliCompressSync(minBuf, brOpts).length;
+}
+
+for (const jsonFile of walkFiles(path.join(DIST, 'data'), '.json')) {
+  const rawBuf = fs.readFileSync(jsonFile);
+  const minBuf = Buffer.from(JSON.stringify(JSON.parse(rawBuf.toString('utf8'))), 'utf8');
+  fs.writeFileSync(jsonFile, minBuf);
+  minifyStats.json.files++;
+  minifyStats.json.rawBytes += rawBuf.length;
+  minifyStats.json.minBytes += minBuf.length;
 }
 
 const headersContent = `/build-info.json
@@ -126,8 +500,11 @@ const shipped = fs.readdirSync(DIST, { recursive: true, withFileTypes: true })
   .sort();
 for (const name of shipped) {
   const contents = fs.readFileSync(path.join(DIST, name));
-  if (/^(js|css)\//.test(name) && !contents.equals(fs.readFileSync(path.join(WWW, name)))) {
-    throw new Error('Source changed during build: ' + name);
+  if (/^(js|css)\//.test(name)) {
+    const curSrcHash = createHash('sha256').update(fs.readFileSync(path.join(WWW, name))).digest('hex');
+    if (curSrcHash !== sourcePreHashes.get(name)) {
+      throw new Error('Source changed during build: ' + name);
+    }
   }
   digest.update(JSON.stringify([name, contents.length])).update(contents);
 }
@@ -140,7 +517,8 @@ const entryPage = path.join(DIST, 'index.html');
 if (fs.existsSync(entryPage)) {
   const html = fs.readFileSync(entryPage, 'utf8');
   fs.writeFileSync(entryPage, html.replace(/<html\b/i, `<html data-static-village data-build="${buildId}"`)
-    .replaceAll('/js/main.js"', `/js/main.js?v=${buildId}"`));
+    .replaceAll('/js/main.js"', `/js/main.js?v=${buildId}"`)
+    .replaceAll('/css/village.css"', `/css/village.css?v=${buildId}"`));
 }
 
 // Count final files once, including generated headers and optional layout overrides.
@@ -150,5 +528,20 @@ const sizes = fs.readdirSync(DIST, { recursive: true, withFileTypes: true })
 const totalBytes = sizes.reduce((sum, size) => sum + size, 0);
 const totalMiB = (totalBytes / 1048576).toFixed(2);
 const maxMiB = (Math.max(...sizes) / 1048576).toFixed(2);
-console.log(JSON.stringify({ dist: DIST, totalFiles: sizes.length, totalBytes, totalMiB, maxMiB, keepVendor }, null, 2));
+const fmtSaved = (raw, min) => `${(raw / 1024).toFixed(1)}KB -> ${(min / 1024).toFixed(1)}KB (-${((1 - min / Math.max(1, raw)) * 100).toFixed(1)}%)`;
+console.log(JSON.stringify({
+  dist: DIST,
+  totalFiles: sizes.length,
+  totalBytes,
+  totalMiB,
+  maxMiB,
+  keepVendor,
+  minified: {
+    js: fmtSaved(minifyStats.js.rawBytes, minifyStats.js.minBytes),
+    jsBrotli: fmtSaved(minifyStats.js.rawBrBytes, minifyStats.js.minBrBytes),
+    css: fmtSaved(minifyStats.css.rawBytes, minifyStats.css.minBytes),
+    cssBrotli: fmtSaved(minifyStats.css.rawBrBytes, minifyStats.css.minBrBytes),
+    json: fmtSaved(minifyStats.json.rawBytes, minifyStats.json.minBytes),
+  },
+}, null, 2));
 
