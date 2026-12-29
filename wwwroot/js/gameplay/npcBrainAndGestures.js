@@ -1203,9 +1203,10 @@ export function updateNpcBrainAndGestures(
   }
 
   // ===========================================================================
-  // 2. HOSTILE_MASTER (Cụ Bá Kiến — 11.6m Dinh Cơ Courtyard Circuit & 44m Alarm)
+  // 2. HOSTILE_MASTER (Cụ Bá Kiến & Đội Tảo — Compound Patrol & Personal Alarm)
   // ===========================================================================
   else if (arch === 'HOSTILE_MASTER') {
+    const isDoiTao = String(rn.entityId || rn.entry?.id || '') === 'eco:npc-doi-tao';
     const yawToPlayer = Math.atan2(dx, dz);
     const frontRel = Math.abs(wrapAnglePi(yawToPlayer - holder.rotation.y));
     const inCone = frontRel <= 1.135;
@@ -1235,7 +1236,9 @@ export function updateNpcBrainAndGestures(
         if (brain.audioCooldown <= 0) {
           brain.audioCooldown = 9.2;
           _audioPos.set(nx, ny + 1.55, nz);
-          audio?.playBaKienAuthorityShout?.(_audioPos);
+          if (!isDoiTao) {
+            audio?.playBaKienAuthorityShout?.(_audioPos);
+          }
           audio?.playWatchmanAlertMo?.(_audioPos, true);
         }
         brainCtx.onSoundAlarm?.(
@@ -1243,9 +1246,11 @@ export function updateNpcBrainAndGestures(
           eyeZ,
           44.0,
           3,
-          'Cụ Bá Kiến (quát lớn): Tuần đinh đâu! Thằng Chí Phèo đột nhập dinh ông — vây bắt lấy nó!',
+          isDoiTao
+            ? 'Đội Tảo (quát lớn): Gia đinh đâu! Thằng Chí Phèo mò vào sân nhà ông gây sự — gô cổ nó lại!'
+            : 'Cụ Bá Kiến (quát lớn): Tuần đinh đâu! Thằng Chí Phèo đột nhập dinh ông — vây bắt lấy nó!',
           'danger',
-          'ba-kien-alarm',
+          isDoiTao ? 'doi-tao-alarm' : 'ba-kien-alarm',
           9.5
         );
       } else {
@@ -1257,12 +1262,16 @@ export function updateNpcBrainAndGestures(
         if (brain.audioCooldown <= 0) {
           brain.audioCooldown = 6.5;
           _audioPos.set(nx, ny + 1.55, nz);
-          audio?.playBaKienAuthorityShout?.(_audioPos);
+          if (!isDoiTao) {
+            audio?.playBaKienAuthorityShout?.(_audioPos);
+          }
         }
         brainCtx.onWhisper?.(
-          'Cụ Bá Kiến: Đứa nào to gan rọi đèn mò vào sân dinh ông đấy?! Cút ngay!',
+          isDoiTao
+            ? 'Đội Tảo: Ai to gan rọi đèn lởn vởn trước sân nhà ông thế hả?! Bước xéo ngay!'
+            : 'Cụ Bá Kiến: Đứa nào to gan rọi đèn mò vào sân dinh ông đấy?! Cút ngay!',
           'danger',
-          'ba-kien-warn',
+          isDoiTao ? 'doi-tao-warn' : 'ba-kien-warn',
           6.5
         );
       }

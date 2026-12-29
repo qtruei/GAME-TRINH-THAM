@@ -9,6 +9,8 @@
  * - Evaluates zero-allocation 3D wall occlusion via WorldRegistry.hasLineOfSight
  */
 
+import { AUDIO_RANGE_PRESETS } from './spatialAttenuation.js';
+
 export const AUDIO_MUSIC_STATES = Object.freeze([
   'menu',
   'prologue',
@@ -379,7 +381,19 @@ export function createAudioDirector({
     const px = originPos ? originPos.x : lp.x + Math.cos(ang) * dist;
     const py = originPos ? originPos.y : 0.4;
     const pz = originPos ? originPos.z : lp.z + Math.sin(ang) * dist;
-    const dest = acquireHrtfPanner?.(px, py, pz, 2.2, 24.0, 1.3, 0.25, ambBus) || ambBus;
+    const dest = acquireHrtfPanner
+      ? acquireHrtfPanner(
+          px,
+          py,
+          pz,
+          AUDIO_RANGE_PRESETS.zoneDrip.refDistance,
+          AUDIO_RANGE_PRESETS.zoneDrip.maxDistance,
+          AUDIO_RANGE_PRESETS.zoneDrip.power,
+          0.25,
+          ambBus
+        )
+      : ambBus;
+    if (!dest) return;
 
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -406,17 +420,19 @@ export function createAudioDirector({
     if (!ctx || !ambBus || isMuted?.()) return;
     const now = ctx.currentTime || 0;
     const occ = evaluateOcclusion(BA_KIEN_CLOCK_POS.x, BA_KIEN_CLOCK_POS.y, BA_KIEN_CLOCK_POS.z);
-    const dest =
-      acquireHrtfPanner?.(
-        BA_KIEN_CLOCK_POS.x,
-        BA_KIEN_CLOCK_POS.y,
-        BA_KIEN_CLOCK_POS.z,
-        3.5,
-        28.0,
-        1.2,
-        0.15,
-        ambBus
-      ) || ambBus;
+    const dest = acquireHrtfPanner
+      ? acquireHrtfPanner(
+          BA_KIEN_CLOCK_POS.x,
+          BA_KIEN_CLOCK_POS.y,
+          BA_KIEN_CLOCK_POS.z,
+          AUDIO_RANGE_PRESETS.zoneClock.refDistance,
+          AUDIO_RANGE_PRESETS.zoneClock.maxDistance,
+          AUDIO_RANGE_PRESETS.zoneClock.power,
+          0.15,
+          ambBus
+        )
+      : ambBus;
+    if (!dest) return;
 
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -450,7 +466,20 @@ export function createAudioDirector({
     const ambBus = getAmbienceBus?.();
     if (!ctx || !ambBus || isMuted?.()) return;
     const now = ctx.currentTime || 0;
-    const dest = acquireHrtfPanner?.(22.0, 7.5, -12.0, 14.0, 120.0, 0.85, 3.6, ambBus) || ambBus;
+    const dest = acquireHrtfPanner
+      ? acquireHrtfPanner(
+          22.0,
+          7.5,
+          -12.0,
+          AUDIO_RANGE_PRESETS.distantLandmark.refDistance,
+          AUDIO_RANGE_PRESETS.distantLandmark.maxDistance,
+          AUDIO_RANGE_PRESETS.distantLandmark.power,
+          3.6,
+          ambBus,
+          false
+        )
+      : ambBus;
+    if (!dest) return;
 
     [196.0, 294.8, 523.4].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -480,9 +509,20 @@ export function createAudioDirector({
     const now = ctx.currentTime || 0;
     const lp = getListenerPos?.() || { x: 0, y: 1.6, z: 0 };
     const ang = Math.random() * Math.PI * 2;
-    const dest =
-      acquireHrtfPanner?.(lp.x + Math.cos(ang) * 7, 0.4, lp.z + Math.sin(ang) * 7, 3.5, 32.0, 1.1, 0.7, ambBus) ||
-      ambBus;
+    const dest = acquireHrtfPanner
+      ? acquireHrtfPanner(
+          lp.x + Math.cos(ang) * 7,
+          0.4,
+          lp.z + Math.sin(ang) * 7,
+          AUDIO_RANGE_PRESETS.natureLocal.refDistance,
+          AUDIO_RANGE_PRESETS.natureLocal.maxDistance,
+          AUDIO_RANGE_PRESETS.natureLocal.power,
+          0.7,
+          ambBus,
+          false
+        )
+      : ambBus;
+    if (!dest) return;
 
     const osc = ctx.createOscillator();
     const bp = ctx.createBiquadFilter();
@@ -516,9 +556,19 @@ export function createAudioDirector({
     const lp = getListenerPos?.() || { x: 0, y: 1.6, z: 0 };
     const ang = Math.random() * Math.PI * 2;
     const dist = 5.0 + Math.random() * 9.0;
-    const dest =
-      acquireHrtfPanner?.(lp.x + Math.cos(ang) * dist, 0.3, lp.z + Math.sin(ang) * dist, 3.0, 30.0, 1.2, 0.18, ambBus) ||
-      ambBus;
+    const dest = acquireHrtfPanner
+      ? acquireHrtfPanner(
+          lp.x + Math.cos(ang) * dist,
+          0.3,
+          lp.z + Math.sin(ang) * dist,
+          AUDIO_RANGE_PRESETS.zoneMarket.refDistance,
+          AUDIO_RANGE_PRESETS.zoneMarket.maxDistance,
+          AUDIO_RANGE_PRESETS.zoneMarket.power,
+          0.18,
+          ambBus
+        )
+      : ambBus;
+    if (!dest) return;
 
     const len = Math.max(64, Math.floor(ctx.sampleRate * 0.045));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -552,9 +602,20 @@ export function createAudioDirector({
     const now = ctx.currentTime || 0;
     const lp = getListenerPos?.() || { x: 0, y: 1.6, z: 0 };
     const ang = Math.random() * Math.PI * 2;
-    const dest =
-      acquireHrtfPanner?.(lp.x + Math.cos(ang) * 26, 1.5, lp.z + Math.sin(ang) * 26, 10.0, 95.0, 0.9, 1.4, ambBus) ||
-      ambBus;
+    const dest = acquireHrtfPanner
+      ? acquireHrtfPanner(
+          lp.x + Math.cos(ang) * 12,
+          1.5,
+          lp.z + Math.sin(ang) * 12,
+          AUDIO_RANGE_PRESETS.zoneMarket.refDistance,
+          AUDIO_RANGE_PRESETS.zoneMarket.maxDistance,
+          AUDIO_RANGE_PRESETS.zoneMarket.power,
+          1.4,
+          ambBus,
+          false
+        )
+      : ambBus;
+    if (!dest) return;
 
     const osc = ctx.createOscillator();
     const bp = ctx.createBiquadFilter();

@@ -123,7 +123,7 @@ let _sharedLampFlameGeo = null;
 let _sharedLampFlameMat = null;
 let _sharedLampHaloMat = null;
 
-export function createVietnameseOilLamp(mats, registry, pos, intensity = 2.2, distance = 14) {
+export function createVietnameseOilLamp(mats, registry, pos, intensity = 2.2, distance = 14, haloSize = 1.05) {
   const group = new THREE.Group();
   group.position.copy(pos);
 
@@ -189,7 +189,7 @@ export function createVietnameseOilLamp(mats, registry, pos, intensity = 2.2, di
   bodyParts.add(flame);
 
   const halo = new THREE.Sprite(_sharedLampHaloMat);
-  halo.scale.set(1.05, 1.05, 1);
+  halo.scale.set(haloSize, haloSize, 1);
   halo.position.y = 0.22;
   halo.layers.set(TRANSLUCENT_FX_LAYER);
   group.add(halo);
@@ -285,14 +285,18 @@ export function createGoldenHaystack(goldenStrawMat, bambooMat, scale = 1.0, cus
 }
 
 export function createSampanBoat(woodMat, bambooMat, scale = 1.0, plankMat = null, customProto = null) {
+  // Both the authored hull and the procedural hull are long on X.
+  // The deck, rowing and collision math use local +Z as forward.
+  const frame = new THREE.Group();
+  const boat = new THREE.Group();
+  boat.rotation.y = -Math.PI / 2;
+  frame.scale.setScalar(scale);
+  frame.add(boat);
   if (customProto) {
-    const boat = new THREE.Group();
     const c = customProto.clone(true);
     boat.add(c);
-    boat.scale.setScalar(scale);
-    return boat;
+    return frame;
   }
-  const boat = new THREE.Group();
   const hullMat = plankMat || woodMat;
 
   // Sculpted tapered wooden sampan hull with upturned bow/stern sheer line
@@ -332,7 +336,6 @@ export function createSampanBoat(woodMat, bambooMat, scale = 1.0, plankMat = nul
   // Arched woven bamboo/thatch awning (`mui thuyền`) with bamboo hoop ribs
   const canopyGeo = new THREE.CylinderGeometry(0.62, 0.62, 2.15, 14, 1, true, 0, Math.PI);
   canopyGeo.rotateZ(Math.PI * 0.5);
-  canopyGeo.rotateY(Math.PI * 0.5);
   canopyGeo.scale(1.0, 0.82, 1.0);
   canopyGeo.setAttribute('uv1', canopyGeo.attributes.uv);
   const canopy = new THREE.Mesh(canopyGeo, bambooMat);
@@ -362,8 +365,7 @@ export function createSampanBoat(woodMat, bambooMat, scale = 1.0, plankMat = nul
   oarBlade.rotation.y = 0.08;
   boat.add(oarBlade);
 
-  boat.scale.setScalar(scale);
-  return boat;
+  return frame;
 }
 
 export function scaleBoxUVsToMeters(boxGeo, tileMeters = 2.2) {

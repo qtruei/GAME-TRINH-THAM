@@ -21,6 +21,53 @@ export function endingScene(id, story, accused) {
           ['Chí Phèo', 'Tôi, Chí Phèo đây. Xin cụ đọc cho cả làng nghe!'],
           ['Sân dinh', 'Tiếng xì xào lắng xuống. Trên bàn là tờ cáo trạng.']
         ] };
+    case 'trial-wrong-rebuttal': {
+      const suspectRoles = {
+        'npc-doi-tao': { role: 'doi-tao', name: 'Đội Tảo', voice: 'npc-doi-tao-deny',
+          rebut: 'Dấu chân tôi ở ngoài tường — có nửa bước nào qua cửa Nhà Ngang đâu mà đổ vấy?!' },
+        'npc-tu-lang': { role: 'tu-lang', name: 'Tự Lãng', voice: 'npc-tu-lang-confess',
+          rebut: 'Tôi chỉ cầm thuê chén rượu chứ đâu dám đâm cậu Cường! Đừng vu oan cho kẻ hèn này!' },
+        'npc-lao-hac': { role: 'lao-hac', name: 'Lão Hạc', voice: 'npc-lao-hac-warn',
+          rebut: 'Bả chó tôi mua định liều thân chứ liên quan gì tới dinh cụ Bá! Oan cho tôi quá!' },
+        'npc-ong-giao': { role: 'ong-giao', name: 'Ông Giáo', voice: 'npc-ong-giao-clue',
+          rebut: 'Sách thuốc chỉ là chữ nghĩa! Đàn chó dinh cụ sủa đuổi tôi từ ngoài ngõ cơ mà!' },
+        'npc-lang-ky': { role: 'lang-ky', name: 'Thầy Lang Ký', voice: 'npc-lang-ky-greet',
+          rebut: 'Thang thuốc bổ của tôi chẳng dính dáng gì lá ngón! Xin cụ Bá soi xét nỗi oan này!' },
+        'npc-lao-lai-do': { role: 'lao-lai-do', name: 'Lão Lái Đò', voice: 'npc-lao-lai-do-warn',
+          rebut: 'Cả đêm tôi neo thuyền ngoài bến Châu Giang, có bước chân lên sân dinh đâu?!' },
+        'npc-ong-tu-dinh': { role: 'ong-tu-dinh', name: 'Ông Từ', voice: 'npc-ong-tu-dinh-clue',
+          rebut: 'Tôi trông đèn hương ở Đại Đình suốt canh tư, ai làm chứng tôi rời khỏi sân đình?' },
+        'npc-ba-hang-nuoc': { role: 'ba-hang-nuoc', name: 'Bà Hàng Nước', voice: 'npc-ba-hang-nuoc-greet',
+          rebut: 'Ối giời ơi oan cho tôi! Tôi chỉ bán chén chè đầu làng, hơi đâu mà giết cậu Cường!' },
+      };
+      const target = suspectRoles[accused];
+      if (!target) {
+        return { place: 'Sân dinh họ Bá · Đêm Canh Tư', title: 'Cáo trạng sai lệch — Bà Ba phản đòn', set: 'court',
+          cast: ['chi', 'ba-ba'], prop: 'paper',
+          voiceLines: [
+            ['ending-6-0', 'npc-ba-ba'],
+            ['ending-6-chi-1', 'chi-pheo'],
+            ['npc-ba-kien-warn', 'npc-ba-kien'],
+          ],
+          lines: [
+            ['Bà Ba Bá Kiến', 'Một tờ cáo trạng tự mâu thuẫn thế này mà dám đem lên sân đình — ai tin cho nổi?!'],
+            ['Chí Phèo', 'Tôi đã thấy… Chỉ là tờ cáo trạng của tôi còn sơ hở một mắt xích chứng minh!'],
+            ['Cụ Bá Kiến', 'Cáo trạng sai lệch đã bị vạch trần trước hội đồng kỳ mục. Đóng gông giải nó lên huyện!'],
+          ] };
+      }
+      return { place: 'Sân dinh họ Bá · Đêm Canh Tư', title: `Kết tội oan ${target.name} giữa sân đình`, set: 'court',
+        cast: [target.role, 'ba-kien'], prop: 'paper',
+        voiceLines: [
+          ['trial-open-0', 'npc-ba-kien'],
+          [target.voice, accused],
+          ['npc-ba-kien-warn', 'npc-ba-kien'],
+        ],
+        lines: [
+          ['Cụ Bá Kiến', `Thằng Chí Phèo đánh trống gọi cả làng chỉ để nộp tờ cáo trạng vu khống ${target.name} thế này ư?!`],
+          [target.name, target.rebut],
+          ['Cụ Bá Kiến', 'Lời buộc tội vô căn cứ đã bị bẻ gãy giữa sân dinh — cả làng chứng giám án oan này!'],
+        ] };
+    }
     case 'ending-1-true':
       return { place: 'Sân dinh họ Bá', title: 'Bi kịch lương thiện', set: 'court',
         cast: ['chi', 'ba-kien'], prop: rescued ? 'coins' : 'fire',

@@ -1,5 +1,6 @@
 import { VILLAGE_PONDS } from '../config/villageConfig.js';
 import { createAudioDirector, resolveMusicStateFromContext } from './audioDirector.js';
+import { AUDIO_RANGE_PRESETS, computeDistanceAttenuation } from './spatialAttenuation.js';
 
 const AUDIO_MIXER_STORAGE_KEY = 'vudai_audio_mixer_v1';
 
@@ -242,19 +243,60 @@ export function createVillageAudio() {
   let lastUy = NaN;
   let lastUz = NaN;
 
+  function applySlotAttenuation(slot, now, smooth = false) {
+    const atten = computeDistanceAttenuation(
+      slot.wx - listenerPos.x,
+      slot.wy - listenerPos.y,
+      slot.wz - listenerPos.z,
+      {
+        refDistance: slot.refDist,
+        maxDistance: slot.maxDist,
+        power: slot.power,
+        minLowpassHz: slot.minLowpassHz,
+      }
+    );
+    const occ =
+      slot.occlusionOverride === true
+        ? { lowpassHz: 760, gainScale: 0.52 }
+        : slot.occlusionOverride === false
+          ? { lowpassHz: 20000, gainScale: 1.0 }
+          : director.evaluateOcclusion(slot.wx, slot.wy, slot.wz);
+    const targetGain = atten.inRange ? atten.gain * occ.gainScale : 0.0;
+    const targetFreq = Math.min(atten.airLowpassHz, occ.lowpassHz);
+    if (smooth && slot.filter.frequency.setTargetAtTime && slot.gain.gain.setTargetAtTime) {
+      slot.filter.frequency.setTargetAtTime(targetFreq, now, 0.04);
+      slot.gain.gain.setTargetAtTime(targetGain, now, 0.04);
+    } else {
+      slot.filter.frequency.setValueAtTime(targetFreq, now);
+      slot.gain.gain.setValueAtTime(targetGain, now);
+    }
+    return atten;
+  }
+
   function acquireHrtfPanner(
     wx,
     wy,
     wz,
-    refDist = 5.0,
-    maxDist = 95.0,
-    rolloff = 1.15,
+    refDist = 2.0,
+    maxDist = 16.0,
+    powerOrRolloff = 1.75,
     holdSec = 0.5,
     targetBus = null,
     occlusionOverride = null
   ) {
     const fallbackBus = targetBus || masterGain;
     if (!ctx || !fallbackBus || hrtfPool.length === 0) return fallbackBus;
+    const effPower = Number.isFinite(powerOrRolloff) ? Math.max(1.2, powerOrRolloff) : 1.75;
+    // Hard distance cull BEFORE acquiring an HRTF slot or creating any AudioNodes!
+    const initialAtten = computeDistanceAttenuation(
+      wx - listenerPos.x,
+      wy - listenerPos.y,
+      wz - listenerPos.z,
+      { refDistance: refDist, maxDistance: maxDist, power: effPower }
+    );
+    if (!initialAtten.inRange) {
+      return null;
+    }
     const now = ctx.currentTime;
     let chosen = null;
     for (let i = 0; i < hrtfPool.length; i++) {
@@ -270,10 +312,21 @@ export function createVillageAudio() {
       hrtfCursor = (hrtfCursor + 1) % hrtfPool.length;
     }
     chosen.busyUntil = now + holdSec;
+    chosen.wx = wx;
+    chosen.wy = wy;
+    chosen.wz = wz;
+    chosen.refDist = refDist;
+    chosen.maxDist = maxDist;
+    chosen.power = effPower;
+    chosen.minLowpassHz = 1400;
+    chosen.occlusionOverride = occlusionOverride;
+
     const panner = chosen.panner;
+    // Pure 3D HRTF directional panning; exact bounded rolloff-to-zero is driven by chosen.gain
+    panner.distanceModel = 'linear';
     panner.refDistance = refDist;
     panner.maxDistance = maxDist;
-    panner.rolloffFactor = rolloff;
+    panner.rolloffFactor = 0.0;
     if (panner.positionX) {
       panner.positionX.setValueAtTime(wx, now);
       panner.positionY.setValueAtTime(wy, now);
@@ -291,14 +344,7 @@ export function createVillageAudio() {
       chosen.gain.connect(desiredBus);
       chosen.destBus = desiredBus;
     }
-    const occ =
-      occlusionOverride === true
-        ? { lowpassHz: 760, gainScale: 0.52 }
-        : occlusionOverride === false
-          ? { lowpassHz: 20000, gainScale: 1.0 }
-          : director.evaluateOcclusion(wx, wy, wz);
-    chosen.filter.frequency.setValueAtTime(occ.lowpassHz, now);
-    chosen.gain.gain.setValueAtTime(occ.gainScale, now);
+    applySlotAttenuation(chosen, now, false);
     return panner;
   }
 
@@ -372,6 +418,13 @@ export function createVillageAudio() {
         l.positionZ.setTargetAtTime(camPos.z, t, 0.035);
       } else {
         l.setPosition(camPos.x, camPos.y, camPos.z);
+      }
+      // Continuously update distance attenuation & air-absorption for all active 3D slots
+      for (let i = 0; i < hrtfPool.length; i++) {
+        const slot = hrtfPool[i];
+        if (slot.busyUntil > t && Number.isFinite(slot.wx)) {
+          applySlotAttenuation(slot, t, true);
+        }
       }
     }
     if (oriMoved && hasFiniteOri) {
@@ -496,15 +549,15 @@ export function createVillageAudio() {
     playSilentUnlockPulse();
     resumeIfSuspendedOrInterrupted();
 
-    // Initialize reusable HRTF PannerNode pool with per-voice occlusion LowPass & bus routing
+    // Initialize reusable HRTF PannerNode pool with per-voice bounded distance & occlusion LowPass
     hrtfPool.length = 0;
     for (let i = 0; i < HRTF_POOL_SIZE; i++) {
       const panner = ctx.createPanner();
       panner.panningModel = 'HRTF';
-      panner.distanceModel = 'inverse';
-      panner.refDistance = 5.0;
-      panner.maxDistance = 95.0;
-      panner.rolloffFactor = 1.15;
+      panner.distanceModel = 'linear';
+      panner.refDistance = 2.0;
+      panner.maxDistance = 16.0;
+      panner.rolloffFactor = 0.0;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.value = 20000;
@@ -514,7 +567,21 @@ export function createVillageAudio() {
       panner.connect(filter);
       filter.connect(gain);
       gain.connect(sfxBusGain);
-      hrtfPool.push({ panner, filter, gain, busyUntil: 0, destBus: sfxBusGain });
+      hrtfPool.push({
+        panner,
+        filter,
+        gain,
+        busyUntil: 0,
+        destBus: sfxBusGain,
+        wx: NaN,
+        wy: 0,
+        wz: NaN,
+        refDist: 2.0,
+        maxDist: 16.0,
+        power: 1.75,
+        minLowpassHz: 1400,
+        occlusionOverride: null,
+      });
     }
 
     // Pre-bake reusable transient SFX AudioBuffers once (0.0ms synthesis during gameplay!)
@@ -640,13 +707,14 @@ export function createVillageAudio() {
       listenerPos.x + Math.cos(ang) * dist,
       listenerPos.y - 1.0,
       listenerPos.z + Math.sin(ang) * dist,
-      5.5,
-      44.0,
-      1.0,
+      AUDIO_RANGE_PRESETS.natureLocal.refDistance,
+      AUDIO_RANGE_PRESETS.natureLocal.maxDistance,
+      AUDIO_RANGE_PRESETS.natureLocal.power,
       totalDur,
       ambienceBusGain,
       false
     );
+    if (!dest) return;
 
     const peak = isTrillSpecies ? 0.088 : 0.108;
     for (let b = 0; b < bursts; b++) {
@@ -720,16 +788,17 @@ export function createVillageAudio() {
     const callDur = species === 'bullfrog' ? 0.36 : species === 'paddy' ? 0.21 : 0.11;
 
     const dest = acquireHrtfPanner(
-      listenerPos.x + rx * effDist,
+      listenerPos.x + rx * Math.min(effDist, 14.5),
       0.25,
-      listenerPos.z + rz * effDist,
-      11.0,
-      95.0,
-      0.85,
+      listenerPos.z + rz * Math.min(effDist, 14.5),
+      AUDIO_RANGE_PRESETS.natureLocal.refDistance,
+      AUDIO_RANGE_PRESETS.natureLocal.maxDistance,
+      AUDIO_RANGE_PRESETS.natureLocal.power,
       calls * callGap + callDur + 0.15,
       ambienceBusGain,
       false
     );
+    if (!dest) return;
 
     for (let i = 0; i < calls; i++) {
       const t = now + i * callGap;
@@ -794,7 +863,16 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     // 3D HRTF positioned directly at Trương Tuần's live patrol coordinate!
-    const dest = acquireHrtfPanner(watchmanPos.x, watchmanPos.y, watchmanPos.z, 9.0, 125.0, 0.88, 0.5);
+    const dest = acquireHrtfPanner(
+      watchmanPos.x,
+      watchmanPos.y,
+      watchmanPos.z,
+      AUDIO_RANGE_PRESETS.watchmanMo.refDistance,
+      AUDIO_RANGE_PRESETS.watchmanMo.maxDistance,
+      AUDIO_RANGE_PRESETS.watchmanMo.power,
+      0.55
+    );
+    if (!dest) return;
 
     [0, 0.28].forEach((offset, idx) => {
       const t = now + offset;
@@ -823,7 +901,18 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const perch = OWL_PERCHES[Math.floor(Math.random() * OWL_PERCHES.length)];
-    const dest = acquireHrtfPanner(perch.x, perch.y, perch.z, 12.0, 140.0, 0.82, 1.3, ambienceBusGain, false);
+    const dest = acquireHrtfPanner(
+      perch.x,
+      perch.y,
+      perch.z,
+      AUDIO_RANGE_PRESETS.distantLandmark.refDistance,
+      AUDIO_RANGE_PRESETS.distantLandmark.maxDistance,
+      AUDIO_RANGE_PRESETS.distantLandmark.power,
+      1.3,
+      ambienceBusGain,
+      false
+    );
+    if (!dest) return;
 
     [0, 0.62].forEach((offset, idx) => {
       const t = now + offset;
@@ -954,8 +1043,17 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 1.4, worldPos.z, 2.5, 32.0, 1.1, 1.65)
+      ? acquireHrtfPanner(
+          worldPos.x,
+          worldPos.y ?? 1.4,
+          worldPos.z,
+          AUDIO_RANGE_PRESETS.doorInteract.refDistance,
+          AUDIO_RANGE_PRESETS.doorInteract.maxDistance,
+          AUDIO_RANGE_PRESETS.doorInteract.power,
+          1.65
+        )
       : masterGain;
+    if (!dest) return;
     if (playClip(opening ? 'open' : 'close', .24, dest, opening ? .24 : 0, 1.18)) {
       playClip(opening ? 'boltOut' : 'boltIn', .22, dest, opening ? 0 : .71);
       return;
@@ -1220,8 +1318,17 @@ export function createVillageAudio() {
     ensureStarted();
     if (!ctx || !masterGain || isMuted) return;
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 0.9, worldPos.z, 2.2, 24.0, 1.1, 1.3)
+      ? acquireHrtfPanner(
+          worldPos.x,
+          worldPos.y ?? 0.9,
+          worldPos.z,
+          AUDIO_RANGE_PRESETS.doorInteract.refDistance,
+          AUDIO_RANGE_PRESETS.doorInteract.maxDistance,
+          AUDIO_RANGE_PRESETS.doorInteract.power,
+          1.3
+        )
       : masterGain;
+    if (!dest) return;
     playClip('boltOut', 0.24, dest, 0, 1.28, 1);
     playClip('open', 0.22, dest, 0.16, 0.86, 1);
   }
@@ -1303,13 +1410,14 @@ export function createVillageAudio() {
       worldPos.x,
       (worldPos.y ?? 0) + 0.25,
       worldPos.z,
-      3.4,
-      34.0,
-      1.25,
+      AUDIO_RANGE_PRESETS.watchmanFootstep.refDistance,
+      AUDIO_RANGE_PRESETS.watchmanFootstep.maxDistance,
+      AUDIO_RANGE_PRESETS.watchmanFootstep.power,
       0.24,
       sfxBusGain,
       occluded
     );
+    if (!dest) return;
     const buf = pool[footstepVarIdx++ & 1] || pool[0];
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -1379,49 +1487,240 @@ export function createVillageAudio() {
   }
 
   function playDogBark(worldPos = null, aggressive = false) {
+    ensureStarted();
     if (!ctx || !masterGain || isMuted || dogBreathBufs.length === 0) return;
     const now = ctx.currentTime;
+    const bus = sfxBusGain || masterGain;
+    const dogPreset = aggressive ? AUDIO_RANGE_PRESETS.dogAggressive : AUDIO_RANGE_PRESETS.dogCalm;
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 0.6, worldPos.z, 3.5, 48.0, 1.05, 0.85)
-      : masterGain;
-    const bursts = aggressive ? [0, 0.24, 0.56] : [0, 0.30];
+      ? acquireHrtfPanner(
+          worldPos.x,
+          worldPos.y ?? 0.65,
+          worldPos.z,
+          dogPreset.refDistance,
+          dogPreset.maxDistance,
+          dogPreset.power,
+          1.35,
+          bus,
+          null
+        )
+      : bus;
+    if (!dest) return;
+    const bursts = aggressive ? [0, 0.21, 0.45, 0.74] : [0, 0.28];
     bursts.forEach((off, idx) => {
       const t = now + off;
-      const osc = ctx.createOscillator();
+      const dur = aggressive ? 0.21 : 0.17;
+      // 1. Chest resonance + vocal cord bark (dual detuned sawtooth -> dual formant)
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
       const noise = ctx.createBufferSource();
       noise.buffer = dogBreathBufs[idx & 1] || dogBreathBufs[0];
 
-      const formant = ctx.createBiquadFilter();
-      formant.type = 'bandpass';
-      formant.frequency.setValueAtTime(aggressive ? 540 : 640, t);
-      formant.frequency.exponentialRampToValueAtTime(aggressive ? 310 : 390, t + 0.15);
-      formant.Q.value = 3.2;
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.frequency.setValueAtTime(aggressive ? 520 : 620, t);
+      f1.frequency.exponentialRampToValueAtTime(aggressive ? 290 : 370, t + dur);
+      f1.Q.value = 1.9;
 
-      osc.type = 'sawtooth';
-      const basePitch = aggressive ? 185 - idx * 10 : 235 - idx * 12;
-      osc.frequency.setValueAtTime(basePitch * 0.85, t);
-      osc.frequency.exponentialRampToValueAtTime(basePitch * 1.35, t + 0.032);
-      osc.frequency.exponentialRampToValueAtTime(basePitch * 0.68, t + 0.15);
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'peaking';
+      f2.frequency.setValueAtTime(aggressive ? 1180 : 1320, t);
+      f2.Q.value = 1.6;
+      f2.gain.value = aggressive ? 7.5 : 4.5;
+
+      const basePitch = (aggressive ? 172 : 225) - idx * 9 + (Math.random() - 0.5) * 14;
+      oscA.type = 'sawtooth';
+      oscA.frequency.setValueAtTime(basePitch * 0.82, t);
+      oscA.frequency.exponentialRampToValueAtTime(basePitch * 1.48, t + 0.036);
+      oscA.frequency.exponentialRampToValueAtTime(basePitch * 0.64, t + dur);
+
+      oscB.type = 'triangle';
+      oscB.frequency.setValueAtTime(basePitch * 1.62, t);
+      oscB.frequency.exponentialRampToValueAtTime(basePitch * 0.92, t + dur);
+
+      const nGain = ctx.createGain();
+      nGain.gain.value = aggressive ? 0.65 : 0.42;
 
       const g = ctx.createGain();
+      const peak = aggressive ? (idx === 0 || idx === 2 ? 0.42 : 0.34) : 0.24;
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(aggressive ? 0.11 : 0.075, t + 0.018);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.165);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.016);
+      g.gain.exponentialRampToValueAtTime(peak * 0.45, t + dur * 0.58);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
-      osc.connect(formant);
-      noise.connect(formant);
-      formant.connect(g);
+      oscA.connect(f1);
+      oscB.connect(f1);
+      noise.connect(nGain);
+      nGain.connect(f1);
+      f1.connect(f2);
+      f2.connect(g);
+      g.connect(dest);
+      oscA.onended = () => {
+        oscA.disconnect();
+        oscB.disconnect();
+        noise.disconnect();
+        nGain.disconnect();
+        f1.disconnect();
+        f2.disconnect();
+        g.disconnect();
+      };
+      oscA.start(t);
+      oscB.start(t);
+      noise.start(t);
+      oscA.stop(t + dur + 0.02);
+      oscB.stop(t + dur + 0.02);
+      noise.stop(t + dur + 0.02);
+    });
+    // Low aggressive snarl/growl tail on guard-dog alert
+    if (aggressive) {
+      const gt = now + 0.88;
+      const gOsc = ctx.createOscillator();
+      const gMod = ctx.createOscillator();
+      const gModGain = ctx.createGain();
+      const gFilt = ctx.createBiquadFilter();
+      const gOut = ctx.createGain();
+      gOsc.type = 'sawtooth';
+      gOsc.frequency.setValueAtTime(92, gt);
+      gOsc.frequency.exponentialRampToValueAtTime(74, gt + 0.38);
+      gMod.type = 'sine';
+      gMod.frequency.value = 26;
+      gModGain.gain.value = 18;
+      gFilt.type = 'lowpass';
+      gFilt.frequency.value = 420;
+      gOut.gain.setValueAtTime(0.0001, gt);
+      gOut.gain.exponentialRampToValueAtTime(0.18, gt + 0.05);
+      gOut.gain.exponentialRampToValueAtTime(0.0001, gt + 0.40);
+      gMod.connect(gModGain);
+      gModGain.connect(gOsc.frequency);
+      gOsc.connect(gFilt);
+      gFilt.connect(gOut);
+      gOut.connect(dest);
+      gOsc.onended = () => {
+        gOsc.disconnect();
+        gMod.disconnect();
+        gModGain.disconnect();
+        gFilt.disconnect();
+        gOut.disconnect();
+      };
+      gOsc.start(gt);
+      gMod.start(gt);
+      gOsc.stop(gt + 0.42);
+      gMod.stop(gt + 0.42);
+    }
+  }
+
+  function playPigOink(worldPos = null) {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    const bus = sfxBusGain || masterGain;
+    const dest = worldPos
+      ? acquireHrtfPanner(
+          worldPos.x,
+          worldPos.y ?? 0.45,
+          worldPos.z,
+          AUDIO_RANGE_PRESETS.pig.refDistance,
+          AUDIO_RANGE_PRESETS.pig.maxDistance,
+          AUDIO_RANGE_PRESETS.pig.power,
+          0.7,
+          bus,
+          null
+        )
+      : bus;
+    if (!dest) return;
+    [0, 0.24].forEach((off, idx) => {
+      const t = now + off;
+      const osc = ctx.createOscillator();
+      const mod = ctx.createOscillator();
+      const modG = ctx.createGain();
+      const bp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      const p0 = idx === 0 ? 118 : 136;
+      osc.frequency.setValueAtTime(p0, t);
+      osc.frequency.exponentialRampToValueAtTime(p0 * 1.45, t + 0.07);
+      osc.frequency.exponentialRampToValueAtTime(p0 * 0.88, t + 0.17);
+      mod.type = 'sine';
+      mod.frequency.value = 34;
+      modG.gain.value = 24;
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520, t);
+      bp.frequency.exponentialRampToValueAtTime(340, t + 0.17);
+      bp.Q.value = 2.4;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.16, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      mod.connect(modG);
+      modG.connect(osc.frequency);
+      osc.connect(bp);
+      bp.connect(g);
       g.connect(dest);
       osc.onended = () => {
         osc.disconnect();
-        noise.disconnect();
-        formant.disconnect();
+        mod.disconnect();
+        modG.disconnect();
+        bp.disconnect();
         g.disconnect();
       };
       osc.start(t);
-      noise.start(t);
-      osc.stop(t + 0.18);
+      mod.start(t);
+      osc.stop(t + 0.19);
+      mod.stop(t + 0.19);
     });
+  }
+
+  function playBuffaloMoo(worldPos = null) {
+    ensureStarted();
+    if (!ctx || !masterGain || isMuted) return;
+    const now = ctx.currentTime;
+    const bus = sfxBusGain || masterGain;
+    const dest = worldPos
+      ? acquireHrtfPanner(
+          worldPos.x,
+          worldPos.y ?? 1.1,
+          worldPos.z,
+          AUDIO_RANGE_PRESETS.buffalo.refDistance,
+          AUDIO_RANGE_PRESETS.buffalo.maxDistance,
+          AUDIO_RANGE_PRESETS.buffalo.power,
+          1.4,
+          bus,
+          null
+        )
+      : bus;
+    if (!dest) return;
+    const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(98, now);
+    osc.frequency.exponentialRampToValueAtTime(124, now + 0.28);
+    osc.frequency.exponentialRampToValueAtTime(76, now + 1.05);
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(49, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 1.05);
+    lp.type = 'bandpass';
+    lp.frequency.setValueAtTime(260, now);
+    lp.frequency.exponentialRampToValueAtTime(190, now + 1.05);
+    lp.Q.value = 1.8;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.18, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.12, now + 0.72);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.12);
+    osc.connect(lp);
+    sub.connect(lp);
+    lp.connect(g);
+    g.connect(dest);
+    osc.onended = () => {
+      osc.disconnect();
+      sub.disconnect();
+      lp.disconnect();
+      g.disconnect();
+    };
+    osc.start(now);
+    sub.start(now);
+    osc.stop(now + 1.15);
+    sub.stop(now + 1.15);
   }
 
   function playStingSlurp(worldPos = null) {
@@ -2163,7 +2462,16 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const p = worldPos || watchmanPos;
-    const dest = acquireHrtfPanner(p.x, p.y ?? 1.5, p.z, 9.5, 115.0, 0.88, urgent ? 0.9 : 0.45);
+    const dest = acquireHrtfPanner(
+      p.x,
+      p.y ?? 1.5,
+      p.z,
+      AUDIO_RANGE_PRESETS.watchmanMo.refDistance,
+      AUDIO_RANGE_PRESETS.watchmanMo.maxDistance,
+      AUDIO_RANGE_PRESETS.watchmanMo.power,
+      urgent ? 0.9 : 0.45
+    );
+    if (!dest) return;
     const hits = urgent ? [0.0, 0.16, 0.32] : [0.0];
     hits.forEach((off, idx) => {
       const t = now + off;
@@ -2199,8 +2507,9 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 1.2, worldPos.z, 6.0, 75.0, 0.95, 0.55)
+      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 1.2, worldPos.z, 1.8, 14.0, 1.8, 0.55)
       : masterGain;
+    if (!dest) return;
 
     // Heavy ironwood door shoulder-ram thud + wooden latch rattle
     const subOsc = ctx.createOscillator();
@@ -2275,11 +2584,12 @@ export function createVillageAudio() {
         worldPosOrDist.x,
         worldPosOrDist.y ?? 0.15,
         worldPosOrDist.z,
-        5.5,
-        80.0,
-        0.92,
+        2.0,
+        16.0,
+        1.75,
         0.65
       );
+      if (!dest) return;
     } else {
       const dist = Math.max(1.0, Number(worldPosOrDist) || 8.0);
       atten = Math.max(0.22, Math.min(1.0, 6.5 / dist));
@@ -2623,8 +2933,9 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 1.8, worldPos.z, 16.0, 220.0, 0.55, 4.2)
+      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 1.8, worldPos.z, 5.0, 36.0, 1.45, 4.2)
       : masterGain;
+    if (!dest) return;
 
     // Thunderous "Ba Hồi Trống Cái Đại Đình Vũ Đại" ("TÙNG! ... TÙNG! ... TÙNG - TÙNG - TÙNG!")
     const strikes = [
@@ -2703,8 +3014,17 @@ export function createVillageAudio() {
     const now = ctx.currentTime;
     const dest =
       worldPos && Number.isFinite(worldPos.x)
-        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 0) + 1.45, worldPos.z, 5.0, 68.0, 0.92, 0.78)
+        ? acquireHrtfPanner(
+            worldPos.x,
+            (worldPos.y ?? 0) + 1.45,
+            worldPos.z,
+            AUDIO_RANGE_PRESETS.npcVoice.refDistance,
+            AUDIO_RANGE_PRESETS.npcVoice.maxDistance,
+            AUDIO_RANGE_PRESETS.npcVoice.power,
+            0.78
+          )
         : masterGain;
+    if (!dest) return;
 
     // 1. Sharp startled intake gasp
     const breathSrcBuf = dogBreathBufs[0] || paperRustleBuf;
@@ -2799,8 +3119,17 @@ export function createVillageAudio() {
     const now = ctx.currentTime;
     const dest =
       worldPos && Number.isFinite(worldPos.x)
-        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 0) + 1.55, worldPos.z, 6.5, 85.0, 0.88, 0.85)
+        ? acquireHrtfPanner(
+            worldPos.x,
+            (worldPos.y ?? 0) + 1.55,
+            worldPos.z,
+            AUDIO_RANGE_PRESETS.npcVoiceAlert.refDistance,
+            AUDIO_RANGE_PRESETS.npcVoiceAlert.maxDistance,
+            AUDIO_RANGE_PRESETS.npcVoiceAlert.power,
+            0.85
+          )
         : masterGain;
+    if (!dest) return;
 
     // Stern chest cough/grunt ("Hừm!") followed by authoritative command bark ("Người đâu!")
     const syllables = [
@@ -2860,8 +3189,9 @@ export function createVillageAudio() {
     const now = ctx.currentTime;
     const dest =
       worldPos && Number.isFinite(worldPos.x)
-        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 0) + 1.42, worldPos.z, 1.4, 8.0, 1.65, 0.52)
+        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 0) + 1.42, worldPos.z, 1.2, 8.0, 1.9, 0.52)
         : masterGain;
+    if (!dest) return;
 
     // Intimate close-range "Suỵt..." sibilant whisper (8m max range)
     const src = ctx.createBufferSource();
@@ -2899,8 +3229,17 @@ export function createVillageAudio() {
     const now = ctx.currentTime;
     const dest =
       worldPos && Number.isFinite(worldPos.x)
-        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 1.0), worldPos.z, 2.0, 22.0, 1.2, 0.25)
+        ? acquireHrtfPanner(
+            worldPos.x,
+            worldPos.y ?? 1.0,
+            worldPos.z,
+            AUDIO_RANGE_PRESETS.doorInteract.refDistance,
+            AUDIO_RANGE_PRESETS.doorInteract.maxDistance,
+            AUDIO_RANGE_PRESETS.doorInteract.power,
+            0.25
+          )
         : masterGain;
+    if (!dest) return;
 
     // Two-stage metallic latch/pin click (tumbler catch + spring tick)
     [0, 0.068].forEach((offset, idx) => {
@@ -2962,8 +3301,17 @@ export function createVillageAudio() {
     const now = ctx.currentTime;
     const dest =
       worldPos && Number.isFinite(worldPos.x)
-        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 1.1), worldPos.z, 2.0, 20.0, 1.15, 0.72)
+        ? acquireHrtfPanner(
+            worldPos.x,
+            worldPos.y ?? 1.1,
+            worldPos.z,
+            AUDIO_RANGE_PRESETS.doorInteract.refDistance,
+            AUDIO_RANGE_PRESETS.doorInteract.maxDistance,
+            AUDIO_RANGE_PRESETS.doorInteract.power,
+            0.72
+          )
         : masterGain;
+    if (!dest) return;
 
     // 5 rising ceramic-gourd glug/bubble chirps as the cup fills
     const glugOffsets = [0, 0.11, 0.21, 0.32, 0.43];
@@ -3035,8 +3383,17 @@ export function createVillageAudio() {
     const now = ctx.currentTime;
     const dest =
       worldPos && Number.isFinite(worldPos.x)
-        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 1.2), worldPos.z, 2.5, 28.0, 1.15, 0.55)
+        ? acquireHrtfPanner(
+            worldPos.x,
+            worldPos.y ?? 1.2,
+            worldPos.z,
+            AUDIO_RANGE_PRESETS.doorInteract.refDistance,
+            AUDIO_RANGE_PRESETS.doorInteract.maxDistance,
+            AUDIO_RANGE_PRESETS.doorInteract.power,
+            0.55
+          )
         : masterGain;
+    if (!dest) return;
 
     // Two overlapping broad-leaf swishes (wet night banana frond)
     [0, 0.14].forEach((off, idx) => {
@@ -3154,6 +3511,7 @@ export function createVillageAudio() {
       watchmanPos.y = y;
       watchmanPos.z = z;
     },
+    getListenerPos: () => listenerPos,
     isMuted: () => isMuted,
     toggleMute() {
       ensureStarted();
@@ -3183,6 +3541,8 @@ export function createVillageAudio() {
     playJumpSound,
     playLandThud,
     playDogBark,
+    playPigOink,
+    playBuffaloMoo,
     playStingSlurp,
     playLockpickClick,
     playWinePour,

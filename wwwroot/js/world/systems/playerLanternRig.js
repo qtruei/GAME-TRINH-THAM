@@ -95,7 +95,9 @@ export function ensureSpriteNormals(sp) {
  * Handheld Vietnamese Hurricane Oil Lantern (`Đèn bão / Đèn dầu hỏa cầm tay`)
  * attached to the first-person camera with shadow-casting SpotLight cutting through the night fog.
  */
-export function createPlayerLanternRig(camera, mats, assetManager = null) {
+export function createPlayerLanternRig(camera, mats, assetManager = null, registry = null) {
+  let wallExposure = 1;
+  const lightProbe = new THREE.Vector3();
   const wickLight = { value: 0.92 };
   const flameMotion = { value: 1 };
   const rig = new THREE.Group();
@@ -677,7 +679,8 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       flameGeo.dispose();
       flameMat.dispose();
     },
-    update(elapsed, moveSpeedRatio, nearbyMotion = false) {
+    update(elapsed, moveSpeedRatio, nearbyMotion = false, swimming = false) {
+      lanternGroup.visible = !swimming;
       const motion = reducedMotion() ? 0.15 : 1;
       const dt = Math.max(0.001, Math.min(0.08, elapsed - prevTime || 0.016));
       prevTime = elapsed;
@@ -725,7 +728,11 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
         -0.285 - bobY + wristLagY + tremY + shroudDropY,
         -0.46
       );
-      lightAnchor.position.copy(rig.position);
+      // Keep the light behind the glass to limit near-field glare on walls.
+      lightAnchor.position.copy(rig.position).multiplyScalar(0.48);
+      // Preserve apparent size while keeping the handheld model inside the player radius.
+      rig.position.multiplyScalar(0.5);
+      rig.scale.setScalar(0.5);
       lanternGroup.position.y = breathY;
       lanternGroup.rotation.z =
         Math.sin(elapsed * 3.4) * 0.028 * (0.25 + moveSpeedRatio) * motion - wristLagX * 2.4 + tremRotZ;
@@ -738,7 +745,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       flameLeanX += (targetLeanX - flameLeanX) * (1.0 - Math.exp(-dt * 15.0));
       flameLeanZ += (targetLeanZ - flameLeanZ) * (1.0 - Math.exp(-dt * 15.0));
 
-      const effectivelyLit = isOn && rig.visible;
+      const effectivelyLit = isOn && rig.visible && !swimming;
       fogUniforms.uFogLantern.value = !effectivelyLit ? 0.0 : mode === 1 ? 0.36 : 1.0;
       if (!effectivelyLit) {
         spotLight.intensity = 0.0;
@@ -750,15 +757,25 @@ export function createPlayerLanternRig(camera, mats, assetManager = null) {
       syncShadowFrustumState(shadowAllowed);
       const flick = wickIntensity(elapsed, motion);
       wickLight.value = flick;
+      // Lower exposure when inspecting pale objects on the floor.
+      const inspection = THREE.MathUtils.smoothstep(-_camEuler.x, 0.25, 0.95);
+      // Probe toward the lamp side, smoothing the transition past door frames.
+      const eye = camera.position;
+      lightProbe.set(0.32, -0.18, -0.95).applyQuaternion(camera.quaternion).add(eye);
+      const nearWall = registry && !registry.hasLineOfSight(
+        eye.x, eye.y, eye.z, lightProbe.x, lightProbe.y, lightProbe.z
+      );
+      wallExposure = THREE.MathUtils.damp(wallExposure, nearWall ? 0.12 : 1, 16, dt);
+      const lightLevel = flick * Math.min(1 - inspection * 0.62, wallExposure);
       flameMotion.value = motion;
       burnerGlow.material.opacity = flick;
       if (mode === 1) {
-        spotLight.intensity = 2.9 * flick;
-        fillLight.intensity = 0.52 * flick;
+        spotLight.intensity = 2.9 * lightLevel;
+        fillLight.intensity = 0.52 * lightLevel;
         volBeamMat.uniforms.uOpacity.value = 0.0;
       } else {
-        spotLight.intensity = 9.0 * flick;
-        fillLight.intensity = 1.25 * flick;
+        spotLight.intensity = 9.0 * lightLevel;
+        fillLight.intensity = 1.25 * lightLevel;
         volBeamMat.uniforms.uOpacity.value = 0.036 * flick;
       }
       volBeamMat.uniforms.uTime.value = elapsed;

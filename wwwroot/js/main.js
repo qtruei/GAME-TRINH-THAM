@@ -1,3 +1,4 @@
+import { createInteractionHint, shortHotspot, shortConversation } from './ui/interactionHint.js';
 import { mountCaseDesk } from './ui/caseDesk.js';
 import { createFrameMeter } from './gameplay/frameMeter.js';
 import { createMobileWall } from './ui/mobileWall.js';
@@ -8,6 +9,7 @@ import { createPauseMenuController } from './ui/pauseMenuController.js';
 import { describeClue, observations, questions } from './gameplay/discovery.js';
 import { createEndingDirector } from './gameplay/endingDirector.js';
 import { createRunSave } from './gameplay/runSave.js';
+import { BAIT_DURATION } from './gameplay/dogBait.js';
 import { createStoryDialog, storyScreens } from './gameplay/storyBranchSystem.js';
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
@@ -172,6 +174,37 @@ const pillVoice = document.getElementById('pill-voice');
   const notebookList = document.getElementById('notebook-list');
   const notebookDeductionBoard = document.getElementById('notebook-deduction-board');
   const mapModal = document.getElementById('map-modal');
+  // Magnify reading surfaces without zooming the 3D canvas or moving the close button.
+  for (const modal of [mapModal, notebookModal]) {
+    const header = modal?.querySelector('.modal-header');
+    if (!header) continue;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'close-btn reading-size';
+    const setLarge = large => {
+      modal.classList.toggle('large-print', large);
+      toggle.textContent = large ? 'A−' : 'A+';
+      toggle.setAttribute('aria-label', large ? 'Cỡ chữ thường' : 'Phóng to chữ');
+    };
+    setLarge(false);
+    header.insertBefore(toggle, header.querySelector('.close-btn'));
+    toggle.addEventListener('click', () => setLarge(!modal.classList.contains('large-print')), {signal: sessionSignal});
+    let startSpan = 0;
+    const span = ([a,b]) => Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
+    modal.addEventListener('touchstart', e => {
+      startSpan = e.touches.length === 2 ? span(e.touches) : 0;
+    }, {passive:true, signal:sessionSignal});
+    modal.addEventListener('touchmove', e => {
+      if (!startSpan || e.touches.length !== 2) return;
+      if (e.cancelable) e.preventDefault();
+      const ratio = span(e.touches) / startSpan;
+      if (ratio > 1.18 || ratio < 0.82) setLarge(ratio > 1);
+    }, {passive:false, signal:sessionSignal});
+    sessionSignal.addEventListener('abort', () => {
+      toggle.remove();
+      modal.classList.remove('large-print');
+    }, {once:true});
+  }
   const mapTacticalHintEl = document.getElementById('map-tactical-hint') || mapModal?.querySelector('.modal-hint') || null;
   const zoneGrid = document.getElementById('zone-grid');
   const btnPauseMenu = document.getElementById('btn-pause-menu');
@@ -256,6 +289,8 @@ const pillVoice = document.getElementById('pill-voice');
   let suppressUiUnlockPause = false;
   let activeInspectorClueRef = null;
   let activeInspectorTabCount = 0;
+  const interactionHint = createInteractionHint();
+  let rowingHelpShown = false;
   let lastInteractShown = false;
   let lastInteractLabel = '';
 
@@ -283,6 +318,7 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   function hideInteractPromptImmediate() {
+    interactionHint.reset();
     lastInteractShown = false;
     lastInteractLabel = '';
     reticleEl?.classList.remove('active');
@@ -375,6 +411,7 @@ const pillVoice = document.getElementById('pill-voice');
       return audio.getAudioContext();
     },
     getMasterGain: () => audio.getMasterGain(),
+    getListenerPos: () => audio.getListenerPos(),
     onDuckingChange: (isSpeaking) => audio.setVoiceDucking(isSpeaking),
     manifestUrl: '/data/voice-manifest.json',
   });
@@ -403,6 +440,7 @@ const pillVoice = document.getElementById('pill-voice');
   let isWorldReady = false;
   let isBackgroundStreamComplete = false;
   let queuedEntryAction = null;
+  const roomView = null;
   let enterFirstPersonImpl = null;
   let startPrologueReplayImpl = null;
   let triggerInteractionImpl = null;
@@ -477,7 +515,69 @@ const pillVoice = document.getElementById('pill-voice');
     }
   }
 
+  const BOOT_LOADING_SLIDES = [
+    { url: '/textures/ui/loading-ben-do.webp?v=h3', title: 'Bến Đò Đêm Canh Tư — Miếu Thổ Thần' },
+    { url: '/textures/ui/loading-lo-gach.webp?v=h3', title: 'Lò Gạch Cũ — Bóng Người Trong Sương' },
+    { url: '/textures/ui/loading-dinh-ba-kien.webp?v=h3', title: 'Cổng Dinh Bá Kiến — Tuần Đinh Canh Đêm' },
+    { url: '/textures/ui/loading-nghi-pham.webp?v=h3', title: 'Sân Đại Đình — Mạng Nhện Nghi Phạm' },
+  ];
+  let loadRemainingSlides;
+  let bootLoadingTimer = 0;
+  function stopBootLoadingSlideshow() {
+    if (bootLoadingTimer) {
+      clearInterval(bootLoadingTimer);
+      bootLoadingTimer = 0;
+    }
+  }
+  function startBootLoadingSlideshow() {
+    stopBootLoadingSlideshow();
+    const stageEl = document.getElementById('boot-loading-stage');
+    if (!stageEl || !startOverlay?.classList.contains('is-boot-mode')) return;
+    const layerA = stageEl.querySelector('.boot-loading-slide.is-layer-a');
+    const layerB = stageEl.querySelector('.boot-loading-slide.is-layer-b');
+    const titleEl = document.getElementById('boot-loading-scene-title');
+    if (!layerA || !layerB) return;
+
+    const loadedUrls = new Set([BOOT_LOADING_SLIDES[0].url]);
+    loadRemainingSlides = () => {
+      for (let i = 1; i < BOOT_LOADING_SLIDES.length; i += 1) {
+        const pre = new Image();
+        const targetUrl = BOOT_LOADING_SLIDES[i].url;
+        pre.onload = () => loadedUrls.add(targetUrl);
+        pre.fetchPriority = 'low';
+        pre.src = targetUrl;
+      }
+    };
+    let slideIdx = 0;
+    let showingA = true;
+    bootLoadingTimer = window.setInterval(() => {
+      if (
+        isSessionDisposed ||
+        !startOverlay?.classList.contains('is-boot-mode') ||
+        startOverlay.classList.contains('is-boot-ready')
+      ) {
+        stopBootLoadingSlideshow();
+        return;
+      }
+      const nextIdx = (slideIdx + 1) % BOOT_LOADING_SLIDES.length;
+      const nextSlide = BOOT_LOADING_SLIDES[nextIdx];
+      if (!loadedUrls.has(nextSlide.url)) return;
+      slideIdx = nextIdx;
+      const incoming = showingA ? layerB : layerA;
+      const outgoing = showingA ? layerA : layerB;
+      incoming.style.backgroundImage = `url('${nextSlide.url}')`;
+      incoming.classList.remove('is-active');
+      void incoming.offsetWidth;
+      incoming.classList.add('is-active');
+      outgoing.classList.remove('is-active');
+      if (titleEl) titleEl.textContent = nextSlide.title;
+      showingA = !showingA;
+    }, 4200);
+  }
+  sessionSignal.addEventListener('abort', stopBootLoadingSlideshow, { once: true });
+
   function exitBootOverlayMode(useContinueLabel = true) {
+    stopBootLoadingSlideshow();
     startOverlay?.classList.remove('is-boot-mode', 'is-boot-ready');
     loadingBlock?.classList.add('hidden');
     if (btnEnter) {
@@ -490,6 +590,7 @@ const pillVoice = document.getElementById('pill-voice');
     startOverlay.classList.remove('is-boot-ready');
     loadingBlock?.classList.remove('hidden');
     btnEnter?.classList.add('hidden');
+    startBootLoadingSlideshow();
   }
 
   btnEnter?.addEventListener('click', () => {
@@ -547,6 +648,7 @@ const pillVoice = document.getElementById('pill-voice');
     680
   );
   scene.add(camera);
+  const worldView = { scene, camera };
 
   const coarsePointerMq =
     typeof window !== 'undefined' && window.matchMedia
@@ -766,6 +868,7 @@ const pillVoice = document.getElementById('pill-voice');
     }
 
     render(activeRenderer, _writeBuffer, readBuffer) {
+      const { scene, camera } = roomView || worldView;
       const prevAutoClear = activeRenderer.autoClear;
       const prevMask = camera.layers.mask;
       try {
@@ -957,7 +1060,8 @@ const pillVoice = document.getElementById('pill-voice');
       const scenePass = new RenderPass(scene, camera);
       const renderScene = scenePass.render.bind(scenePass);
       scenePass.render = (...args) => {
-        renderScene(...args);
+        Object.assign(scenePass, roomView || worldView);
+        try { renderScene(...args); } finally { Object.assign(scenePass, worldView); }
         lastSceneCalls = renderer.info.render.calls;
         lastSceneTriangles = renderer.info.render.triangles;
       };
@@ -1022,6 +1126,9 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   applyRenderResolution();
+  const assetManager = new VillageAssetManager(renderer);
+  // Let KTX2 initialize its worker alongside the manifest, before either GLB parses.
+  assetManager.ktx2Loader.init().catch(error => console.warn('KTX2 startup', error));
 
   let highestLoadingPct = 0;
   function setLoadingProgress(pct, message) {
@@ -1043,13 +1150,15 @@ const pillVoice = document.getElementById('pill-voice');
   let savedMapLayout = null;
   let isStandaloneStaticMode = false;
 
-  const [manifestRes, stateRes, layoutRes] = document.documentElement.hasAttribute('data-static-village')
-    ? [] : await Promise.all([
+  const manifestRequests = document.documentElement.hasAttribute('data-static-village')
+    ? [] : Promise.all([
     fetch('/api/world/manifest').catch(() => null),
     fetch('/api/world/save', { cache: 'no-store' }).catch(() => null),
     fetch('/api/world/layout').catch(() => null),
   ]);
 
+  const mats = createVietnameseMaterials();
+  const [manifestRes, stateRes, layoutRes] = await manifestRequests;
   if (manifestRes && manifestRes.ok) {
     mvcManifest = await manifestRes.json();
     if (stateRes && stateRes.ok) {
@@ -1102,10 +1211,35 @@ const pillVoice = document.getElementById('pill-voice');
   await yieldToPaint();
 
   // Build World Systems
-  const registry = new WorldRegistry();
-  const assetManager = new VillageAssetManager(renderer);
-  const mats = createVietnameseMaterials();
+  const runSave = createRunSave(saveRecord, isStandaloneStaticMode, message => {
+    if (!message) {
+      document.getElementById('save-warning')?.remove();
+      return;
+    }
+    const warning = document.getElementById('save-warning') || document.createElement('div');
+    warning.id = 'save-warning';
+    warning.setAttribute('role', 'alert');
+    warning.textContent = message;
+    document.body.append(warning);
+  });
+  const initial = runSave.initial;
+  let boardState = initial?.boardState;
+  const discoveredClues = new Set(initial?.game.discoveredClueIds || []);
+  let stealthSystem = null;
+  const mysteryCtrl =
+    typeof MysteryModule.createMysteryDeductionController === 'function'
+      ? MysteryModule.createMysteryDeductionController({
+          onDrumUnlockChanged: (unlocked, solvedCount) => {
+            stealthSystem?.setDrumUnlockedByDeduction?.(Boolean(unlocked), solvedCount);
+          },
+        })
+      : null;
 
+  if (initial) mysteryCtrl.restoreRun(initial.game);
+  const NHA_NGANG_WAKE_POSE = { x: -52.6, z: -13.8, yaw: 0.78, pitch: -0.14, crouch: true };
+  let openingAlarm = Boolean(initial?.openingAlarm);
+  const registry = new WorldRegistry();
+  loadRemainingSlides?.();
   const terrainSystem = await buildTerrainAndWater(scene, mats, assetManager, registry);
   // Stream core terrain & architectural KTX2 PBR scans concurrently in P0 priority lane during Stage-1 build!
   const ktxPromise = terrainSystem.startTerrainKtxStream?.() || Promise.resolve();
@@ -1138,7 +1272,7 @@ const pillVoice = document.getElementById('pill-voice');
     registry.hasLineOfSight(x0, y0, z0, x1, y1, z1)
   );
   atmosphere.setScreenSpaceFogEnabled?.(screenSpaceFogActive);
-  const lantern = createPlayerLanternRig(camera, mats, assetManager);
+  const lantern = createPlayerLanternRig(camera, mats, assetManager, registry);
   lantern.setEnabled(true);
   if (pillLantern) pillLantern.innerHTML = `Đèn dầu: Khêu sáng <kbd>F</kbd>`;
 
@@ -1188,19 +1322,8 @@ const pillVoice = document.getElementById('pill-voice');
   const controls = new PointerLockControls(camera, canvas);
   const endingDirector = createEndingDirector(renderer, audio, sessionSignal, mats, () => highQualityPost, voice);
   const storyDialog = createStoryDialog(sessionSignal);
-  const runSave = createRunSave(saveRecord, isStandaloneStaticMode, message => {
-    const warning = document.getElementById('save-warning') || document.createElement('div');
-    warning.id = 'save-warning';
-    warning.setAttribute('role', 'alert');
-    warning.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#682719;color:white;text-align:center;padding:8px;z-index:999999';
-    warning.textContent = message;
-    document.body.append(warning);
-  });
-  const initial = runSave.initial;
-  let boardState = initial?.boardState;
-  const discoveredClues = new Set(initial?.game.discoveredClueIds || []);
   let savingEnabled = false;
-  let resumePose = initial?.pose;
+  let resumePose = initial?.earlyInvestigation ? null : initial?.pose;
   let ecoSystem = null;
 
   let isExploringVillage = false;
@@ -1213,7 +1336,7 @@ const pillVoice = document.getElementById('pill-voice');
   let pendingDragDY = 0;
   const dragEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
-  let hasPlayedStoryPrologue = Boolean(initial);
+  let hasPlayedStoryPrologue = Boolean(initial && !initial.earlyInvestigation);
   let hasTriggeredKilnMoAlarm = false;
   let isInCutsceneCameraControl = false;
   let suppressAwakenTeleport = false;
@@ -1280,7 +1403,86 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   let introDirector = null;
-  let stealthSystem = null;
+
+
+  function inferAmbientSpeakerAndText(rawText, cooldownKey = '') {
+    const str = String(rawText || '').trim();
+    if (!str) return null;
+    // Skip non-speech animal / system notices (dog bark alerts already play 3D `playDogBark`)
+    if (/^(Chó giữ cổng|Tiếng bước chạy làm chó|Đàn chó)/i.test(str)) return null;
+    const keyLow = String(cooldownKey || '').toLowerCase();
+    const idPatterns = [
+      [/ba-kien/, 'npc-ba-kien'],
+      [/ba-ba/, 'npc-ba-ba'],
+      [/doi-tao/, 'npc-doi-tao'],
+      [/tu-lang/, 'npc-tu-lang'],
+      [/lang-ky/, 'npc-lang-ky'],
+      [/lao-hac/, 'npc-lao-hac'],
+      [/ong-giao/, 'npc-ong-giao'],
+      [/lai-do/, 'npc-lao-lai-do'],
+      [/ong-tu/, 'npc-ong-tu-dinh'],
+      [/ban-rong|ban-hang/, 'npc-ba-ban-rong'],
+      [/hang-nuoc|quan-che/, 'npc-ba-hang-nuoc'],
+      [/thi-no/, 'npc-thi-no'],
+      [/thang-co/, 'npc-thang-co'],
+      [/an-xin/, 'npc-ong-an-xin'],
+      [/truong-tuan|tuan-dinh/, 'npc-truong-tuan'],
+    ];
+    let speakerId = null;
+    for (const [re, id] of idPatterns) {
+      if (re.test(keyLow)) {
+        speakerId = id;
+        break;
+      }
+    }
+    let spokenText = str;
+    const colonMatch = str.match(/^([^:]{2,48}):\s*(.+)$/);
+    if (colonMatch) {
+      const prefix = colonMatch[1].toLowerCase();
+      spokenText = colonMatch[2].replace(/^[“"']|[”"']$/g, '').trim();
+      if (!speakerId) {
+        if (/bá kiến|cụ bá/.test(prefix)) speakerId = 'npc-ba-kien';
+        else if (/bà ba/.test(prefix)) speakerId = 'npc-ba-ba';
+        else if (/đội tảo/.test(prefix)) speakerId = 'npc-doi-tao';
+        else if (/tự lãng/.test(prefix)) speakerId = 'npc-tu-lang';
+        else if (/lang ký/.test(prefix)) speakerId = 'npc-lang-ky';
+        else if (/lão hạc/.test(prefix)) speakerId = 'npc-lao-hac';
+        else if (/ông giáo|thầy đồ/.test(prefix)) speakerId = 'npc-ong-giao';
+        else if (/lái đò/.test(prefix)) speakerId = 'npc-lao-lai-do';
+        else if (/ông từ/.test(prefix)) speakerId = 'npc-ong-tu-dinh';
+        else if (/bán rong|bán hàng|hàng rong/.test(prefix)) speakerId = 'npc-ba-ban-rong';
+        else if (/hàng nước|quán chè|quán nước/.test(prefix)) speakerId = 'npc-ba-hang-nuoc';
+        else if (/thị nở/.test(prefix)) speakerId = 'npc-thi-no';
+        else if (/thằng cò/.test(prefix)) speakerId = 'npc-thang-co';
+        else if (/hành khất|ăn xin/.test(prefix)) speakerId = 'npc-ong-an-xin';
+        else if (/tuần đinh|trương tuần/.test(prefix)) speakerId = 'npc-truong-tuan';
+        else if (/cậu vàng/.test(prefix)) return { dogBark: true };
+      }
+    }
+    if (!speakerId || !spokenText) return null;
+    return { speakerId, spokenText };
+  }
+
+  function speakAmbientNpcWhisper(rawText, tone = 'neutral', cooldownKey = '', worldPos = null) {
+    if (!voice || isInspectorOpen()) return;
+    const parsed = inferAmbientSpeakerAndText(rawText, cooldownKey);
+    if (!parsed) return;
+    if (parsed.dogBark) {
+      audio?.playDogBark?.(worldPos, false);
+      return;
+    }
+    const pri = tone === 'danger' ? 1 : 0;
+    const cat = tone === 'danger' ? 'warning' : 'ambient';
+    const maxDist = tone === 'danger' ? 22.0 : 11.0;
+    const refDist = tone === 'danger' ? 3.0 : 1.8;
+    voice.speakText(parsed.speakerId, parsed.spokenText, {
+      category: cat,
+      worldPos,
+      refDistance: refDist,
+      maxDistance: maxDist,
+      priority: pri,
+    });
+  }
 
   function triggerNpcSoundAlarm(
     sx,
@@ -1302,12 +1504,16 @@ const pillVoice = document.getElementById('pill-voice');
     }
     stealthSystem?.notifySoundEvent?.(sx, sz, radius, priority);
     if (whisperText) {
-      showNpcWhisper(
+      const shown = showNpcWhisper(
         whisperText,
         tone || 'danger',
         cooldownKey ? `alarm:${cooldownKey}` : '',
         cooldownSec
       );
+      if (shown) {
+        const sy = getTerrainElevation(sx, sz) + 1.45;
+        speakAmbientNpcWhisper(whisperText, tone || 'danger', cooldownKey, { x: sx, y: sy, z: sz });
+      }
     }
     return true;
   }
@@ -1374,7 +1580,7 @@ const pillVoice = document.getElementById('pill-voice');
   // =========================================================================
   const KILN_SAFEHOUSE_CENTER = { x: -61.56, z: -7.30 };
   const KILN_SAFEHOUSE_POSE = { x: -61.85, z: -7.55, yaw: 0.92, pitch: -0.08, crouch: true };
-  const NHA_NGANG_WAKE_POSE = { x: -52.6, z: -13.8, yaw: 0.78, pitch: -0.14, crouch: true };
+
   const KILN_WALL_FOCUS_TARGET = { x: -62.55, yOffset: 1.44, z: -8.25 };
 
   const CANONICAL_15_CLUES = [
@@ -1617,16 +1823,6 @@ const pillVoice = document.getElementById('pill-voice');
   };
   FALLBACK_ENDINGS['ending-4-bad'] = FALLBACK_ENDINGS['ending-3-bad'];
 
-  const mysteryCtrl =
-    typeof MysteryModule.createMysteryDeductionController === 'function'
-      ? MysteryModule.createMysteryDeductionController({
-          onDrumUnlockChanged: (unlocked, solvedCount) => {
-            stealthSystem?.setDrumUnlockedByDeduction?.(Boolean(unlocked), solvedCount);
-          },
-        })
-      : null;
-
-  if (initial) mysteryCtrl.restoreRun(initial.game);
   const witnessNotesMap = new Map(initial?.notes);
   const fieldNotes = new Map(initial?.fieldNotes);
   const talkTurns = new Map(initial?.talks);
@@ -2038,7 +2234,7 @@ const pillVoice = document.getElementById('pill-voice');
     const game = mysteryCtrl.exportRun();
     return runSave.save({
       version: 1, game, boardState: boardState && structuredClone(boardState), pose: pendingCheckpointWakePose || getCurrentPlayerWakePose(),
-      notes: [...witnessNotesMap], fieldNotes: [...fieldNotes], talks: [...talkTurns], alarm: hasTriggeredKilnMoAlarm,
+      notes: [...witnessNotesMap], fieldNotes: [...fieldNotes], talks: [...talkTurns], alarm: hasTriggeredKilnMoAlarm, openingAlarm,
       drafts: [...gateDraftSelections].map(([id, ids]) => [id, [...ids]])
     });
   }
@@ -2068,8 +2264,14 @@ const pillVoice = document.getElementById('pill-voice');
     savingEnabled = true;
     const trial = mysteryCtrl.getTrialState();
     if (trial.ended) return openEndingVictoryModal(trial.endingId, trial.ending, true);
-    if (trial.active) return openTrialModal();
+    if (trial.active) return openTrialModal(true);
     enterFirstPerson();
+    if (openingAlarm) {
+      openingAlarm = false;
+      hasTriggeredKilnMoAlarm = true;
+      fireMoAlarmWithUiGuard();
+      saveProgress();
+    }
   }
 
   function checkCanInspectClue(clueId) {
@@ -2240,6 +2442,7 @@ const pillVoice = document.getElementById('pill-voice');
   let prevSobrietyZone = '';
   let prevSuspicionInt = -1;
   let prevWineCount = -1;
+  let prevKilnSupply = false;
   let prevBaitCount = -1;
   let prevCoinCount = -1;
 
@@ -2257,7 +2460,7 @@ const pillVoice = document.getElementById('pill-voice');
 
     // 1. 72-Hour Countdown & Night Watch Pill
     const hrsStr = surv.hoursRemaining.toFixed(1);
-    const watchTxt = `Còn ${hrsStr.replace('.', ',')} giờ · Đêm ${surv.dayNumber} · ${surv.watchName}`;
+    const watchTxt = `Còn ${hrsStr.replace('.', ',')} giờ · Ngày ${surv.dayNumber} · ${surv.watchName}`;
     const isUrgent = surv.hoursRemaining <= 16 || surv.suspicion >= 75;
     if (survivalWatchPill) {
       if (watchTxt !== prevWatchText) {
@@ -2295,7 +2498,7 @@ const pillVoice = document.getElementById('pill-voice');
     if (inBanana) {
       alertText = 'Đang ẩn nấp';
     } else if (dogBaitCalmRemainSec > 0) {
-      alertText = `Chó ăn · ${Math.ceil(dogBaitCalmRemainSec)}s`;
+      alertText = `Mồi dụ chó · ${Math.ceil(dogBaitCalmRemainSec)}s`;
     } else if (wasLanternDousedByWater && latestLocomotionMode === 'swim') {
       alertText = 'Đang bơi · Đèn tắt tránh tuần đinh';
     }
@@ -2312,7 +2515,7 @@ const pillVoice = document.getElementById('pill-voice');
       if (alertLevel === 'chase') alertText = 'Bị truy đuổi';
       else if (alertLevel === 'suspicious') alertText = 'Bị để ý';
       else if (inBanana) alertText = 'Đang ẩn nấp';
-      else if (dogBaitCalmRemainSec > 0) alertText = 'Chó ăn · ' + Math.ceil(dogBaitCalmRemainSec) + 's';
+      else if (dogBaitCalmRemainSec > 0) alertText = 'Mồi dụ chó · ' + Math.ceil(dogBaitCalmRemainSec) + 's';
       else alertText = ['Đèn tắt', 'Đèn che', 'Đèn sáng'][currentLanternMode];
     }
 
@@ -2402,10 +2605,16 @@ const pillVoice = document.getElementById('pill-voice');
     const wCount = Math.max(0, Math.round(surv.inventory.wineSips));
     const bCount = Math.max(0, Math.round(surv.inventory.dogBaits));
     const cCount = Math.max(0, Math.round(surv.inventory.silverCoins));
-    if (wCount !== prevWineCount) {
+    const kilnSupply = isPlayerInsideKilnSafeHouse();
+    if (wCount !== prevWineCount || kilnSupply !== prevKilnSupply) {
+      prevKilnSupply = kilnSupply;
+      if (btnBeltWine) {
+        btnBeltWine.classList.toggle('has-kiln-supply', kilnSupply);
+        btnBeltWine.title = kilnSupply ? 'Rượu lò miễn phí (1) · Không trừ bầu' : 'Rượu (1)';
+      }
       prevWineCount = wCount;
       if (beltWineCountEl) beltWineCountEl.textContent = String(wCount);
-      btnBeltWine?.classList.toggle('is-empty', wCount <= 0);
+      btnBeltWine?.classList.toggle('is-empty', !kilnSupply && wCount <= 0);
     }
     const cdRatio = Math.max(0, Math.min(1, Number(ui.shardCooldown) || 0));
     const cdTenths = Math.round(cdRatio * 45);
@@ -2808,11 +3017,20 @@ const pillVoice = document.getElementById('pill-voice');
               <div class="trial-finale-choice-title">${wrongChoice.label}</div>
               <div class="trial-finale-choice-desc">${wrongChoice.description}</div>
             </button>
+            <button id="btn-replay-wrong-rebuttal-film" type="button" class="secondary-btn">
+              ▶ Xem lại đoạn phim đối chất 3D
+            </button>
           </div>
         `;
         trialFinaleBoxEl
           .querySelector('#btn-finale-wrong-verdict')
           ?.addEventListener('click', () => handleTrialFinaleChoice('accept_wrong_verdict'));
+        trialFinaleBoxEl
+          .querySelector('#btn-replay-wrong-rebuttal-film')
+          ?.addEventListener('click', () => {
+            trialModal?.classList.add('hidden');
+            openTrialModal(true);
+          });
         trialFinaleBoxEl.classList.remove('hidden');
       } else if (awaitingFinale) {
         trialFinaleBoxEl.replaceChildren();
@@ -2944,7 +3162,10 @@ const pillVoice = document.getElementById('pill-voice');
       const visible = [hud, reticleEl].filter(el => el && !el.classList.contains('hidden'));
       visible.forEach(el => el.classList.add('hidden'));
       isInCutsceneCameraControl = true;
-      endingDirector.play('public-trial', mysteryCtrl.exportRun(), ecoSystem?.npcSystem, () => {
+      const trialState = mysteryCtrl?.getTrialState?.();
+      const openingFilmId =
+        trialState?.phase === 'wrong_accusation_rebuttal' ? 'trial-wrong-rebuttal' : 'public-trial';
+      endingDirector.play(openingFilmId, mysteryCtrl.exportRun(), ecoSystem?.npcSystem, () => {
         isInCutsceneCameraControl = false;
         visible.forEach(el => el.classList.remove('hidden'));
         openTrialModal();
@@ -2961,7 +3182,10 @@ const pillVoice = document.getElementById('pill-voice');
       const ind = mysteryCtrl.getIndictmentState();
       const name = [ind.culpritLabel || 'Theo chứng cứ trên tường', ind.weaponLabel, ind.todLabel, ind.motiveLabel]
         .filter(Boolean).join(' · ');
-      const summary = name + ' · ' + state.solvedGates.length + '/4 mắt xích. Sau khi đánh trống, Chí không thể quay lại điều tra. Cáo trạng sai hoặc thiếu chứng cứ có thể khiến Chí chịu án.';
+      const summary = name + ' · ' + state.solvedGates.length + '/4 mắt xích. Sau khi đánh trống, Chí không thể quay lại điều tra. ' +
+        (state.solvedGates.length < 4
+          ? 'Chưa đủ 4 mắt xích. Công khai lúc này sẽ thua mà không được trình chứng cứ qua 4 hiệp.'
+          : 'Cáo trạng sai có thể khiến Chí chịu án.');
       const confirm = () => presentStory(['Đánh trống đối chất?', summary,
         [['cancel', 'Tiếp tục điều tra'], ['confirm', 'Công khai chứng cứ']]], action => {
         if (action !== 'confirm') return enterFirstPerson();
@@ -3360,6 +3584,7 @@ const pillVoice = document.getElementById('pill-voice');
 
   async function restartHardcoreFromBeginning(replayPrologue = false) {
     if (!await runSave.reset()) return false;
+    openingAlarm = false;
     cancelPendingNpcVoice();
     voice.stop();
     endingDirector.stop(false);
@@ -3404,6 +3629,7 @@ const pillVoice = document.getElementById('pill-voice');
     hasTriggeredKilnMoAlarm = false;
     wasLanternDousedByWater = false;
     chaseAlertDread = 0;
+    ecoSystem?.tickDogBait(Infinity);
     dogBaitCalmRemainSec = 0;
     playerPhysics.stamina = 1.0;
     playerPhysics.isExhausted = false;
@@ -3481,6 +3707,9 @@ const pillVoice = document.getElementById('pill-voice');
 
   function startStoryPrologue(isReplay = false) {
     if (endingDirector.active) return;
+    dismissMoAlarmBannerImmediate();
+    hideNpcWhisperImmediate();
+    pendingMoAlarmOnInspectorClose = false;
     if (isReplay && savingEnabled) {
       saveProgress();
       pendingCheckpointWakePose = getCurrentPlayerWakePose();
@@ -3489,8 +3718,6 @@ const pillVoice = document.getElementById('pill-voice');
     if (isReplay) {
       if (!savingEnabled) hasTriggeredKilnMoAlarm = false;
       clearNpcBrainCooldowns();
-    } else {
-      hideNpcWhisperImmediate();
     }
     hasPlayedStoryPrologue = true;
     isInCutsceneCameraControl = true;
@@ -3557,9 +3784,9 @@ const pillVoice = document.getElementById('pill-voice');
         camera.rotation.set(pitch, yaw, 0, 'YXZ');
         playerPhysics.syncFromCamera(camera);
         playerPhysics.isCrouched = playerPhysics.crouchToggled = Boolean(crouch);
-        playerPhysics.stamina = initial.game.stamina / 100;
-        setLanternModeWithUi(initial.game.lanternMode);
-        hasTriggeredKilnMoAlarm = initial.alarm;
+        playerPhysics.stamina = (initial?.game.stamina ?? 100) / 100;
+        setLanternModeWithUi(resumePose.lanternMode ?? initial?.game.lanternMode ?? 2);
+        hasTriggeredKilnMoAlarm = Boolean(initial?.alarm);
         syncDeductionDrumUnlock();
         syncClueProgressUi();
         syncAllWorldLodAtCamera();
@@ -3570,6 +3797,7 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   function openPauseOverlay() {
+    if (isInspectorOpen() || isBrickWallOpen() || !mapModal.classList.contains('hidden') || !notebookModal.classList.contains('hidden')) return;
     cancelPendingNpcVoice();
     voice.stop();
     saveProgress();
@@ -3720,10 +3948,11 @@ const pillVoice = document.getElementById('pill-voice');
     audio.unlockFromGesture?.();
     audio.ensureStarted();
     const state = getMysteryStateSnapshot().survival;
-    if (!confirmed && state.sobriety + 24 >= 86 &&
-        (freeSip || isPlayerInsideKilnSafeHouse() || state.inventory.wineSips > 0)) {
+    const freeHere = freeSip || isPlayerInsideKilnSafeHouse();
+    const supplyNote = freeHere ? 'Rượu lò miễn phí, không trừ bầu. ' : '';
+    if (!confirmed && state.sobriety + 24 >= 86 && (freeHere || state.inventory.wineSips > 0)) {
       const exploring = isExploringVillage;
-      presentStory(['Chí sắp quá chén', 'Uống thêm sẽ khiến Chí ngất, mất 6 giờ, tăng 20 điểm nghi ngờ và mất tang vật chưa ghim.',
+      presentStory(['Chí sắp quá chén', supplyNote + 'Uống thêm sẽ khiến Chí ngất, mất 6 giờ, tăng 20 điểm nghi ngờ và mất tang vật chưa ghim.',
         [['back', 'Cất bầu rượu'], ['drink', 'Vẫn uống']]], action => {
         if (exploring) {
           isExploringVillage = true;
@@ -3736,9 +3965,8 @@ const pillVoice = document.getElementById('pill-voice');
     }
     let res = null;
     if (mysteryCtrl && typeof mysteryCtrl.drinkWineSip === 'function') {
-      res = mysteryCtrl.drinkWineSip({ freeSip: Boolean(freeSip || isPlayerInsideKilnSafeHouse()) });
+      res = mysteryCtrl.drinkWineSip({ freeSip: freeHere });
     } else {
-      const freeHere = Boolean(freeSip || isPlayerInsideKilnSafeHouse());
       if (!freeHere && localSurvivalFallback.wineSips <= 0) {
         res = {
           ok: false,
@@ -3774,11 +4002,10 @@ const pillVoice = document.getElementById('pill-voice');
     if (!notebookModal.classList.contains('hidden')) renderNotebook();
 
     const stNow = getMysteryStateSnapshot();
-    const msg =
-      res?.message ||
+    const msg = supplyNote + (res?.message ||
       (res?.ok === false
         ? 'Bầu rượu đã cạn!'
-        : `Nhấp ngụm rượu đế — Độ Rượu: ${Math.round(stNow.survival.sobriety)} (${getSobrietyZoneShortLabel(stNow.survival.sobrietyZone)})`);
+        : `Nhấp ngụm rượu đế — Độ Rượu: ${Math.round(stNow.survival.sobriety)} (${getSobrietyZoneShortLabel(stNow.survival.sobrietyZone)})`));
 
     if (res?.triggeredBlackout || stNow.survival.sobriety >= 86) {
       applyAndPlaySoftFail('blackout', null, res?.softFailResult || null);
@@ -3851,6 +4078,12 @@ const pillVoice = document.getElementById('pill-voice');
     const baitZ = camera.position.z + forwardVec.z * 3.4;
 
     if (baits > 0) {
+      const surface = registry.getSurfaceElevation(baitX, baitZ, getTerrainElevation(baitX, baitZ));
+      if (!registry.hasLineOfSight(camera.position.x, camera.position.y, camera.position.z,
+        baitX, surface + 0.12, baitZ)) {
+        showNpcWhisper('Có vật chắn. Chọn chỗ trống để ném cơm.', 'danger', 'act:bait-blocked', 0.5);
+        return false;
+      }
       let consumed = false;
       if (typeof mysteryCtrl?.consumeDogBait === 'function') {
         const cRes = mysteryCtrl.consumeDogBait();
@@ -3863,20 +4096,24 @@ const pillVoice = document.getElementById('pill-voice');
         consumed = true;
       }
       if (consumed) {
-        dogBaitCalmRemainSec = 24.0;
-        const threwViaStealth =
-          stealthSystem?.throwDogBait?.(baitX, baitZ, 24.0) ??
-          stealthSystem?.throwDistractionShard?.();
-        ecoSystem?.distractNearbyDogsWithBait?.(baitX, baitZ, 24.0);
-        ecoSystem?.throwDogBait?.(baitX, baitZ, 24.0);
+        // Stealth already forwards the throw to the registry's ecosystem handler.
+        const thrown = stealthSystem?.throwDogBait?.(baitX, baitZ, BAIT_DURATION)
+          ?? ecoSystem?.throwDogBait(baitX, baitZ, BAIT_DURATION).ok;
+        if (!thrown) {
+          if (mysteryCtrl?.addInventory) mysteryCtrl.addInventory({ dogBaits: 1 });
+          else localSurvivalFallback.dogBaits++;
+          syncStealthHudDirty();
+          return false;
+        }
+        dogBaitCalmRemainSec = BAIT_DURATION;
         syncStealthHudDirty();
         showNpcWhisper(
-          'Ném nắm cơm nguội ra bụi cỏ — đàn chó dữ chúi mũi ăn im thin thít suốt 24 giây!',
+          'Đã ném cơm nguội. Mồi dụ chó có tác dụng trong 24 giây.',
           'ally',
           'act:bait',
           0.5
         );
-        return Boolean(threwViaStealth ?? true);
+        return true;
       }
     }
 
@@ -3902,6 +4139,10 @@ const pillVoice = document.getElementById('pill-voice');
       introDirector?.isCaptureActive?.()
     ) {
       return { ok: false, reason: 'blocked' };
+    }
+    if (latestLocomotionMode === 'swim' || playerPhysics.standingBoat) {
+      showNpcWhisper('Lên bờ rồi mới giả say được.', 'fear', 'act:feign-water', 0.6);
+      return { ok: false, reason: 'on_water' };
     }
     audio.unlockFromGesture?.();
     audio.ensureStarted();
@@ -3936,7 +4177,7 @@ const pillVoice = document.getElementById('pill-voice');
         res = {
           ok: true,
           message:
-            'Chí Phèo lăn kềnh ra vệ đường lè nhè hát nhảm — đám tuần đinh nhổ nước bọt chửi "Đồ rách việc!" rồi quay lưng bỏ đi!',
+            'Chí loạng choạng, lè nhè hát như người say.',
         };
       }
     }
@@ -3948,7 +4189,7 @@ const pillVoice = document.getElementById('pill-voice');
     const msg =
       res?.message ||
       (res?.ok
-        ? 'Giả say lăn vệ đường thành công — tuần đinh mất cảnh giác bỏ đi!'
+        ? 'Chí loạng choạng, lè nhè hát như người say.'
         : 'Không thể giả say ở vị trí hiện tại!');
     showNpcWhisper(msg, res?.ok ? 'ally' : 'fear', 'act:feign', 0.6);
     return res;
@@ -4118,7 +4359,7 @@ const pillVoice = document.getElementById('pill-voice');
     return res;
   }
 
-  function restAtKilnAction(hours = 6) {
+  function restAtKilnAction(hours = 6, inspectorMode = null) {
     audio.unlockFromGesture?.();
     audio.ensureStarted();
     audio.playPaperRustle();
@@ -4160,6 +4401,7 @@ const pillVoice = document.getElementById('pill-voice');
       openEndingVictoryModal('ending-3-bad', res?.ending || null);
       return res;
     }
+    if (inspectorMode && isInspectorOpen()) openKilnSafeHouseInspector(inspectorMode);
     if (isInspectorOpen() && inspectorCheckpointToast) {
       inspectorCheckpointToast.textContent =
         res?.message || `Đã nghỉ +${hours}h trên ổ rơm Lò Gạch — Thị Nở vừa nấu nồi Cháo Hành mới!`;
@@ -4384,11 +4626,7 @@ const pillVoice = document.getElementById('pill-voice');
       if (isSessionDisposed) return;
       renderer.initTexture(pendingTex[i]);
       if (performance.now() - sliceStart >= budgetMs) {
-        if (onlyVisible) {
-          const pct = 76 + Math.round(((i + 1) / pendingTex.length) * 12);
-          setLoadingProgress(pct, 'Đang nạp bề mặt KTX2 khu cổng làng...');
-          await yieldToPaint();
-        } else if (isStage1) {
+        if (isStage1) {
           const pct = 85 + Math.round(((i + 1) / Math.max(1, pendingTex.length)) * 3);
           setLoadingProgress(pct, 'Đang đồng bộ kết cấu 3D toàn bản đồ Làng Vũ Đại...');
           await yieldToPaint();
@@ -4510,7 +4748,7 @@ const pillVoice = document.getElementById('pill-voice');
   async function warmUpFullWorldMicroBatched(isBlockingMode = false) {
     if (isSessionDisposed) return;
     bindVolumetricFogToScene(scene);
-    await timeSliceInitTextures(false, isBlockingMode);
+    await timeSliceInitTextures(isBlockingMode, isBlockingMode);
     if (isSessionDisposed) return;
 
     if (isBlockingMode) {
@@ -4519,10 +4757,11 @@ const pillVoice = document.getElementById('pill-voice');
       if (isSessionDisposed) return;
     }
 
-    // Collect every un-warmed shader signature + un-uploaded VBO across the entire scene (even hidden LOD meshes!)
+    // Compile visible meshes first. Hidden geometry is warmed in later frames
+    // with the same shader signatures, materials and full-resolution buffers.
     const shaderJobs = [];
     const geoOnlyJobs = [];
-    scene.traverse((obj) => {
+    scene[isBlockingMode ? 'traverseVisible' : 'traverse']((obj) => {
       if (!obj.material) return;
       if (!(obj.isMesh || obj.isPoints || obj.isSprite || obj.isLine)) return;
       const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -4618,7 +4857,9 @@ const pillVoice = document.getElementById('pill-voice');
     }
     if (isSessionDisposed) return;
 
-    // Final 5 ultra-fast (<2ms) 64x64 verification sweeps on `scene` using offscreen `warmCam`
+    // Never change live camera visibility or shadow state during background uploads.
+    if (!isBlockingMode) return;
+    // Preflight the four local views without forcing every distant LOD into view.
     // (4 cardinal ground views + 1 exact `[V]` Aerial pose with same-tick LOD restore -> +0 Pan & +0 Aerial progs!)
     warmCam.fov = 95;
     warmCam.updateProjectionMatrix();
@@ -4638,26 +4879,6 @@ const pillVoice = document.getElementById('pill-voice');
     }
     if (isSessionDisposed) return;
 
-    // Full-reveal (`camY = 999`) wide 64x64 pass to guarantee 100% VBO & program warm-up across all zones
-    const liveX = camera.position.x;
-    const liveY = camera.position.y;
-    const liveZ = camera.position.z;
-    camera.getWorldDirection(_initLookDir);
-
-    renderer.setRenderTarget(warmRt);
-    warmCam.fov = 75;
-    warmCam.updateProjectionMatrix();
-    warmCam.position.set(4.0, 210.0, 115.0);
-    warmCam.lookAt(4.0, 0.0, -4.0);
-    terrainSystem.updateDistanceLOD(4.0, -4.0, 999, 0, 0);
-    archSystem.updateDistanceLOD(4.0, -4.0, 999, 0, 0);
-    ecoSystem?.updateDistanceLOD?.(4.0, -4.0, 999, 0, 0);
-    renderer.render(scene, warmCam);
-    renderer.setRenderTarget(null);
-
-    terrainSystem.updateDistanceLOD(liveX, liveZ, liveY, _initLookDir.x, _initLookDir.z);
-    archSystem.updateDistanceLOD(liveX, liveZ, liveY, _initLookDir.x, _initLookDir.z);
-    ecoSystem?.updateDistanceLOD?.(liveX, liveZ, liveY, _initLookDir.x, _initLookDir.z);
 
     if (isBlockingMode) {
       setLoadingProgress(99, 'Đang dựng khung hình khởi đầu...');
@@ -4670,7 +4891,13 @@ const pillVoice = document.getElementById('pill-voice');
 
   let caseProps = [];
   async function runStage2WorldStream(isBlockingMode = false) {
-    const archDeferred = archSystem.startDeferredStream?.() || Promise.resolve();
+    // Resuming a save can put the camera anywhere. Only split a fresh start.
+    const overrides = savedMapLayout?.overrides || {};
+    const opening = initial ? null : {
+      ...NHA_NGANG_WAKE_POSE, overrides,
+      editedBundles: new Set(Object.keys(overrides).filter(k => k.startsWith('inst:')).map(k => k.split(':')[1])),
+    };
+    const archDeferred = archSystem.startDeferredStream?.(!!opening && !overrides['arch:dinh-lang-vu-dai']) || Promise.resolve();
     ecoSystem = buildVillageEcosystem(
       scene,
       assetManager,
@@ -4681,10 +4908,27 @@ const pillVoice = document.getElementById('pill-voice');
           setLoadingProgress(pct, `Đang nạp cây cổ thụ, đồng lúa & nhân vật (${ecoDone}/${ecoTotal})...`);
         }
       },
-      audio
+      audio, opening
     );
     await Promise.allSettled([archDeferred, ecoSystem.readyPromise]);
     if (isSessionDisposed) return;
+    // The stream also contains optional props. Never start a case without the victim.
+    if (!ecoSystem.npcSystem.isVictimReady()) {
+      const retry = document.createElement('dialog');
+      retry.className = 'world-load-failure';
+      retry.setAttribute('aria-label', 'Chưa tải được hiện trường');
+      retry.textContent = 'Chưa tải được hình ảnh Lý Cường tại Nhà Ngang. Hãy kiểm tra kết nối rồi tải lại làng.';
+      const button = document.createElement('button');
+      button.className = 'primary-btn';
+      button.textContent = 'Tải lại làng';
+      button.onclick = () => window.location.reload();
+      retry.append(button);
+      retry.addEventListener('cancel', event => event.preventDefault());
+      document.body.append(retry);
+      retry.showModal();
+      sessionSignal.addEventListener('abort', () => retry.remove(), { once: true });
+      return;
+    }
 
     if (isBlockingMode) {
       setLoadingProgress(84, 'Đang đồng bộ bố cục bản đồ & lối đi...');
@@ -4700,9 +4944,6 @@ const pillVoice = document.getElementById('pill-voice');
 
     caseProps = await placeCaseProps(scene, assetManager, registry, sessionSignal);
     if (isSessionDisposed) return;
-    await warmUpFullWorldMicroBatched(isBlockingMode);
-    if (isSessionDisposed) return;
-
     camera.getWorldDirection(_initLookDir);
     terrainSystem.updateDistanceLOD(
       camera.position.x,
@@ -4727,13 +4968,27 @@ const pillVoice = document.getElementById('pill-voice');
     );
     lantern.requestShadowRefresh?.();
 
-    isBackgroundStreamComplete = true;
+    await warmUpFullWorldMicroBatched(isBlockingMode);
+    if (isSessionDisposed) return;
     setLoadingProgress(100, 'Đã sẵn sàng');
+  }
+
+  function startBackgroundUploads() {
+    backgroundStreamPromise = Promise.allSettled([
+      archSystem.streamDistantHall(), ecoSystem.streamDistantVisuals()
+    ]).then(async () => {
+      if (isSessionDisposed) return;
+      await warmUpFullWorldMicroBatched(false);
+    }).catch(err => {
+      console.warn('Background GPU warmup skipped', err);
+    }).finally(() => {
+      isBackgroundStreamComplete = true;
+    });
   }
 
   // Unified 0% -> 100% map & actor loading bar before revealing centered "Vào Game" button
   await runStage2WorldStream(true);
-  if (isSessionDisposed) return;
+  if (isSessionDisposed || !ecoSystem?.npcSystem.isVictimReady()) return;
   const saveTimer = setInterval(() => { if (isExploringVillage) saveProgress(); }, 8000);
   sessionSignal.addEventListener('abort', () => clearInterval(saveTimer), { once: true });
   window.addEventListener('pagehide', saveProgress, { signal: sessionSignal });
@@ -4741,8 +4996,7 @@ const pillVoice = document.getElementById('pill-voice');
     if (document.hidden) saveProgress();
   }, { signal: sessionSignal });
   isWorldReady = true;
-  isBackgroundStreamComplete = true;
-  backgroundStreamPromise = Promise.resolve();
+  startBackgroundUploads();
 
   // Execute any queued button click, or transition minimalist boot overlay to centered "Vào Game" CTA
   if (queuedEntryAction === 'fps') {
@@ -4752,6 +5006,7 @@ const pillVoice = document.getElementById('pill-voice');
     exitBootOverlayMode(true);
     startStoryPrologue(true);
   } else if (startOverlay?.classList.contains('is-boot-mode')) {
+    stopBootLoadingSlideshow();
     setLoadingProgress(100, 'Đã sẵn sàng');
     loadingBlock?.classList.add('hidden');
     if (btnEnter) {
@@ -5218,7 +5473,7 @@ const pillVoice = document.getElementById('pill-voice');
         }>
           ${
             st.drumUnlocked
-              ? `Đối chất ${
+              ? `${st.solvedGates.length < 4 ? 'Công khai sớm' : 'Đối chất'} ${
                   ind.culpritLabel ? `(Buộc tội: ${ind.culpritLabel})` : ''
                 }`
               : 'Giải 2 mắt xích hoặc chọn người buộc tội'
@@ -5537,7 +5792,7 @@ const pillVoice = document.getElementById('pill-voice');
         notebookStatusBar.appendChild(span);
       };
       addBadge(
-        `Còn ${surv.hoursRemaining.toFixed(1).replace('.', ',')} giờ · Đêm ${surv.dayNumber} (${surv.watchName})`,
+        `Còn ${surv.hoursRemaining.toFixed(1).replace('.', ',')} giờ · Ngày ${surv.dayNumber} (${surv.watchName})`,
         surv.hoursRemaining <= 16 ? 'is-warn' : 'is-unlocked'
       );
       addBadge(
@@ -5553,11 +5808,11 @@ const pillVoice = document.getElementById('pill-voice');
         st.hasBrassKey ? 'is-unlocked' : ''
       );
 
-      if (surv.inventory.wineSips > 0) {
+      if (isPlayerInsideKilnSafeHouse() || surv.inventory.wineSips > 0) {
         const wineBtn = document.createElement('button');
         wineBtn.type = 'button';
         wineBtn.className = 'forensic-exp-btn';
-        wineBtn.textContent = `Uống rượu (${surv.inventory.wineSips})`;
+        wineBtn.textContent = isPlayerInsideKilnSafeHouse() ? 'Rượu lò miễn phí' : `Uống rượu (${surv.inventory.wineSips})`;
         wineBtn.addEventListener('click', () => drinkWineAction(false));
         notebookStatusBar.appendChild(wineBtn);
       }
@@ -5593,7 +5848,7 @@ const pillVoice = document.getElementById('pill-voice');
         sec.innerHTML = `
           <div class="notebook-zone-header">
             <div class="notebook-zone-title">${zoneTitle}</div>
-            <div class="notebook-zone-count">${foundInZone} / ${items.length} manh mối</div>
+            <div class="notebook-zone-count">Đã tìm ${foundInZone} manh mối</div>
           </div>
         `;
         const grid = document.createElement('div');
@@ -5905,7 +6160,7 @@ const pillVoice = document.getElementById('pill-voice');
         tabs.length > 1
           ? '<kbd>←</kbd> <kbd>→</kbd> Chuyển mục · <kbd>Esc</kbd> Đóng'
           : defaultInspectorFooterHtml ||
-            'Nhấn <kbd>Q</kbd> / <kbd>Esc</kbd> đóng · <kbd>1</kbd> rượu · <kbd>F</kbd> đèn · <kbd>Tab</kbd> Vạt Áo';
+            'Nhấn <kbd>Q</kbd> / <kbd>Esc</kbd> đóng';
     }
     hud?.classList.add('is-inspector-open');
     inspectorPanel.classList.remove('hidden');
@@ -5918,6 +6173,27 @@ const pillVoice = document.getElementById('pill-voice');
   // Hot-swap photorealistic specimen plates into any open inspector, notebook, or brick-wall UI
   // the instant an async clue photo finishes downloading (no stale procedural fallback).
   window.addEventListener('clue-plate-loaded', (ev) => {
+    const suspectId = ev?.detail?.suspectId;
+    if (suspectId) {
+      const escapedSus =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(suspectId)
+          : suspectId.replace(/["\\]/g, '\\$&');
+      const freshPortUrl = getSuspectPortraitDataUrl(suspectId);
+      if (freshPortUrl && brickWallModal && !brickWallModal.classList.contains('hidden')) {
+        brickWallModal
+          .querySelectorAll(`.suspect-portrait-card[data-suspect-id="${escapedSus}"] img.suspect-portrait-img, .ms-card[data-suspect-id="${escapedSus}"] img.ms-portrait`)
+          .forEach((imgEl) => {
+            imgEl.src = freshPortUrl;
+          });
+        const detailHost = brickWallModal.querySelector('#brick-wall-suspects-strip');
+        if (detailHost && detailHost.dataset.selected === suspectId) {
+          const detailImg = detailHost.querySelector('.ms-folder img.ms-portrait');
+          if (detailImg) detailImg.src = freshPortUrl;
+        }
+      }
+      return;
+    }
     const clueId = ev?.detail?.clueId;
     if (!clueId) return;
     const st = getMysteryStateSnapshot();
@@ -5991,7 +6267,7 @@ const pillVoice = document.getElementById('pill-voice');
       showSimpleInspector(
         `Lò gạch cũ · Còn ${surv.hoursRemaining.toFixed(1).replace('.', ',')} giờ`,
         'Ổ rơm bên vách lò',
-        'Chí giũ lại ổ rơm. Ngoài cửa lò, trời còn tối. Ngủ một giấc cũng mất sáu tiếng.'
+        'Chí giũ lại ổ rơm. Ngủ một giấc cũng mất sáu tiếng.'
       );
     }
     if (!inspectorActionsEl) return;
@@ -6050,7 +6326,15 @@ const pillVoice = document.getElementById('pill-voice');
     sleepBtn.type = 'button';
     sleepBtn.className = 'forensic-exp-btn';
     sleepBtn.textContent = 'Ngủ 6 giờ';
-    sleepBtn.addEventListener('click', () => restAtKilnAction(6));
+    let confirmedRisk = false;
+    sleepBtn.addEventListener('click', () => {
+      if (!confirmedRisk && getMysteryStateSnapshot().survival.hoursRemaining <= 6) {
+        confirmedRisk = true;
+        sleepBtn.textContent = 'Sẽ hết giờ và thua ván này. Vẫn ngủ?';
+        return;
+      }
+      restAtKilnAction(6, mode);
+    });
     inspectorActionsEl.appendChild(sleepBtn);
 
     const wallBtn = document.createElement('button');
@@ -6491,7 +6775,7 @@ const pillVoice = document.getElementById('pill-voice');
   const _rowingBoatCandidate = {
     type: 'boat',
     item: null,
-    label: 'Neo đò bước xuống (WASD chèo đò · Space nhảy rời đò)',
+    label: 'Ngừng chèo',
   };
 
   // Name only what can be seen from a step away. Keep deductions in the notebook.
@@ -6545,6 +6829,14 @@ const pillVoice = document.getElementById('pill-voice');
       const invDist = 1 / dist;
       _interactToTarget.set(dx * invDist, dy * invDist, dz * invDist);
       const align = _interactCamDir.dot(_interactToTarget);
+      // Even at arm's length the target must be in view. A closed door
+      // blocks other targets, but must not occlude its own handle.
+      if (type === 'door' || type === 'npc' || type === 'boat') {
+        if (align < 0.78 || !registry.hasLineOfSight(
+          camPos.x, camPos.y, camPos.z, pos.x, pos.y, pos.z,
+          type === 'door' ? item.collider : null
+        )) return;
+      }
       // Several details on the body are within arm's reach at once.
       // Let the gaze select each one instead of always taking the nearest.
       // Props are considered last. A closer lantern must not take the prompt
@@ -6554,7 +6846,14 @@ const pillVoice = document.getElementById('pill-voice');
       }
       if (type === 'prop' && (align <= closestClueAim || !visibleProp(item, camPos, align, registry))) return;
       const detail = type === 'prop' || (type === 'clue' && Object.hasOwn(observations, item.id));
-      if (detail ? align < 0.78 : align < 0.42 && dist > 1.85) return;
+      if (type === 'clue') {
+        if (align < (detail ? 0.78 : 0.55)) return;
+        // Stop just short of the contact point on a wall or tabletop.
+        const end = Math.max(0, 1 - 0.22 / dist);
+        if (!registry.hasLineOfSight(camPos.x, camPos.y, camPos.z,
+          camPos.x + dx * end, camPos.y + dy * end, camPos.z + dz * end,
+          item.targetCollider || null)) return;
+      }
 
       const score = detail ? 5 * (1 - align) + 0.12 * dist : dist * (1.35 - align * 0.5);
       if (score < bestScore) {
@@ -6574,14 +6873,14 @@ const pillVoice = document.getElementById('pill-voice');
       const c = registry.clues[i];
       if (c.disabled) continue;
       const known = Object.hasOwn(observations, c.id);
-      const label = known ? (discoveredClues.has(c.id) ? 'Xem lại ' : 'Quan sát ') + (nearbyObjects[c.id] || 'vật lạ') :
-        c.isKilnCrimeWall ? 'Xem tường gạch' : c.isCourtyardConfrontation ? 'Đánh trống' : c.prompt;
+      const label = known ? (discoveredClues.has(c.id) ? 'Xem lại ' : 'Xem ') + (nearbyObjects[c.id] || 'vật lạ') :
+        isVictoryDrumEntry(c) ? 'Đánh trống' : shortHotspot(c);
       consider('clue', c, c.pos, known ? Math.min(c.radius, 2.35) : c.radius, label);
     }
     for (let i = 0; i < registry.npcs.length; i++) {
       const n = registry.npcs[i];
       if (n.disabled) continue;
-      consider('npc', n, n.pos, n.radius, isVictoryDrumEntry(n) ? 'Đánh trống' : 'Trò chuyện');
+      consider('npc', n, n.pos, n.radius, isVictoryDrumEntry(n) ? 'Đánh trống' : shortConversation(n));
     }
     for (let i = 0; i < registry.boats.length; i++) {
       const b = registry.boats[i];
@@ -6592,7 +6891,7 @@ const pillVoice = document.getElementById('pill-voice');
         b,
         _interactBoatPos,
         3.8,
-        'Cầm mái chèo lái Đò Nan dọc Sông Châu Giang'
+        'Chèo đò'
       );
     }
 
@@ -6601,7 +6900,8 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   async function triggerInteraction() {
-    if (propViewer.active) return;
+    if (propViewer.active || isInCutsceneCameraControl || introDirector?.isAwakening?.() ||
+        introDirector?.isCaptureActive?.()) return;
     activeCandidate = findBestInteraction();
     if (!activeCandidate) return;
     audio.ensureStarted();
@@ -6620,7 +6920,12 @@ const pillVoice = document.getElementById('pill-voice');
     }
 
     if (activeCandidate.type === 'boat') {
-      playerPhysics.toggleRowing(camera);
+      const change = playerPhysics.toggleRowing(camera, activeCandidate.item);
+      if (change?.rowing && !rowingHelpShown) {
+        rowingHelpShown = showNpcWhisper(mobileControls.isTouchActive()
+          ? 'Dùng cần điều khiển để chèo. Giữ hướng và nhấn Nhảy để rời đò.'
+          : 'WASD lái đò · E ngừng chèo · Giữ hướng + Space để nhảy khỏi đò');
+      }
       activeCandidate = findBestInteraction();
       return;
     }
@@ -6782,6 +7087,7 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   function toggleNotebook() {
+    if (isInspectorOpen()) return;
     if (isBrickWallOpen()) {
       closeBrickWallModal();
       return;
@@ -6803,6 +7109,7 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   function toggleMapModal() {
+    if (isInspectorOpen()) return;
     const willOpen = mapModal.classList.contains('hidden');
     notebookModal.classList.add('hidden');
     brickWallModal?.classList.add('hidden');
@@ -7040,13 +7347,13 @@ const pillVoice = document.getElementById('pill-voice');
       return;
     }
 
-    if (e.code === 'Escape' && isBrickWallOpen()) {
+    if ((e.code === 'Escape' || e.code === 'KeyQ') && isBrickWallOpen()) {
       e.preventDefault();
       closeBrickWallModal();
       return;
     }
 
-    if (e.code === 'Escape' && isInspectorOpen()) {
+    if ((e.code === 'Escape' || e.code === 'KeyQ') && isInspectorOpen()) {
       e.preventDefault();
       closeInspectorPanel(true, true);
       return;
@@ -7068,15 +7375,24 @@ const pillVoice = document.getElementById('pill-voice');
       return;
     }
 
-    if (e.code === 'Escape' && !mapModal.classList.contains('hidden')) {
+    if ((e.code === 'Escape' || e.code === 'KeyQ') && !mapModal.classList.contains('hidden')) {
       e.preventDefault();
       toggleMapModal();
       return;
     }
 
-    if (e.code === 'Escape' && !notebookModal.classList.contains('hidden')) {
+    if ((e.code === 'Escape' || e.code === 'KeyQ') && !notebookModal.classList.contains('hidden')) {
       e.preventDefault();
       toggleNotebook();
+      return;
+    }
+
+    if (isInspectorOpen() || isBrickWallOpen()) return;
+    const readingNotebook = !notebookModal.classList.contains('hidden');
+    const readingMap = !mapModal.classList.contains('hidden');
+    if ((readingNotebook && e.code !== 'Tab') || (readingMap && e.code !== 'KeyM')) return;
+    if (e.repeat && ['Tab', 'KeyM', 'KeyP'].includes(e.code)) {
+      e.preventDefault();
       return;
     }
 
@@ -7109,6 +7425,7 @@ const pillVoice = document.getElementById('pill-voice');
       return;
     }
 
+    if (!startOverlay.classList.contains('hidden') && !['KeyN', 'KeyV', 'KeyG'].includes(e.code)) return;
     switch (e.code) {
       case 'KeyW':
       case 'ArrowUp':
@@ -7215,9 +7532,10 @@ const pillVoice = document.getElementById('pill-voice');
     }
   }, { signal: sessionSignal });
 
-  window.addEventListener('resize', () => {
-    applyRenderResolution();
-  }, { signal: sessionSignal });
+  window.addEventListener('resize', applyRenderResolution, { signal: sessionSignal });
+  // Rotation can finish while the map is still streaming, before listeners exist.
+  if (canvas.style.width !== window.innerWidth + 'px' ||
+      canvas.style.height !== window.innerHeight + 'px') applyRenderResolution();
 
   const clock = new THREE.Clock();
   const forwardVec = new THREE.Vector3();
@@ -7394,6 +7712,7 @@ const pillVoice = document.getElementById('pill-voice');
   let qaPaused = false;
   let prevMobHasCand = null;
   let prevMobPrompt = null;
+  let prevMobDescription = null;
   let prevMobCrouch = null;
   let prevMobLantern = null;
   let prevMobModal = null;
@@ -7403,12 +7722,15 @@ const pillVoice = document.getElementById('pill-voice');
     if (!mobileControls?.isTouchActive?.()) return;
     const hasCand = Boolean(activeCandidate);
     const promptTxt = activeCandidate?.label || '';
+    const item = activeCandidate?.item;
+    const description = activeCandidate?.type === 'door' ? (item.isOpen ? item.labelClose : item.labelOpen)
+      : activeCandidate?.type === 'npc' ? item.speaker || item.role : promptTxt;
     const crouched = Boolean(playerPhysics.isCrouched);
     const lanternOn = Boolean(lantern.isOn?.());
     const qualLbl = highQualityPost ? 'cinematic' : 'light';
     if (
       hasCand !== prevMobHasCand ||
-      promptTxt !== prevMobPrompt ||
+      promptTxt !== prevMobPrompt || description !== prevMobDescription ||
       crouched !== prevMobCrouch ||
       lanternOn !== prevMobLantern ||
       isModalOpen !== prevMobModal ||
@@ -7416,6 +7738,7 @@ const pillVoice = document.getElementById('pill-voice');
     ) {
       prevMobHasCand = hasCand;
       prevMobPrompt = promptTxt;
+      prevMobDescription = description;
       prevMobCrouch = crouched;
       prevMobLantern = lanternOn;
       prevMobModal = isModalOpen;
@@ -7423,6 +7746,7 @@ const pillVoice = document.getElementById('pill-voice');
       mobileControls.syncHudState({
         hasCandidate: hasCand,
         promptText: promptTxt,
+        promptDescription: description || promptTxt,
         isCrouched: crouched,
         lanternOn,
         isAerial: false,
@@ -7466,8 +7790,12 @@ const pillVoice = document.getElementById('pill-voice');
     registry,
     audio,
     onWhisper: (line, tone, key, cooldown) => {
-      if (!/\[|\d+%|hãy |mắt xích|bằng chứng|manh mối|tang vật|độ rượu|phím|điểm nghi ngờ|khêu đèn|Cổng Suy Luận/i.test(line))
-        showNpcWhisper(line, tone, key, cooldown);
+      if (!/\[|\d+%|hãy |mắt xích|bằng chứng|manh mối|tang vật|độ rượu|phím|điểm nghi ngờ|khêu đèn|Cổng Suy Luận/i.test(line)) {
+        const shown = showNpcWhisper(line, tone, key, cooldown);
+        if (shown) {
+          speakAmbientNpcWhisper(line, tone, key, null);
+        }
+      }
     },
     onSoundAlarm: triggerNpcSoundAlarm,
   };
@@ -7852,30 +8180,30 @@ const pillVoice = document.getElementById('pill-voice');
           closeInspectorPanel(true);
         }
       }
-      const inspectorOpenNow = isInspectorOpen();
-      let hudHintLabel = !inspectorOpenNow && activeCandidate ? activeCandidate.label : '';
-      if (hudHintLabel) {
-        if (!lastInteractShown) {
-          lastInteractShown = true;
-          reticleEl.classList.add('active');
-          interactPromptEl.classList.remove('hidden');
-        }
-        if (hudHintLabel !== lastInteractLabel) {
-          lastInteractLabel = hudHintLabel;
-          interactLabelEl.textContent = hudHintLabel;
-        }
-      } else if (lastInteractShown) {
-        lastInteractShown = false;
-        lastInteractLabel = '';
-        reticleEl.classList.remove('active');
-        interactPromptEl.classList.add('hidden');
+      const focus = !isPrologueActive && !isInspectorOpen() ? activeCandidate : null;
+      const sprinting = _playerInputState.sprint && actualSpeed > PLAYER_CONFIG.walkSpeed * 1.08;
+      const suppressHint = sprinting || isIntroAlarmBannerVisible() || mobileControls.isTouchActive();
+      const showText = interactionHint.visible(suppressHint ? null : focus, performance.now());
+      reticleEl.classList.toggle('active', Boolean(focus));
+      if (showText !== lastInteractShown) {
+        lastInteractShown = showText;
+        interactPromptEl.classList.toggle('hidden', !showText);
+      }
+      if (showText && focus.label !== lastInteractLabel) {
+        lastInteractLabel = focus.label;
+        interactLabelEl.textContent = focus.label;
       }
     } else {
       activeCandidate = null;
+      hideInteractPromptImmediate();
     }
 
     // Advance real-time 3D Cinematic Prologue, Capture Cutscene, ~4.5s hollow-kiln dizzy awakening & bamboo Mõ Tre alarm timers
     introDirector?.update?.(dt);
+    if (isPrologueActive && activeCandidate) {
+      activeCandidate = null;
+      hideInteractPromptImmediate();
+    }
     if (
       isInCutsceneCameraControl ||
       (introDirector &&
@@ -7992,7 +8320,7 @@ const pillVoice = document.getElementById('pill-voice');
     }
 
     if (dogBaitCalmRemainSec > 0 && !isStealthPaused) {
-      dogBaitCalmRemainSec = Math.max(0, dogBaitCalmRemainSec - dt);
+      dogBaitCalmRemainSec = ecoSystem.tickDogBait(dt);
     }
 
     let activeSobriety = localSurvivalFallback.sobriety;
@@ -8053,7 +8381,6 @@ const pillVoice = document.getElementById('pill-voice');
       _npcBrainContext.sobriety = activeSobriety;
       _npcBrainContext.suspicion = mSnap.survival.suspicion;
       _npcBrainContext.isWheezing = playerPhysics.stamina < 0.2;
-      _npcBrainContext.dogBaitActive = dogBaitCalmRemainSec > 0;
       _npcBrainContext.softBumpOwnerId = latestSoftBumpOwnerId;
       _npcBrainContext.lightningVal =
         atmosphere?.getLightningIntensity?.() ?? fogUniforms.uFogLightning?.value ?? 0;
@@ -8092,7 +8419,6 @@ const pillVoice = document.getElementById('pill-voice');
     _stealthPlayerState.lanternOn = currentLanternMode > 0;
     _stealthPlayerState.sobriety = activeSobriety;
     _stealthPlayerState.isInsideWalledCompound = isPlayerInsideBaKienCompound(px, pz);
-    _stealthPlayerState.dogBaitCalmActive = dogBaitCalmRemainSec > 0;
     _stealthPlayerState.surfaceType =
       typeof cachedOnHardSurface === 'string'
         ? cachedOnHardSurface
@@ -8130,10 +8456,12 @@ const pillVoice = document.getElementById('pill-voice');
     lantern.update(
       elapsed,
       Math.min(1.2, actualSpeed / PLAYER_CONFIG.walkSpeed),
-      nearbyDoorSwinging
+      nearbyDoorSwinging,
+      latestLocomotionMode === 'swim'
     );
     camera.getWorldDirection(forwardVec);
     audio.syncListener?.(camera.position, forwardVec, camera.up);
+    voice.updateSpatialListener?.(camera.position);
     if (runPeriodicCheck) {
       const mSnapAudio = _npcBrainContext.mysteryState || getMysteryStateSnapshot();
       const hrsLeft = Number(mSnapAudio?.survival?.hoursRemaining ?? 72);
@@ -8615,7 +8943,7 @@ const pillVoice = document.getElementById('pill-voice');
           if (whisperHideTimerSec <= 0) hideNpcWhisperImmediate();
         }
         if (dogBaitCalmRemainSec > 0) {
-          dogBaitCalmRemainSec = Math.max(0, dogBaitCalmRemainSec - dtStep);
+          dogBaitCalmRemainSec = ecoSystem.tickDogBait(dtStep);
         }
         const stepTickRes = mysteryCtrl?.tickSurvival?.(dtStep, {
           isSprinting: stepSprinting,
@@ -8648,7 +8976,6 @@ const pillVoice = document.getElementById('pill-voice');
         _npcBrainContext.sobriety = stepSob;
         _npcBrainContext.suspicion = mStepSnap.survival.suspicion;
         _npcBrainContext.isWheezing = playerPhysics.stamina < 0.2;
-        _npcBrainContext.dogBaitActive = dogBaitCalmRemainSec > 0;
         _npcBrainContext.softBumpOwnerId = latestSoftBumpOwnerId;
         _npcBrainContext.lightningVal =
           atmosphere?.getLightningIntensity?.() ?? fogUniforms.uFogLightning?.value ?? 0;
@@ -8677,7 +9004,6 @@ const pillVoice = document.getElementById('pill-voice');
           camera.position.x,
           camera.position.z
         );
-        _stealthPlayerState.dogBaitCalmActive = dogBaitCalmRemainSec > 0;
         _stealthPlayerState.surfaceType =
           typeof registry.getFootstepSurfaceType === 'function'
             ? registry.getFootstepSurfaceType(camera.position.x, camera.position.z)
@@ -8738,6 +9064,411 @@ const pillVoice = document.getElementById('pill-voice');
       if (composer) composer.render();
       else renderer.render(scene, camera);
       return { x, y, z };
+    },
+    getClueStudioAnchors() {
+      const targetNames = [
+        'Bo_Khay_Den_Thuoc_Phien_Kham_Trai',
+        'Guoc_Moc_Eo_Thon_Ba_Ba',
+        'Ruong_Tu_Trang_Va_Hu_Gao_So_No_Ba_Ba',
+        'Phan_Go_Lim_3_Tam_Nha_Ngang',
+        'Dinh_Sat_Chi_To_Mau_Phan_Go',
+        'Vo_Ruou_Me_Ca_Doc_Duoc_Nha_Ngang',
+        'Chuong_Cho_Vuon_Chuoi_Ba_Kien',
+        'Tro_Bep_La_Ngon_Chia_Khoa_Dong_Ba_Kien',
+        'Dau_Giay_Dinh_Doi_Tao_Ngoai_Tuong',
+        'Sap_Thuoc_Bac_Can_Tieu_Ly_Lang_Ky',
+        'Bau_Ruou_Ho_Lo_Hai_Hao_Bac_Tu_Lang',
+        'Goi_Ba_Cho_Thach_Tin_Lao_Hac',
+        'Sach_Doc_Thao_Don_Rach_Ong_Giao',
+        'Mai_Cheo_Nhua_Su_Ben_Do_Chinh',
+        'Gia_Dao_Te_Dinh_Mat_Cap_Ong_Tu',
+      ];
+      scene.updateMatrixWorld(true);
+      const box = new THREE.Box3();
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      const forward = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const objects = {};
+      for (const name of targetNames) {
+        const obj = scene.getObjectByName(name);
+        if (!obj) continue;
+        obj.updateWorldMatrix(true, true);
+        box.setFromObject(obj);
+        box.getCenter(center);
+        box.getSize(size);
+        obj.getWorldQuaternion(quat);
+        forward.set(0, 0, 1).applyQuaternion(quat).normalize();
+        objects[name] = {
+          cx: +center.x.toFixed(3),
+          cy: +center.y.toFixed(3),
+          cz: +center.z.toFixed(3),
+          sx: +size.x.toFixed(3),
+          sy: +size.y.toFixed(3),
+          sz: +size.z.toFixed(3),
+          fx: +forward.x.toFixed(3),
+          fy: +forward.y.toFixed(3),
+          fz: +forward.z.toFixed(3),
+        };
+      }
+      const clues = registry.clues.map((c) => ({
+        id: c.id,
+        x: +c.pos.x.toFixed(3),
+        y: +c.pos.y.toFixed(3),
+        z: +c.pos.z.toFixed(3),
+      }));
+      return { objects, clues };
+    },
+    getNpcStudioAnchors() {
+      scene.updateMatrixWorld(true);
+      const box = new THREE.Box3();
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      const forward = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const npcs = {};
+      for (const [id, e] of registry.editableEntities.entries()) {
+        if (e.deleted || !e.object3D) continue;
+        if (e.category !== 'NhanVat' && !id.includes('npc') && !id.includes('ly-cuong') && !id.includes('corpse')) continue;
+        e.object3D.visible = true;
+        // Temporarily hide floating Octahedron talkPin when computing true character body bbox
+        const hiddenPins = [];
+        e.object3D.traverse((ch) => {
+          if (ch.isMesh && ch.geometry?.type === 'OctahedronGeometry' && ch.position.y > 1.5 && ch.visible) {
+            ch.visible = false;
+            hiddenPins.push(ch);
+          }
+        });
+        e.object3D.updateMatrixWorld(true);
+        box.setFromObject(e.object3D);
+        for (const p of hiddenPins) p.visible = true;
+        if (box.isEmpty()) continue;
+        box.getCenter(center);
+        box.getSize(size);
+        e.object3D.getWorldQuaternion(quat);
+        forward.set(0, 0, 1).applyQuaternion(quat).normalize();
+        npcs[id] = {
+          id,
+          label: e.label || '',
+          prefab: e.prefabType || '',
+          cx: +center.x.toFixed(3),
+          cy: +center.y.toFixed(3),
+          cz: +center.z.toFixed(3),
+          minY: +box.min.y.toFixed(3),
+          maxY: +box.max.y.toFixed(3),
+          sx: +size.x.toFixed(3),
+          sy: +size.y.toFixed(3),
+          sz: +size.z.toFixed(3),
+          rotY: +((e.rotY || 0)).toFixed(4),
+          fx: +forward.x.toFixed(3),
+          fz: +forward.z.toFixed(3),
+        };
+      }
+      return npcs;
+    },
+    getCorpseStudioParts() {
+      const holder = scene.getObjectByName('Thi_The_Ly_Cuong_Nha_Ngang_Vuon_Chuoi_1941');
+      if (!holder) return null;
+      holder.updateMatrixWorld(true);
+      const toW = (lx, ly, lz) => {
+        const v = new THREE.Vector3(lx, ly, lz).applyMatrix4(holder.matrixWorld);
+        return { x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3) };
+      };
+      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(holder.getWorldQuaternion(new THREE.Quaternion())).normalize();
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(holder.getWorldQuaternion(new THREE.Quaternion())).normalize();
+      return {
+        origin: toW(0, 0.22, 0),
+        head: toW(-0.08, 0.24, 0.56),
+        hand: toW(0.28, 0.20, 0.22),
+        back: toW(0.0, 0.34, 0.14),
+        feet: toW(0.0, 0.20, -0.82),
+        fx: +fwd.x.toFixed(3),
+        fz: +fwd.z.toFixed(3),
+        rx: +right.x.toFixed(3),
+        rz: +right.z.toFixed(3),
+      };
+    },
+    setCorpseVisible(vis) {
+      const holder = scene.getObjectByName('Thi_The_Ly_Cuong_Nha_Ngang_Vuon_Chuoi_1941');
+      if (holder) holder.visible = Boolean(vis);
+      return Boolean(holder);
+    },
+    spawnWashedSilkStudioProp(x = -52.55, y = 2.28, z = -13.65) {
+      if (scene.userData._washedSilkStudioProp) {
+        scene.remove(scene.userData._washedSilkStudioProp);
+      }
+      const grp = new THREE.Group();
+      grp.name = 'Bat_Ruou_Rua_Chi_To_Hoa_Hien';
+      grp.position.set(x, y, z);
+      // Dark weathered ironwood tabletop slab cleanly framing the ceramic bowl & stoneware wine jug
+      const tableMat = new THREE.MeshStandardMaterial({
+        color: 0x3a2618,
+        roughness: 0.78,
+        metalness: 0.04,
+      });
+      const tableTop = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.04, 0.72), tableMat);
+      tableTop.position.set(0.04, -0.02, -0.04);
+      grp.add(tableTop);
+      // Crackle-glazed ceramic bowl (bát men rạn)
+      const bowlPts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.048, 0.0),
+        new THREE.Vector2(0.056, 0.018),
+        new THREE.Vector2(0.095, 0.068),
+        new THREE.Vector2(0.105, 0.092),
+        new THREE.Vector2(0.098, 0.094),
+        new THREE.Vector2(0.088, 0.064),
+        new THREE.Vector2(0.048, 0.016),
+        new THREE.Vector2(0.001, 0.014),
+      ];
+      const bowlMat = new THREE.MeshStandardMaterial({
+        color: 0xd8cdb6,
+        roughness: 0.28,
+        metalness: 0.04,
+      });
+      const bowl = new THREE.Mesh(new THREE.LatheGeometry(bowlPts, 28), bowlMat);
+      grp.add(bowl);
+      // Clear rice wine liquid surface + dissolved reddish-brown blood cloud at bottom
+      const wineMat = new THREE.MeshStandardMaterial({
+        color: 0xe6decb,
+        transparent: true,
+        opacity: 0.42,
+        roughness: 0.06,
+        metalness: 0.08,
+      });
+      const wineDisk = new THREE.Mesh(new THREE.CircleGeometry(0.092, 24), wineMat);
+      wineDisk.rotation.x = -Math.PI * 0.5;
+      wineDisk.position.y = 0.066;
+      grp.add(wineDisk);
+      const bloodSwirlMat = new THREE.MeshStandardMaterial({
+        color: 0x6b1e16,
+        transparent: true,
+        opacity: 0.55,
+        roughness: 0.4,
+      });
+      const swirl = new THREE.Mesh(new THREE.CircleGeometry(0.042, 18), bloodSwirlMat);
+      swirl.rotation.x = -Math.PI * 0.5;
+      swirl.scale.set(1.25, 0.78, 1.0);
+      swirl.position.set(-0.018, 0.022, 0.014);
+      grp.add(swirl);
+      // Vibrant reddish-orange marigold Hà Đông silk thread coiled in wine & draped over wet rim
+      const silkMat = new THREE.MeshStandardMaterial({
+        color: 0xd8481c,
+        emissive: 0x2e0c02,
+        roughness: 0.32,
+        metalness: 0.08,
+      });
+      const threadPts = [
+        new THREE.Vector3(-0.028, 0.042, 0.018),
+        new THREE.Vector3(0.014, 0.056, -0.022),
+        new THREE.Vector3(0.045, 0.062, 0.024),
+        new THREE.Vector3(0.012, 0.065, 0.052),
+        new THREE.Vector3(0.062, 0.088, 0.064),
+        new THREE.Vector3(0.094, 0.096, 0.048),
+        new THREE.Vector3(0.118, 0.052, 0.072),
+        new THREE.Vector3(0.142, 0.008, 0.095),
+        new THREE.Vector3(0.175, 0.004, 0.062),
+      ];
+      const silkCurve = new THREE.CatmullRomCurve3(threadPts);
+      const silkMesh = new THREE.Mesh(new THREE.TubeGeometry(silkCurve, 44, 0.0022, 8, false), silkMat);
+      grp.add(silkMesh);
+      // Stoneware rice-wine jug blurred in background right
+      const jugPts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.058, 0.0),
+        new THREE.Vector2(0.088, 0.08),
+        new THREE.Vector2(0.082, 0.16),
+        new THREE.Vector2(0.032, 0.21),
+        new THREE.Vector2(0.038, 0.24),
+        new THREE.Vector2(0.028, 0.242),
+      ];
+      const jugMat = new THREE.MeshStandardMaterial({
+        color: 0x4b2e1b,
+        roughness: 0.34,
+        metalness: 0.06,
+      });
+      const jug = new THREE.Mesh(new THREE.LatheGeometry(jugPts, 20), jugMat);
+      jug.position.set(0.16, 0.0, -0.17);
+      grp.add(jug);
+      scene.add(grp);
+      scene.userData._washedSilkStudioProp = grp;
+      return { ok: true, x, y, z };
+    },
+    spawnDryShoeStudioProp(x = -51.72, y = 1.385, z = -13.92) {
+      if (scene.userData._dryShoeStudioProp) {
+        scene.remove(scene.userData._dryShoeStudioProp);
+      }
+      const grp = new THREE.Group();
+      grp.name = 'Doi_Giay_Vai_Trang_Kho_Cong_Ly_Cuong';
+      grp.position.set(x, y, z);
+      const clothMat = new THREE.MeshStandardMaterial({ color: 0xded6c5, roughness: 0.86, metalness: 0.02 });
+      const soleMat = new THREE.MeshStandardMaterial({ color: 0xc2b294, roughness: 0.92, metalness: 0.02 });
+      const stitchMat = new THREE.MeshStandardMaterial({ color: 0x7c6a50, roughness: 0.95 });
+      const liningMat = new THREE.MeshStandardMaterial({ color: 0x221c18, roughness: 0.9 });
+      for (const [idx, ox, oz, ry, rz] of [
+        [0, -0.09, 0.02, 0.25, 0.0],
+        [1, 0.09, -0.02, -0.35, 2.72],
+      ]) {
+        const shoe = new THREE.Group();
+        shoe.position.set(ox, idx === 1 ? 0.055 : 0.0, oz);
+        shoe.rotation.set(idx === 1 ? 0.14 : 0.0, ry, rz);
+        // Smooth rounded 1941 traditional Vietnamese cloth shoe silhouette (rounded toe + oval vamp + dry hemp sole!)
+        const soleMid = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.014, 0.145), soleMat);
+        soleMid.position.set(0, 0.007, 0);
+        shoe.add(soleMid);
+        for (const [zEnd, rEnd] of [[0.074, 0.039], [-0.074, 0.036]]) {
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(rEnd, rEnd, 0.014, 16), soleMat);
+          cap.position.set(0, 0.007, zEnd);
+          shoe.add(cap);
+        }
+        const toeDome = new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), clothMat);
+        toeDome.scale.set(0.95, 0.85, 2.05);
+        toeDome.position.set(0, 0.014, 0.048);
+        shoe.add(toeDome);
+        const heelWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.040, 0.056, 16), clothMat);
+        heelWrap.scale.set(1.0, 1.0, 1.35);
+        heelWrap.position.set(0, 0.040, -0.056);
+        shoe.add(heelWrap);
+        const opening = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.026, 0.024, 14), liningMat);
+        opening.scale.set(1.0, 1.0, 1.55);
+        opening.position.set(0, 0.058, -0.034);
+        shoe.add(opening);
+        // Fine dry hemp sole stitching lines on underside (proving zero mud from rainy yard!)
+        for (let st = -4; st <= 4; st++) {
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.003, 0.004), stitchMat);
+          rib.position.set(0, -0.001, st * 0.022);
+          shoe.add(rib);
+        }
+        grp.add(shoe);
+      }
+      scene.add(grp);
+      scene.userData._dryShoeStudioProp = grp;
+      return { ok: true, x, y, z };
+    },
+    setCluePhotoView({
+      x,
+      y,
+      z,
+      lookX,
+      lookY,
+      lookZ,
+      fov = 42,
+      lightX = null,
+      lightY = null,
+      lightZ = null,
+      lightIntensity = 3.2,
+      lightDistance = 7.5,
+      lightColor = 0xffbd72,
+      fillIntensity = 0.75,
+      hideGlints = true,
+      exposure = 1.04,
+      hideOverlayCss = true,
+    } = {}) {
+      abortPrologueForExternalMode();
+      qaPaused = true;
+      isExploringVillage = false;
+      startOverlay?.classList.add('hidden');
+      hud?.classList.add('hidden');
+      mobileControls?.setVisible?.(false);
+      if (hideOverlayCss) {
+        for (const sel of [
+          '#hud',
+          '#start-overlay',
+          '#intro-cinematic-overlay',
+          '#npc-whisper-strip',
+          '#interact-prompt',
+          '#stealth-vignette',
+          '#mobile-controls',
+          '#loading-screen',
+        ]) {
+          const el = document.querySelector(sel);
+          if (el) el.style.display = 'none';
+        }
+      }
+      if (hideGlints) {
+        for (const c of registry.clues) {
+          if (c.visualMesh) c.visualMesh.visible = false;
+        }
+        // Also hide floating yellow NPC talk/alert Octahedron pins during portrait/clue studio shots
+        scene.traverse((obj) => {
+          if (
+            obj.isMesh &&
+            obj.geometry?.type === 'OctahedronGeometry' &&
+            obj.position.y > 1.5
+          ) {
+            obj.visible = false;
+          }
+        });
+      }
+      // Lazily attach a warm kerosene studio key light + cool moonlight fill light for forensic photography
+      if (!scene.userData._clueStudioKeyLight) {
+        const keyL = new THREE.PointLight(0xffbd72, 0, 8.0, 1.45);
+        keyL.castShadow = false;
+        scene.add(keyL);
+        const fillL = new THREE.PointLight(0x88a8cc, 0, 8.0, 1.6);
+        fillL.castShadow = false;
+        scene.add(fillL);
+        scene.userData._clueStudioKeyLight = keyL;
+        scene.userData._clueStudioFillLight = fillL;
+      }
+      const keyL = scene.userData._clueStudioKeyLight;
+      const fillL = scene.userData._clueStudioFillLight;
+      keyL.color.setHex(lightColor);
+      keyL.intensity = lightIntensity;
+      keyL.distance = lightDistance;
+      keyL.position.set(
+        lightX !== null ? lightX : x * 0.65 + lookX * 0.35,
+        lightY !== null ? lightY : Math.max(y, lookY) + 0.38,
+        lightZ !== null ? lightZ : z * 0.65 + lookZ * 0.35
+      );
+      fillL.intensity = fillIntensity;
+      fillL.position.set(x, y + 0.55, z);
+
+      camera.fov = fov;
+      camera.near = 0.05;
+      camera.updateProjectionMatrix();
+      camera.position.set(x, y, z);
+      camera.lookAt(lookX, lookY, lookZ);
+      camera.getWorldDirection(forwardVec);
+      terrainSystem.updateDistanceLOD(lookX, lookZ, lookY, forwardVec.x, forwardVec.z);
+      archSystem.updateDistanceLOD(lookX, lookZ, lookY, forwardVec.x, forwardVec.z);
+      ecoSystem?.updateDistanceLOD?.(lookX, lookZ, lookY, forwardVec.x, forwardVec.z);
+      // Force full visibility on nearby LOD groups for photo capture, and hide ALL clue glint sparkles AFTER LOD sync
+      scene.traverse((obj) => {
+        if (obj.isMesh && obj.userData?.shadowLodHidden) obj.visible = true;
+      });
+      if (hideGlints) {
+        for (const c of registry.clues) {
+          if (c.visualMesh) c.visualMesh.visible = false;
+        }
+        // Also hide floating yellow NPC talk/alert Octahedron pins during portrait/clue studio shots
+        scene.traverse((obj) => {
+          if (
+            obj.isMesh &&
+            obj.geometry?.type === 'OctahedronGeometry' &&
+            obj.position.y > 1.5
+          ) {
+            obj.visible = false;
+          }
+        });
+      }
+      lantern.rig.visible = false;
+      lantern.update(0.1, 0.0, false);
+      atmosphere.update(0.1, 1.0, camera.position);
+      renderer.toneMappingExposure = exposure;
+      if (patinaPass) {
+        if (patinaPass.uniforms.uDread) patinaPass.uniforms.uDread.value = 0.14;
+        if (patinaPass.uniforms.uDrunkAwaken) patinaPass.uniforms.uDrunkAwaken.value = 0.0;
+        if (patinaPass.uniforms.uRain) patinaPass.uniforms.uRain.value = 0.0;
+      }
+      scene.updateMatrixWorld(true);
+      if (composer) {
+        composer.render();
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+      return { ok: true, x, y, z, lookX, lookY, lookZ, fov };
     },
     getCounts() {
       return {

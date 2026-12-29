@@ -9,38 +9,67 @@ const _plateUrlCache = new Map();
 const _cluePhotoCache = new Map();
 
 export const CLUE_PHOTO_PATHS = Object.freeze({
-  'clue-vet-dao-nguc': '/textures/clues/clue-vet-dao-nguc.jpg',
-  'clue-vet-mau-ao-chi': '/textures/clues/clue-vet-mau-ao-chi.jpg',
-  'clue-sac-mat-tu-thi': '/textures/clues/clue-sac-mat-tu-thi.jpg',
-  'clue-de-giay-kho': '/textures/clues/clue-de-giay-kho.jpg',
-  'clue-vet-hoen-tu-thi': '/textures/clues/clue-vet-hoen-tu-thi.jpg',
-  'clue-tu-the-co-cung': '/textures/clues/clue-tu-the-co-cung.jpg',
-  'clue-dan-cho-ba-kien': '/textures/clues/clue-dan-cho-ba-kien.jpg',
-  'clue-ba-la-ngon-bep': '/textures/clues/clue-ba-la-ngon-bep.jpg',
-  'clue-chi-to-hoa-hien': '/textures/clues/clue-chi-to-hoa-hien.jpg',
-  'clue-khay-thuoc-phien': '/textures/clues/clue-khay-thuoc-phien.jpg',
-  'clue-guoc-moc-ba-ba': '/textures/clues/clue-guoc-moc-ba-ba.jpg',
-  'clue-ao-lua-so-no-buong': '/textures/clues/clue-ao-lua-so-no-buong.jpg',
-  'clue-don-thuoc-lang-ky': '/textures/clues/clue-don-thuoc-lang-ky.jpg',
-  'clue-dong-bac-tu-lang': '/textures/clues/clue-dong-bac-tu-lang.jpg',
-  'clue-dau-chan-doi-tao': '/textures/clues/clue-dau-chan-doi-tao.jpg',
-  'clue-goi-ba-lao-hac': '/textures/clues/clue-goi-ba-lao-hac.jpg',
-  'clue-sach-duoc-ong-giao': '/textures/clues/clue-sach-duoc-ong-giao.jpg',
-  'clue-vet-keo-ben-do': '/textures/clues/clue-vet-keo-ben-do.jpg',
-  'clue-vo-dao-hau-cung': '/textures/clues/clue-vo-dao-hau-cung.jpg',
+  'clue-vet-dao-nguc': '/textures/clues/clue-vet-dao-nguc.jpg?v=3d2',
+  'clue-vet-mau-ao-chi': '/textures/clues/clue-vet-mau-ao-chi.jpg?v=3d2',
+  'clue-sac-mat-tu-thi': '/textures/clues/clue-sac-mat-tu-thi.jpg?v=3d2',
+  'clue-de-giay-kho': '/textures/clues/clue-de-giay-kho.jpg?v=3d2',
+  'clue-vet-hoen-tu-thi': '/textures/clues/clue-vet-hoen-tu-thi.jpg?v=3d2',
+  'clue-tu-the-co-cung': '/textures/clues/clue-tu-the-co-cung.jpg?v=3d2',
+  'clue-dan-cho-ba-kien': '/textures/clues/clue-dan-cho-ba-kien.jpg?v=3d2',
+  'clue-ba-la-ngon-bep': '/textures/clues/clue-ba-la-ngon-bep.jpg?v=3d2',
+  'clue-chi-to-hoa-hien': '/textures/clues/clue-chi-to-hoa-hien.jpg?v=3d2',
+  'clue-khay-thuoc-phien': '/textures/clues/clue-khay-thuoc-phien.jpg?v=3d2',
+  'clue-guoc-moc-ba-ba': '/textures/clues/clue-guoc-moc-ba-ba.jpg?v=3d2',
+  'clue-ao-lua-so-no-buong': '/textures/clues/clue-ao-lua-so-no-buong.jpg?v=3d2',
+  'clue-don-thuoc-lang-ky': '/textures/clues/clue-don-thuoc-lang-ky.jpg?v=3d2',
+  'clue-dong-bac-tu-lang': '/textures/clues/clue-dong-bac-tu-lang.jpg?v=3d2',
+  'clue-dau-chan-doi-tao': '/textures/clues/clue-dau-chan-doi-tao.jpg?v=3d2',
+  'clue-goi-ba-lao-hac': '/textures/clues/clue-goi-ba-lao-hac.jpg?v=3d2',
+  'clue-sach-duoc-ong-giao': '/textures/clues/clue-sach-duoc-ong-giao.jpg?v=3d2',
+  'clue-vet-keo-ben-do': '/textures/clues/clue-vet-keo-ben-do.jpg?v=3d2',
+  'clue-vo-dao-hau-cung': '/textures/clues/clue-vo-dao-hau-cung.jpg?v=3d2',
 });
 
-export const WASHED_SILK_PHOTO_PATH = '/textures/clues/clue-chi-to-hoa-hien-washed.jpg';
+export const WASHED_SILK_PHOTO_PATH = '/textures/clues/clue-chi-to-hoa-hien-washed.jpg?v=3d2';
+
+export const SUSPECT_PORTRAIT_PATHS = Object.freeze({
+  'npc-ba-ba': '/textures/suspects/npc-ba-ba.jpg?v=3d2',
+  'npc-doi-tao': '/textures/suspects/npc-doi-tao.jpg?v=3d2',
+  'npc-tu-lang': '/textures/suspects/npc-tu-lang.jpg?v=3d2',
+  'npc-lang-ky': '/textures/suspects/npc-lang-ky.jpg?v=3d2',
+  'npc-lao-hac': '/textures/suspects/npc-lao-hac.jpg?v=3d2',
+  'npc-ong-giao': '/textures/suspects/npc-ong-giao.jpg?v=3d2',
+  'npc-lao-lai-do': '/textures/suspects/npc-lao-lai-do.jpg?v=3d2',
+  'npc-ong-tu-dinh': '/textures/suspects/npc-ong-tu-dinh.jpg?v=3d2',
+  'npc-ba-hang-nuoc': '/textures/suspects/npc-ba-hang-nuoc.jpg?v=3d2',
+});
+
+export const AVAILABLE_SUSPECT_PORTRAIT_KEYS = Object.freeze(
+  new Set(Object.keys(SUSPECT_PORTRAIT_PATHS))
+);
+
+const _suspectPhotoCache = new Map();
 
 // Manifest of clue photo assets currently present under `/textures/clues/`.
 // Clues not yet listed fall back instantaneously to the procedural Canvas 2D
 // renderer with zero 404 console noise. Add keys here as Wave 2 photos land.
 export const AVAILABLE_CLUE_PHOTO_KEYS = Object.freeze(
   new Set([
+    'clue-vet-dao-nguc',
+    'clue-vet-mau-ao-chi',
+    'clue-sac-mat-tu-thi',
+    'clue-de-giay-kho',
+    'clue-vet-hoen-tu-thi',
     'clue-tu-the-co-cung',
+    'clue-dan-cho-ba-kien',
+    'clue-ba-la-ngon-bep',
     'clue-chi-to-hoa-hien',
+    'clue-chi-to-hoa-hien:washed',
     'clue-khay-thuoc-phien',
     'clue-guoc-moc-ba-ba',
+    'clue-ao-lua-so-no-buong',
+    'clue-don-thuoc-lang-ky',
+    'clue-dong-bac-tu-lang',
     'clue-dau-chan-doi-tao',
     'clue-goi-ba-lao-hac',
     'clue-sach-duoc-ong-giao',
@@ -59,8 +88,8 @@ const PHOTO_CALLOUTS = Object.freeze({
     ['Cặn dưới đáy chén', false],
   ],
   'clue-sac-mat-tu-thi': [
-    ['Móng tay tím bầm', true],
     ['Vành môi tím', true],
+    ['Sắc mặt tím tái', false],
   ],
   'clue-de-giay-kho': [
     ['Chỉ gai khô', false],
@@ -116,7 +145,7 @@ const PHOTO_CALLOUTS = Object.freeze({
   ],
   'clue-goi-ba-lao-hac': [
     ['Gói giấy bản', true],
-    ['Bột trắng', false],
+    ['Bột khoáng xám', false],
   ],
   'clue-sach-duoc-ong-giao': [
     ['Trang lá ngón', true],
@@ -246,6 +275,74 @@ export function preloadCluePhoto(clueId, washedSilk = false, onLoaded = null) {
   return null;
 }
 
+export function preloadSuspectPortrait(suspectId, onLoaded = null) {
+  if (typeof Image === 'undefined') return null;
+  const cleanId = String(suspectId || '').replace(/^eco:/, '');
+  if (!AVAILABLE_SUSPECT_PORTRAIT_KEYS.has(cleanId)) return null;
+  const url = SUSPECT_PORTRAIT_PATHS[cleanId];
+  if (!url) return null;
+
+  const existing = _suspectPhotoCache.get(url);
+  if (existing) {
+    if (existing.status === 'loaded' && existing.img && existing.img.naturalWidth > 0) {
+      if (typeof onLoaded === 'function') {
+        try { onLoaded(existing.img, cleanId); } catch (_) {}
+      }
+      return existing.img;
+    }
+    if (existing.status === 'loading' && typeof onLoaded === 'function') {
+      existing.callbacks.add(onLoaded);
+    }
+    return null;
+  }
+
+  const entry = { status: 'loading', img: null, callbacks: new Set() };
+  if (typeof onLoaded === 'function') entry.callbacks.add(onLoaded);
+  _suspectPhotoCache.set(url, entry);
+
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    if (img.naturalWidth > 0) {
+      entry.status = 'loaded';
+      entry.img = img;
+      _portraitCache.delete(cleanId);
+      const cbs = Array.from(entry.callbacks);
+      entry.callbacks.clear();
+      for (const cb of cbs) {
+        try { cb(img, cleanId); } catch (_) {}
+      }
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.dispatchEvent === 'function' &&
+        typeof CustomEvent === 'function'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('clue-plate-loaded', {
+            detail: { suspectId: cleanId, url },
+          })
+        );
+      }
+    } else {
+      entry.status = 'error';
+      entry.callbacks.clear();
+    }
+  };
+  img.onerror = () => {
+    entry.status = 'error';
+    entry.callbacks.clear();
+  };
+  img.src = url;
+  return null;
+}
+
+export function preloadAllSuspectPortraits() {
+  if (typeof Image === 'undefined') return;
+  for (const sid of AVAILABLE_SUSPECT_PORTRAIT_KEYS) {
+    preloadSuspectPortrait(sid);
+  }
+}
+
 export function preloadAllCluePhotos() {
   if (typeof Image === 'undefined') return;
   for (const key of AVAILABLE_CLUE_PHOTO_KEYS) {
@@ -255,6 +352,7 @@ export function preloadAllCluePhotos() {
       preloadCluePhoto(key, false);
     }
   }
+  preloadAllSuspectPortraits();
 }
 
 function drawCoverPhotoInFrame(
@@ -2304,6 +2402,36 @@ export function getSuspectPortraitDataUrl(suspectId) {
   cvs.height = h;
   const ctx = cvs.getContext('2d');
   if (!ctx) return '';
+
+  // Trigger preload & render real in-game 3D suspect mugshot mounted on archival Giấy Dó frame when loaded
+  const photoUrl = SUSPECT_PORTRAIT_PATHS[cleanId];
+  const cachedPhoto = photoUrl ? _suspectPhotoCache.get(photoUrl) : null;
+  if (cachedPhoto && cachedPhoto.status === 'loaded' && cachedPhoto.img && cachedPhoto.img.naturalWidth > 0) {
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 16, w * 0.5, h * 0.5, w * 0.72);
+    bg.addColorStop(0, '#ebe0c6');
+    bg.addColorStop(0.75, '#d7c49e');
+    bg.addColorStop(1, '#b89f74');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    drawCoverPhotoInFrame(ctx, cachedPhoto.img, 8, 8, w - 16, h - 16, {
+      mattePx: 4,
+      showCorners: true,
+      vignetteAlpha: 0.24,
+      warmTintAlpha: 0.05,
+    });
+
+    ctx.strokeStyle = 'rgba(54, 38, 24, 0.58)';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+
+    const url = cvs.toDataURL('image/jpeg', 0.9);
+    _portraitCache.set(cleanId, url);
+    return url;
+  }
+  if (AVAILABLE_SUSPECT_PORTRAIT_KEYS.has(cleanId)) {
+    preloadSuspectPortrait(cleanId);
+  }
 
   const rng = makeRng(`portrait:${cleanId}`);
 

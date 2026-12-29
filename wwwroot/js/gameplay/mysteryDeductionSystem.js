@@ -2506,8 +2506,8 @@ export function createMysteryDeductionController({
       suspicion: +suspicion.toFixed(1),
       deliveredReward,
       message: deliveredReward
-        ? `Đã chợp mắt ${h} giờ trên ổ rơm Lò Gạch (còn ${Math.round(clk.hoursRemaining)}h · Ngày ${clk.dayNumber} · ${clk.watchName}). ${deliveredReward}`
-        : `Đã chợp mắt ${h} giờ trên ổ rơm Lò Gạch (còn ${Math.round(clk.hoursRemaining)}h · Ngày ${clk.dayNumber} · ${clk.watchName}). Nồi Cháo Hành nóng của Thị Nở đã bốc khói bên bếp tro!`,
+        ? `Đã chợp mắt ${h} giờ trên ổ rơm Lò Gạch (còn ${clk.hoursRemaining.toFixed(1).replace('.', ',')} giờ · Ngày ${clk.dayNumber} · ${clk.watchName}). ${deliveredReward}`
+        : `Đã chợp mắt ${h} giờ trên ổ rơm Lò Gạch (còn ${clk.hoursRemaining.toFixed(1).replace('.', ',')} giờ · Ngày ${clk.dayNumber} · ${clk.watchName}). Nồi Cháo Hành nóng của Thị Nở đã bốc khói bên bếp tro!`,
     };
   }
 
@@ -2525,7 +2525,7 @@ export function createMysteryDeductionController({
     return {
       ok: true,
       remaining: inventory.dogBaits,
-      message: `Đã ném nắm cơm nguội trộn mỡ ra xa (còn ${inventory.dogBaits} nắm) — lũ chó săn lập tức cụp đuôi chạy lại chúi mũi ăn suốt 24 giây!`,
+      message: `Đã ném cơm nguội (còn ${inventory.dogBaits} nắm). Mồi dụ chó có tác dụng trong 24 giây.`,
     };
   }
 
@@ -2565,7 +2565,7 @@ export function createMysteryDeductionController({
       calmedWatchmen: true,
       sobriety: +sobriety.toFixed(1),
       message:
-        'Chí Phèo lăn kềnh ra vệ đường gạch gào hát lè nhè sặc mùi rượu đế — đám tuần đinh nhổ bãi nước bọt chửi "Lại thằng Chí say vạ vật!" rồi hạ gậy quay lưng bỏ đi!',
+        'Chí loạng choạng, lè nhè hát như người say.',
     };
   }
 
@@ -2697,6 +2697,7 @@ export function createMysteryDeductionController({
     if (trial.ended || trial.active) return { ok: false, endingId: trial.endingId, trueGameOver: trial.ended };
     // A clock or suspicion limit ends the run without a second capture penalty.
     const limitReached = reason === 'timeout_72h' || reason === 'suspicion_100';
+    const previousSuspicion = suspicion;
     const nextSusp = limitReached ? suspicion : suspicion + CAPTURE_SUSPICION;
     const nextHours = limitReached ? hoursRemaining : hoursRemaining - 6.0;
 
@@ -2721,7 +2722,7 @@ export function createMysteryDeductionController({
         message:
           endReason === 'timeout_72h'
             ? 'Hết sạch 72 giờ giao ước! Cụ Bá Kiến phát lệnh đóng Gông Gỗ Lim giải Chí Phèo lên phủ!'
-            : 'Độ Nghi Ngờ chạm đỉnh 100%! Cả làng Vũ Đại vây bắt đóng Gông Gỗ Lim lên cổ Chí Phèo!',
+            : `Nghi ngờ: ${Math.round(previousSuspicion)}% → 100%. Cả làng vây bắt Chí Phèo!`,
       };
     }
 
@@ -2785,7 +2786,7 @@ export function createMysteryDeductionController({
     const clk = computeClockMeta(hoursRemaining);
     const zone = getSobrietyZone(sobriety);
     const statusChips = [
-      `⏳ Còn ${Math.ceil(clk.hoursRemaining)}h · Đêm ${clk.dayNumber} · ${clk.watchName}`,
+      `⏳ Còn ${clk.hoursRemaining.toFixed(1).replace('.', ',')} giờ · Ngày ${clk.dayNumber} · ${clk.watchName}`,
       `🍶 ${getSobrietyZoneLabel(zone)}`,
       `👁 Nghi ngờ ${Math.round(suspicion)}%`,
     ];
@@ -3621,7 +3622,9 @@ export function createMysteryDeductionController({
     presentEvidenceToNpc, witnessChallenge,
     getZones: () => MYSTERY_ZONES,
     storyState, chooseStory, storyTalk, escapeVillage, exportRun, restoreRun,
-    leaveScene() { return !story.opening && chooseStory('flee'); },
+    // A forced return to the kiln ends the opening without a voluntary flight.
+    // softFailCount also survives reload, unlike a one-frame teleport flag.
+    leaveScene() { return !story.opening && !softFailCount && chooseStory('flee'); },
     getExperiments: () => MYSTERY_EXPERIMENT_LIST,
     getLogicGates: () => MYSTERY_LOGIC_GATES,
     getTrialRounds: () => MYSTERY_TRIAL_ROUNDS,

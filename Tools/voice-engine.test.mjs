@@ -490,6 +490,125 @@ test('voiceEngine: falls back to SpeechSynthesis with vi-VN voice when audio fil
   assert.ok(cancelCount >= 1);
 });
 
+test('voiceEngine: never speaks Vietnamese text with an English OS voice and resolves ambient/warning aliases to studio mp3', async () => {
+  const manifest = {
+    'npc-ba-ban-rong-greet': {
+      speakerId: 'npc-ba-ban-rong',
+      category: 'greeting',
+      text: 'Này anh Chí, mua chén trà nóng...',
+      url: '/audio/voices/npc-ba-ban-rong/npc-ba-ban-rong-greet.mp3',
+      durationSec: 4.5,
+    },
+    'npc-ba-ban-rong-warn': {
+      speakerId: 'npc-ba-ban-rong',
+      category: 'warning',
+      text: 'Hễ nhặt được tang vật gì...',
+      url: '/audio/voices/npc-ba-ban-rong/npc-ba-ban-rong-warn.mp3',
+      durationSec: 4.1,
+    },
+  };
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/audio/voices/npc-ba-ban-rong/npc-ba-ban-rong-greet.mp3': { bytes: [1, 2, 3, 4] },
+    '/audio/voices/npc-ba-ban-rong/npc-ba-ban-rong-warn.mp3': { bytes: [5, 6, 7, 8] },
+  });
+  const { ctx } = createMockAudioContext();
+
+  const spokenUtterances = [];
+  const englishOnlySynth = {
+    getVoices() {
+      return [
+        { name: 'Microsoft David Desktop - English (United States)', lang: 'en-US', voiceURI: 'en-US-David' },
+        { name: 'Microsoft Zira Desktop - English (United States)', lang: 'en-US', voiceURI: 'en-US-Zira' },
+      ];
+    },
+    speak(utt) {
+      spokenUtterances.push(utt);
+    },
+    cancel() {},
+  };
+  class MockUtterance {
+    constructor(text) {
+      this.text = text;
+      this.lang = '';
+      this.voice = null;
+    }
+  }
+
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    fetchImpl,
+    speechSynthesisImpl: englishOnlySynth,
+    SpeechSynthesisUtteranceImpl: MockUtterance,
+  });
+
+  // Dynamic ambient line for Bà Bán Rong resolves to her studio Vietnamese greeting .mp3
+  const ambientRes = await engine.speakText('npc-ba-ban-rong', 'Bánh đa kê đây, ai mua chè xanh không?', {
+    category: 'ambient',
+  });
+  assert.equal(ambientRes.played, true);
+  assert.equal(ambientRes.mode, 'file');
+  assert.equal(ambientRes.lineId, 'npc-ba-ban-rong-greet');
+  assert.equal(spokenUtterances.length, 0);
+
+  // Speaker with NO matching studio file must NEVER speak through English-only SpeechSynthesis
+  const fallbackRes = await engine.speakText('npc-lang-ky', 'Câu thoại động chưa thu âm');
+  assert.equal(fallbackRes.played, false);
+  assert.equal(fallbackRes.mode, 'none');
+  assert.equal(spokenUtterances.length, 0);
+});
+
+test('voiceEngine: hard-culls spatial NPC voices outside maxDistance (no ducking) and fades to zero as listener walks away', async () => {
+  const manifest = {
+    'npc-ba-hang-nuoc-greet': {
+      speakerId: 'npc-ba-hang-nuoc',
+      category: 'greeting',
+      text: 'Ối giời ơi, bác Chí đấy ư?!',
+      url: '/audio/voices/npc-ba-hang-nuoc/npc-ba-hang-nuoc-greet.mp3',
+      durationSec: 4.5,
+    },
+  };
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/audio/voices/npc-ba-hang-nuoc/npc-ba-hang-nuoc-greet.mp3': { bytes: [1, 2, 3, 4] },
+  });
+  const { ctx } = createMockAudioContext();
+
+  const listener = { x: 0, y: 1.6, z: 0 };
+  const duckEvents = [];
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    getListenerPos: () => listener,
+    onDuckingChange: (d) => duckEvents.push(d),
+    fetchImpl,
+  });
+
+  // 20m away (> 11m default npcVoice maxDistance) -> culled immediately, zero ducking!
+  const farRes = await engine.speakText('npc-ba-hang-nuoc', 'Chè tươi đây!', {
+    category: 'ambient',
+    worldPos: { x: 20, y: 1.5, z: 0 },
+  });
+  assert.equal(farRes.played, false);
+  assert.equal(farRes.mode, 'out-of-range');
+  assert.deepEqual(duckEvents, []);
+  assert.equal(engine.isSpeaking(), false);
+
+  // 3m away (< 11m) -> plays normally
+  const nearRes = await engine.speakText('npc-ba-hang-nuoc', 'Chè tươi đây!', {
+    category: 'ambient',
+    worldPos: { x: 3, y: 1.5, z: 0 },
+  });
+  assert.equal(nearRes.played, true);
+  assert.equal(nearRes.mode, 'file');
+  assert.equal(engine.isSpeaking(), true);
+
+  // Player walks far away (15m > 11m + 1m) mid-sentence -> hard stops & clears ducking!
+  listener.x = 18;
+  engine.updateSpatialListener(listener);
+  assert.equal(engine.isSpeaking(), false);
+  assert.equal(duckEvents[duckEvents.length - 1], false);
+});
+
 test('voiceEngine: degrades gracefully with zero errors when both AudioContext and SpeechSynthesis are absent', async () => {
   const duckEvents = [];
   const engine = createVoiceEngine({

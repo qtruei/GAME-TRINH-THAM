@@ -617,9 +617,10 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
     if (!script || !npc) return finish();
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36,1,0.05,60);
     const actors = [];
-    const baseB0 = id === 'public-trial' ? 2.7 : beatSeconds;
-    const baseB1 = id === 'public-trial' ? 3.5 : beatSeconds;
-    const baseB2 = id === 'public-trial' ? 3.1 : 4.4;
+    const isTrialIntro = id === 'public-trial' || id === 'trial-wrong-rebuttal';
+    const baseB0 = isTrialIntro ? 2.7 : beatSeconds;
+    const baseB1 = isTrialIntro ? 3.5 : beatSeconds;
+    const baseB2 = isTrialIntro ? 3.1 : 4.4;
     const lineId = resolveBeatVoice(script, id, 2)?.lineId || ENDING_VOICE_LINE_MAP[id] || null;
     const beat0Dur = resolveBeatDuration(script, id, 0, baseB0);
     const beat1Dur = resolveBeatDuration(script, id, 1, baseB1);
@@ -697,7 +698,8 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
         overlay.dataset.shot = String(beat);
         get('b').textContent = script.lines[beat][0];
         get('p').textContent = script.lines[beat][1];
-        if (f.id === 'public-trial' && beat === 0) audio.playVictoryCommunalDrum?.();
+        if ((f.id === 'public-trial' || f.id === 'trial-wrong-rebuttal') && beat === 0) audio.playVictoryCommunalDrum?.();
+        else if (f.id === 'trial-wrong-rebuttal' && beat === 2) audio.playCaptureClubThud?.();
         else if (script.set === 'river') audio.playWaterSplash?.(0.42);
         else if (beat === 0) audio.playBambooMoAlarm?.();
         else if (beat === 2 && script.prop === 'seal') audio.playCaptureClubThud?.();
@@ -769,7 +771,7 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
       for (let i=0;i<actors.length;i++) {
         const mood = ['ba-kien','truong-tuan','doi-tao'].includes(script.cast[i]) ? -0.23 :
           (script.prop === 'fire' || script.prop === 'coins') ? 0.21 : 0.91;
-        actors[i].update(t,dt,beat===1-i,f.id === 'public-trial' ? 0.08 : mood,
+        actors[i].update(t,dt,beat===1-i,(f.id === 'public-trial' || f.id === 'trial-wrong-rebuttal') ? 0.08 : mood,
           t - (beat === 0 ? 0 : beat === 1 ? b0End : b1End), ease((t-b1End)/3));
       }
       set.move(t,b1End);
@@ -782,7 +784,7 @@ export function createEndingDirector(renderer, audio, signal, mats, useHighQuali
       const pan = reduced ? 0.5 : ease(u);
       // Cut on the action, keeping the original dialogue and narrator timeline.
       const insert = !reduced && (
-        (f.id === 'public-trial' && beat === 2) ||
+        ((f.id === 'public-trial' || f.id === 'trial-wrong-rebuttal') && beat === 2) ||
         (script.prop === 'stocks' && t >= 2.2 && t < 3.85) ||
         (script.prop === 'seal' && t >= b1End && t < b1End+1.8) ||
         (['coins','bowl','paper','fire'].includes(script.prop) && beat === 2 && u < 0.29)

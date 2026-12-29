@@ -473,7 +473,7 @@ export class PlayerCapsuleController {
     return best;
   }
 
-  toggleRowing(camera) {
+  toggleRowing(camera, aimedBoat = null) {
     if (this.rowingBoat) {
       const b = this.rowingBoat;
       this.rowingBoat = null;
@@ -486,7 +486,7 @@ export class PlayerCapsuleController {
       return { rowing: false, boat: b };
     }
 
-    const candidate = this.standingBoat || this.findNearbyBoat(3.8);
+    const candidate = aimedBoat || this.standingBoat || this.findNearbyBoat(3.8);
     if (!candidate) return null;
 
     this.rowingBoat = candidate;
@@ -811,6 +811,9 @@ export class PlayerCapsuleController {
         capsuleHeight,
         PLAYER_CONFIG.collisionRadius
       );
+      if (inDeepSwim) {
+        this.registry.resolveSwimmerHull(resolved, this.footY, PLAYER_CONFIG.collisionRadius);
+      }
       this.x = resolved.x;
       this.z = resolved.z;
       if (resolved.softBumpOwnerId) {

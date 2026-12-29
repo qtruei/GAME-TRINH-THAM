@@ -788,21 +788,123 @@
 
 /* =========================================================================
    STATE 2: BOOT MODE — LOADING (0%..99%)
-   Pure AAA Cinematic Loading Bar Only (Resident Evil / Alan Wake 2 / RDR2)
+   AAA Folk-Horror Cinematic Backdrop + Subtle Crossfade & Ken Burns Drift
    ========================================================================= */
+@keyframes bootKenBurnsDrift {
+  0% {
+    transform: scale(1.02) translate3d(0%, 0%, 0);
+  }
+  100% {
+    transform: scale(1.09) translate3d(-1.1%, -0.65%, 0);
+  }
+}
+
+#start-overlay.menu-overlay .boot-loading-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #050404;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 650ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 650ms;
+}
+
+#start-overlay.menu-overlay.is-boot-mode:not(.is-boot-ready) .boot-loading-stage {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 320ms ease-out, visibility 0s linear 0s;
+}
+
+#start-overlay.menu-overlay .boot-loading-slide {
+  position: absolute;
+  inset: -2%;
+  background-size: cover;
+  background-position: center 44%;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transform: scale(1.02) translate3d(0, 0, 0);
+  transition: opacity 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+#start-overlay.menu-overlay .boot-loading-slide.is-layer-a {
+  background-image: url('/textures/ui/loading-ben-do.webp?v=h3');
+}
+
+#start-overlay.menu-overlay .boot-loading-slide.is-active {
+  opacity: 1;
+  animation: bootKenBurnsDrift 14s ease-out forwards;
+}
+
+#start-overlay.menu-overlay:not(.is-boot-mode) .boot-loading-slide,
+#start-overlay.menu-overlay.is-boot-ready .boot-loading-slide {
+  animation: none;
+}
+
+#start-overlay.menu-overlay .boot-loading-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(6, 5, 5, 0.04) 24%, rgba(3, 3, 4, 0.72) 100%),
+    linear-gradient(
+      180deg,
+      rgba(5, 4, 4, 0.62) 0%,
+      rgba(5, 4, 4, 0.08) 18%,
+      rgba(5, 4, 4, 0.06) 62%,
+      rgba(5, 4, 4, 0.74) 84%,
+      rgba(4, 3, 3, 0.94) 100%
+    );
+}
+
+#start-overlay.menu-overlay .boot-loading-caption {
+  position: absolute;
+  top: clamp(20px, 4vh, 36px);
+  left: clamp(22px, 4vw, 44px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: min(460px, 84vw);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92);
+}
+
+#start-overlay.menu-overlay .boot-loading-kicker {
+  font-family: var(--font-sans);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(230, 194, 126, 0.86);
+}
+
+#start-overlay.menu-overlay .boot-loading-scene-title {
+  font-family: var(--font-serif);
+  font-size: clamp(0.95rem, 1.45vw, 1.15rem);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: rgba(242, 230, 207, 0.92);
+  transition: opacity 420ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #start-overlay.menu-overlay .boot-loading-slide.is-active {
+    animation: none;
+    transform: none;
+  }
+}
+
 #start-overlay.menu-overlay.is-boot-mode:not(.is-boot-ready) {
-  background: radial-gradient(
-    ellipse at 50% 42%,
-    rgba(16, 12, 8, 0.84) 0%,
-    rgba(6, 4, 3, 0.98) 76%
-  );
-  backdrop-filter: blur(4px);
+  background: #050404;
+  backdrop-filter: none;
   align-items: flex-end;
   justify-content: center;
-  padding: 24px clamp(24px, 5vw, 64px) clamp(44px, 9vh, 88px);
+  padding: 24px clamp(24px, 5vw, 64px) clamp(38px, 7.5vh, 76px);
 }
 
 #start-overlay.menu-overlay.is-boot-mode:not(.is-boot-ready) .menu-shell {
+  position: relative;
+  z-index: 2;
   width: min(560px, 88vw);
   height: auto;
   display: flex;
@@ -839,21 +941,22 @@
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 10px;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   letter-spacing: 0.02em;
-  color: var(--menu-text-secondary);
+  color: rgba(242, 230, 207, 0.92);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
 }
 
 #start-overlay.menu-overlay.is-boot-mode #loading-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--menu-text-secondary);
+  color: rgba(242, 230, 207, 0.92);
 }
 
 #start-overlay.menu-overlay.is-boot-mode #loading-percent {
   font-family: var(--font-sans);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--menu-brass-bright);
@@ -864,16 +967,18 @@
 #start-overlay.menu-overlay.is-boot-mode .loading-track {
   position: relative;
   width: 100%;
-  height: 2px;
-  background: rgba(242, 230, 207, 0.14);
+  height: 3px;
+  background: rgba(242, 230, 207, 0.16);
   border: none;
   overflow: visible;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.85);
 }
 
 #start-overlay.menu-overlay.is-boot-mode .loading-bar {
   position: relative;
   height: 100%;
-  background: linear-gradient(90deg, var(--menu-vermilion) 0%, var(--menu-brass-bright) 100%);
+  background: linear-gradient(90deg, #9e2b1b 0%, #d47b34 55%, var(--menu-brass-bright) 100%);
+  box-shadow: 0 0 10px rgba(212, 123, 52, 0.45);
   transition: width 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1433,3 +1538,21 @@ html.is-mobile-touch #start-overlay.menu-overlay.is-boot-mode.is-boot-ready #btn
 
 #start-overlay.menu-overlay:not(.is-boot-mode) :is(.menu-rail-meta,.menu-panel-kicker,.hero-subtitle,.menu-synopsis-block,.menu-footer-stamp,.menu-zone-desc),
 #start-overlay.menu-overlay .menu-brand-copy .eyebrow { display:none; }
+
+/* Keep all seven pause actions reachable on short landscape touch screens. */
+@media (orientation: landscape) and (max-height: 440px) {
+  html.is-mobile-touch #start-overlay.menu-overlay:not(.is-boot-mode) .menu-rail {
+    display: grid;
+    grid-template-rows: repeat(7, minmax(36px, 1fr));
+    gap: 2px;
+    padding-block: 2px;
+    overflow-y: auto;
+  }
+  html.is-mobile-touch #start-overlay.menu-overlay:not(.is-boot-mode) .menu-rail-divider { display: none; }
+  html.is-mobile-touch #start-overlay.menu-overlay:not(.is-boot-mode) .menu-rail > button.menu-rail-btn {
+    height: 100%;
+    min-height: 36px;
+    margin: 0;
+    padding-block: 3px;
+  }
+}

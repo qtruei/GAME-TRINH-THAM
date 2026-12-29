@@ -98,7 +98,7 @@ function injectCoreFallbackStyles() {
     .mobile-joy-zone {
       position: fixed;
       left: 0;
-      top: calc(98px + env(safe-area-inset-top, 0px));
+      top: calc(72px + env(safe-area-inset-top, 0px));
       bottom: 0;
       width: 44vw;
       pointer-events: auto;
@@ -107,7 +107,7 @@ function injectCoreFallbackStyles() {
     .mobile-look-zone {
       position: fixed;
       right: 0;
-      top: calc(98px + env(safe-area-inset-top, 0px));
+      top: calc(72px + env(safe-area-inset-top, 0px));
       bottom: 0;
       width: 56vw;
       pointer-events: auto;
@@ -121,131 +121,228 @@ function injectCoreFallbackStyles() {
       width: 100vw;
     }
     .mobile-joy-base {
-      --joy-edge-left: calc(62px + env(safe-area-inset-left, 0px));
-      --joy-edge-bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+      --joy-edge-left: calc(58px + env(safe-area-inset-left, 0px));
+      --joy-edge-bottom: calc(58px + env(safe-area-inset-bottom, 0px));
       position: fixed;
-      left: calc(28px + env(safe-area-inset-left, 0px));
-      bottom: calc(26px + env(safe-area-inset-bottom, 0px));
-      width: 112px;
-      height: 112px;
+      left: calc(24px + env(safe-area-inset-left, 0px));
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      width: 104px;
+      height: 104px;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(26, 20, 14, 0.42) 0%, rgba(15, 12, 9, 0.72) 100%);
-      border: 1.5px solid rgba(218, 174, 96, 0.52);
-      box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.55);
+      background: transparent;
+      border: 1px solid transparent;
+      box-shadow: none;
+      opacity: 0.28;
       pointer-events: none;
       contain: layout paint;
+      transition: opacity 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+    .mobile-joy-base.is-touching {
+      opacity: 0.9;
+      background: radial-gradient(circle, rgba(22, 16, 12, 0.34) 0%, rgba(12, 9, 7, 0.58) 100%);
+      border-color: rgba(232, 200, 142, 0.36);
+      box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.45);
     }
     .mobile-joy-base.is-sprinting {
-      border-color: rgba(245, 186, 81, 0.95);
-      box-shadow: 0 0 14px rgba(223, 176, 91, 0.35), inset 0 0 14px rgba(158, 56, 38, 0.35);
+      opacity: 0.96;
+      border-color: rgba(245, 194, 98, 0.92);
+      box-shadow: 0 0 14px rgba(235, 178, 86, 0.32), inset 0 0 12px rgba(158, 56, 38, 0.3);
     }
     .mobile-joy-knob {
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 46px;
-      height: 46px;
-      margin-left: -23px;
-      margin-top: -23px;
+      width: 14px;
+      height: 14px;
+      margin-left: -7px;
+      margin-top: -7px;
       border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, rgba(228, 184, 104, 0.92), rgba(92, 62, 28, 0.94));
-      border: 1.5px solid rgba(248, 224, 172, 0.88);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+      background: rgba(235, 206, 152, 0.72);
+      border: 1px solid rgba(250, 232, 192, 0.55);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
       will-change: transform;
+      transition: width 0.14s ease, height 0.14s ease, margin 0.14s ease, background 0.14s ease;
+    }
+    .mobile-joy-base.is-touching .mobile-joy-knob {
+      width: 40px;
+      height: 40px;
+      margin-left: -20px;
+      margin-top: -20px;
+      background: radial-gradient(circle at 35% 35%, rgba(228, 192, 124, 0.86), rgba(96, 70, 38, 0.88));
+      border: 1.5px solid rgba(248, 224, 172, 0.82);
     }
     .mobile-action-cluster {
       position: fixed;
-      right: calc(18px + env(safe-area-inset-right, 0px));
-      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-      z-index: 20;
+      right: calc(16px + env(safe-area-inset-right, 0px));
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      z-index: 22;
       display: flex;
+      flex-direction: column;
       align-items: flex-end;
-      gap: 10px;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .mobile-action-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       pointer-events: none;
     }
     .mobile-seal-btn {
       pointer-events: auto;
       touch-action: manipulation;
-      min-width: 50px;
-      min-height: 50px;
-      border-radius: 50%;
+      min-width: 44px;
+      min-height: 44px;
+      border-radius: 999px;
       display: inline-flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 1px;
-      padding: 6px;
-      color: #efe4ce;
-      background: rgba(18, 14, 10, 0.88);
-      border: 1.5px solid rgba(196, 154, 82, 0.66);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.58);
+      gap: 6px;
+      padding: 0 12px;
+      color: #f3e4c8;
+      background: rgba(14, 10, 8, 0.56);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      border: 1px solid rgba(236, 210, 162, 0.30);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
       font-family: inherit;
-      font-size: 0.64rem;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
-    .mobile-seal-btn.is-active {
-      background: rgba(112, 68, 24, 0.94);
-      border-color: #f5c972;
-      color: #fff6e3;
+    .mobile-seal-btn.is-omni {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      color: rgba(180, 164, 138, 0.78);
+    }
+    .mobile-seal-btn.is-omni.is-active {
+      color: #f5cc7d;
+      background: rgba(14, 10, 8, 0.62);
+      border-color: rgba(242, 204, 134, 0.56);
+    }
+    .mobile-omni-crouch-dot {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #e58e52;
+      box-shadow: 0 0 6px rgba(229, 142, 82, 0.85);
+      opacity: 0;
+      transform: scale(0.5);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      pointer-events: none;
+    }
+    .mobile-seal-btn.is-omni.is-crouched .mobile-omni-crouch-dot {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .mobile-seal-btn.is-drawer-toggle {
+      width: 34px;
+      min-width: 34px;
+      height: 44px;
+      padding: 0;
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      color: rgba(236, 216, 180, 0.68);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    .mobile-seal-btn.is-drawer-toggle.is-active {
+      background: rgba(168, 104, 38, 0.48);
+      border-color: rgba(244, 204, 132, 0.85);
+      color: #fff4dd;
     }
     .mobile-seal-btn.is-interact {
-      min-width: 64px;
-      min-height: 64px;
-      padding: 8px 10px;
-      border-radius: 32px;
-      background: rgba(158, 56, 38, 0.95);
-      border: 1.5px solid #f4c873;
-      color: #fff8eb;
-      font-size: 0.72rem;
+      height: 44px;
+      min-height: 44px;
+      padding: 0 18px;
+      max-width: min(46vw, 240px);
+      background: rgba(14, 10, 8, 0.64);
+      border: 1.25px solid rgba(244, 206, 136, 0.88);
+      box-shadow: 0 0 16px rgba(235, 174, 82, 0.22), 0 4px 16px rgba(0, 0, 0, 0.52);
+      color: #fbf0da;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .mobile-seal-btn.is-active {
+      background: rgba(154, 94, 34, 0.52);
+      border-color: rgba(246, 206, 132, 0.92);
+      color: #fff6e3;
     }
     .mobile-seal-btn.is-cooldown {
       opacity: 0.44;
       filter: saturate(0.45);
     }
-    html.is-mobile-touch .mobile-action-cluster .is-interact {
-      position: absolute;
-      right: 0;
-      bottom: calc(100% + 10px);
-      width: max-content;
-      max-width: min(42vw, 224px);
-      flex-direction: row;
-      gap: 7px;
-      padding: 9px 14px;
-      border-radius: 24px;
-      font-size: 12px;
-      line-height: 1.35;
-    }
     .mobile-interact-text {
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
       overflow: hidden;
-      white-space: normal;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .mobile-seal-btn.is-interact svg { flex: none; }
+    .mobile-quick-drawer {
+      display: none;
+      pointer-events: auto;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 5px;
+      max-width: min(84vw, 490px);
+      padding: 6px 8px;
+      border-radius: 24px;
+      background: rgba(14, 10, 8, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(236, 210, 162, 0.32);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.62);
+    }
+    .mobile-quick-drawer.is-open {
+      display: flex;
+    }
+    .mobile-drawer-btn {
+      pointer-events: auto;
+      touch-action: manipulation;
+      height: 36px;
+      min-width: 36px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: rgba(255, 245, 224, 0.06);
+      color: #f2e4c8;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mobile-drawer-btn.is-active {
+      background: rgba(168, 104, 38, 0.52);
+      border-color: rgba(244, 204, 132, 0.88);
+      color: #fff6e3;
+    }
+    .mobile-drawer-btn:active {
+      transform: scale(0.93);
+    }
+    .mobile-drawer-belt-host {
+      display: contents;
+    }
     @media (max-height: 430px) {
       html.is-mobile-touch .mobile-joy-base {
-        width: 96px;
-        height: 96px;
+        width: 92px;
+        height: 92px;
         left: calc(18px + env(safe-area-inset-left, 0px));
         bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-      }
-      html.is-mobile-touch .mobile-joy-knob {
-        width: 40px;
-        height: 40px;
-        margin-left: -20px;
-        margin-top: -20px;
       }
       html.is-mobile-touch .mobile-action-cluster {
         bottom: calc(12px + env(safe-area-inset-bottom, 0px));
         right: calc(12px + env(safe-area-inset-right, 0px));
-        gap: 7px;
-      }
-      html.is-mobile-touch .mobile-seal-btn {
-        min-width: 46px;
-        min-height: 46px;
-        font-size: 0.62rem;
       }
     }
     .mobile-sens-control {
@@ -385,34 +482,40 @@ export function createMobileControls({
       </div>
       <div class="mobile-look-zone"></div>
       <div class="mobile-action-cluster">
-        <button type="button" class="mobile-seal-btn is-interact hidden" data-mobile-action="interact" aria-label="Tương tác">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3v4M5.6 5.6l2.8 2.8M18.4 5.6l-2.8 2.8M4 13h4m8 0h4M9 21h6l1-7H8l1 7z"/>
-          </svg>
-          <span class="mobile-interact-text">Khám xét</span>
-        </button>
-        <button type="button" class="mobile-seal-btn hidden" data-mobile-action="aerial-exit" aria-label="Về góc nhìn 1:1">
-          <span>1:1</span>
-          <span>Đi bộ</span>
-        </button>
-        <button type="button" class="mobile-seal-btn" data-mobile-action="crouch" aria-label="Cúi bò">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="6" r="2.2"/><path d="M7 15c1.5-2.5 3.5-3.5 5-3.5s3.5 1 5 3.5M8 20h8"/>
-          </svg>
-          <span>Cúi</span>
-        </button>
-        <button type="button" class="mobile-seal-btn" data-mobile-action="jump" aria-label="Nhảy">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="7 13 12 8 17 13"/><line x1="12" y1="8" x2="12" y2="20"/><line x1="6" y1="4" x2="18" y2="4"/>
-          </svg>
-          <span>Nhảy</span>
-        </button>
-        <button type="button" class="mobile-seal-btn is-active" data-mobile-action="lantern" aria-label="Đèn bão">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 4h6M8 7h8l1 6-1 5H8l-1-5 1-6z"/><path d="M12 10.5c1 1.2 1 2.8 0 3.8-1-1-1-2.6 0-3.8z"/>
-          </svg>
-          <span>Đèn</span>
-        </button>
+        <div class="mobile-quick-drawer" role="toolbar" aria-label="Hành động &amp; Túi đồ">
+          <button type="button" class="mobile-drawer-btn" data-mobile-action="crouch" aria-label="Cúi bò">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="6" r="2.2"/><path d="M7 15c1.5-2.5 3.5-3.5 5-3.5s3.5 1 5 3.5M8 20h8"/>
+            </svg>
+            <span>Cúi</span>
+          </button>
+          <button type="button" class="mobile-drawer-btn" data-mobile-action="jump" aria-label="Nhảy">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="7 13 12 8 17 13"/><line x1="12" y1="8" x2="12" y2="20"/><line x1="6" y1="4" x2="18" y2="4"/>
+            </svg>
+            <span>Nhảy</span>
+          </button>
+          <div class="mobile-drawer-belt-host"></div>
+        </div>
+        <div class="mobile-action-row">
+          <button type="button" class="mobile-seal-btn is-interact hidden" data-mobile-action="interact" aria-label="Tương tác">
+            <span class="mobile-interact-text">Khám xét</span>
+          </button>
+          <button type="button" class="mobile-seal-btn hidden" data-mobile-action="aerial-exit" aria-label="Về góc nhìn 1:1">
+            <span>Về đi bộ</span>
+          </button>
+          <button type="button" class="mobile-seal-btn is-omni is-active" data-mobile-action="omni" aria-label="Đèn bão (chạm đúp: Cúi, giữ: mở khay)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 4h6M8 7h8l1 6-1 5H8l-1-5 1-6z"/><path d="M12 10.5c1 1.2 1 2.8 0 3.8-1-1-1-2.6 0-3.8z"/>
+            </svg>
+            <span class="mobile-omni-crouch-dot" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="mobile-seal-btn is-drawer-toggle" data-mobile-action="drawer" aria-label="Mở khay lệnh và túi đồ" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/>
+            </svg>
+          </button>
+        </div>
       </div>
     `;
     document.body.appendChild(touchLayer);
@@ -422,12 +525,15 @@ export function createMobileControls({
   const joyBase = touchLayer.querySelector('.mobile-joy-base');
   const joyKnob = touchLayer.querySelector('.mobile-joy-knob');
   const lookZone = touchLayer.querySelector('.mobile-look-zone');
+  const quickDrawer = touchLayer.querySelector('.mobile-quick-drawer');
+  const drawerBeltHost = touchLayer.querySelector('.mobile-drawer-belt-host');
   const btnInteract = touchLayer.querySelector('[data-mobile-action="interact"]');
   const interactTextEl = touchLayer.querySelector('.mobile-interact-text');
   const btnAerialExit = touchLayer.querySelector('[data-mobile-action="aerial-exit"]');
+  const btnOmni = touchLayer.querySelector('[data-mobile-action="omni"]');
+  const btnDrawer = touchLayer.querySelector('[data-mobile-action="drawer"]');
   const btnCrouch = touchLayer.querySelector('[data-mobile-action="crouch"]');
   const btnJump = touchLayer.querySelector('[data-mobile-action="jump"]');
-  const btnLantern = touchLayer.querySelector('[data-mobile-action="lantern"]');
 
   let moveTouchId = null;
   let joyOriginX = 0;
@@ -508,55 +614,105 @@ export function createMobileControls({
     accumAerialZoom = 0;
     if (joyKnob) joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
     if (joyBase) {
-      joyBase.classList.remove('is-sprinting');
+      joyBase.classList.remove('is-sprinting', 'is-touching');
       joyBase.style.left = '';
       joyBase.style.top = '';
       joyBase.style.bottom = '';
     }
   }
 
-  // Move the original controls, keeping their listeners and live inventory counts.
+  // Move live survival belt, notebook & map buttons into the bottom-right ultra-minimal quick drawer
+  // while keeping all existing listeners & live counters intact; restore cleanly on desktop/dispose.
+  const hudRoot = document.getElementById('hud');
+  const zoneCard = hudRoot?.querySelector('.zone-card');
+  const stealthBar = document.getElementById('stealth-hud-bar');
   const belt = document.getElementById('survival-belt');
+  const notebookButton = document.getElementById('btn-notebook');
   const mapButton = document.getElementById('btn-map');
   const menuButton = document.getElementById('btn-pause-menu');
   const beltParent = belt?.parentElement;
-  const bagButton = document.createElement('button');
-  bagButton.type = 'button';
-  bagButton.id = 'btn-quick-bag';
-  bagButton.className = 'status-pill interactive-pill';
-  bagButton.textContent = 'Túi';
-  bagButton.setAttribute('aria-controls', 'survival-belt');
-  bagButton.setAttribute('aria-expanded', 'false');
-  let bagMobile = false;
-  function closeBag() {
-    if (!belt?.classList.contains('is-open')) return;
-    belt.classList.remove('is-open');
-    bagButton.setAttribute('aria-expanded', 'false');
+  const statusStack = menuButton?.parentElement;
+  let drawerMounted = false;
+  let peekTimer = 0;
+
+  function setDrawerOpen(open) {
+    const next = Boolean(open);
+    quickDrawer?.classList.toggle('is-open', next);
+    btnDrawer?.classList.toggle('is-active', next);
+    btnDrawer?.setAttribute('aria-expanded', String(next));
+    if (belt) belt.classList.toggle('is-open', next);
   }
-  function quickBag(mobile) {
-    if (mobile === bagMobile || !beltParent || !menuButton || !mapButton) return;
-    closeBag();
-    bagMobile = mobile;
-    if (mobile) {
-      mapButton.before(bagButton);
-      menuButton.after(belt);
-      belt.prepend(mapButton);
-    } else {
-      bagButton.replaceWith(mapButton);
-      beltParent.append(belt);
+  function closeBag() {
+    if (quickDrawer?.classList.contains('is-open') || belt?.classList.contains('is-open')) {
+      setDrawerOpen(false);
     }
   }
-  bagButton.addEventListener('click', () => {
-    const open = belt.classList.toggle('is-open');
-    bagButton.setAttribute('aria-expanded', String(open));
-  }, {signal});
-  document.addEventListener('pointerdown', event => {
-    if (bagMobile && !bagButton.contains(event.target) && !belt.contains(event.target)) closeBag();
-  }, {capture:true,signal});
-  belt?.addEventListener('click', event => {
-    if (bagMobile && event.target.closest('button')) closeBag();
-  }, {capture:true,signal});
-  window.addEventListener('blur', closeBag, {signal});
+  function closePeek() {
+    clearTimeout(peekTimer);
+    peekTimer = 0;
+    hudRoot?.classList.remove('is-mobile-peek');
+  }
+  function togglePeek() {
+    if (!touchActive || !hudRoot) return;
+    const next = !hudRoot.classList.contains('is-mobile-peek');
+    hudRoot.classList.toggle('is-mobile-peek', next);
+    clearTimeout(peekTimer);
+    peekTimer = next ? setTimeout(closePeek, 4800) : 0;
+  }
+
+  function quickBag(mobile) {
+    if (mobile === drawerMounted || !beltParent || !drawerBeltHost) return;
+    closeBag();
+    closePeek();
+    drawerMounted = mobile;
+    if (mobile) {
+      if (belt) drawerBeltHost.append(belt);
+      if (notebookButton) drawerBeltHost.append(notebookButton);
+      if (mapButton) drawerBeltHost.append(mapButton);
+    } else {
+      if (belt) beltParent.append(belt);
+      if (statusStack && menuButton) {
+        if (notebookButton) statusStack.insertBefore(notebookButton, menuButton);
+        if (mapButton) statusStack.insertBefore(mapButton, menuButton);
+      }
+    }
+  }
+
+  const onPeekTap = (e) => {
+    if (!touchActive || hudState.isModalOpen || hudState.isEditorOpen) return;
+    if (e.target.closest('button')) return;
+    e.stopPropagation();
+    togglePeek();
+  };
+  zoneCard?.addEventListener('click', onPeekTap, { signal });
+  stealthBar?.addEventListener('click', onPeekTap, { signal });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!touchActive) return;
+    const t = event.target;
+    if (quickDrawer?.classList.contains('is-open') &&
+        !quickDrawer.contains(t) &&
+        !btnDrawer?.contains(t) &&
+        !btnOmni?.contains(t)) {
+      closeBag();
+    }
+    if (hudRoot?.classList.contains('is-mobile-peek') &&
+        !zoneCard?.contains(t) &&
+        !stealthBar?.contains(t)) {
+      closePeek();
+    }
+  }, { capture: true, signal });
+
+  quickDrawer?.addEventListener('click', (event) => {
+    if (drawerMounted && event.target.closest('button')) {
+      setTimeout(closeBag, 0);
+    }
+  }, { capture: true, signal });
+
+  window.addEventListener('blur', () => {
+    closeBag();
+    closePeek();
+  }, { signal });
 
   function refreshDomVisibility() {
     quickBag(touchActive);
@@ -598,10 +754,15 @@ export function createMobileControls({
       btnCrouch.classList.toggle('is-active', Boolean(hudState.isCrouched));
     }
     if (btnJump) btnJump.classList.toggle('hidden', Boolean(hudState.isAerial));
-    if (btnLantern) {
-      btnLantern.classList.toggle('hidden', Boolean(hudState.isAerial));
-      btnLantern.classList.toggle('is-active', Boolean(hudState.lanternOn));
+    if (btnOmni) {
+      btnOmni.classList.toggle('hidden', Boolean(hudState.isAerial));
+      btnOmni.classList.toggle('is-active', Boolean(hudState.lanternOn));
+      btnOmni.classList.toggle('is-crouched', Boolean(hudState.isCrouched));
     }
+    if (btnDrawer) {
+      btnDrawer.classList.toggle('hidden', Boolean(hudState.isAerial));
+    }
+    if (hudState.isAerial) closeBag();
     if (btnInteract) {
       const showInteract = Boolean(hudState.hasCandidate && !hudState.isAerial);
       btnInteract.classList.toggle('hidden', !showInteract);
@@ -609,7 +770,10 @@ export function createMobileControls({
         const raw = (hudState.promptText || 'Khám xét').trim();
         if (interactTextEl.textContent !== raw) {
           interactTextEl.textContent = raw;
-          btnInteract.setAttribute('aria-label', raw);
+        }
+        const description = hudState.promptDescription || raw;
+        if (btnInteract.getAttribute('aria-label') !== description) {
+          btnInteract.setAttribute('aria-label', description);
         }
       }
     }
@@ -689,10 +853,12 @@ export function createMobileControls({
       joyOriginX = t.clientX;
       joyOriginY = t.clientY;
       if (joyBase) {
-        joyBase.style.left = `calc(clamp(var(--joy-edge-left), ${joyOriginX}px, 38vw) - 56px)`;
-        joyBase.style.top = `calc(clamp(115px, ${joyOriginY}px, 100dvh - var(--joy-edge-bottom)) - 56px)`;
+        joyBase.classList.add('is-touching');
+        joyBase.style.left = `calc(clamp(var(--joy-edge-left), ${joyOriginX}px, 38vw) - 52px)`;
+        joyBase.style.top = `calc(clamp(96px, ${joyOriginY}px, 100dvh - var(--joy-edge-bottom)) - 52px)`;
         joyBase.style.bottom = 'auto';
       }
+      closeBag();
       updateThumbstickFromPoint(t.clientX, t.clientY);
     },
     { passive: false, signal }
@@ -726,7 +892,7 @@ export function createMobileControls({
         analogOut.sprinting = false;
         if (joyKnob) joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
         if (joyBase) {
-          joyBase.classList.remove('is-sprinting');
+          joyBase.classList.remove('is-sprinting', 'is-touching');
           joyBase.style.left = '';
           joyBase.style.top = '';
           joyBase.style.bottom = '';
@@ -892,9 +1058,83 @@ export function createMobileControls({
   });
   bindActionBtn(btnInteract, () => onInteract?.());
   bindActionBtn(btnAerialExit, () => onToggleAerial?.());
-  bindActionBtn(btnCrouch, () => onToggleCrouch?.());
-  bindActionBtn(btnJump, () => onJump?.());
-  bindActionBtn(btnLantern, () => onToggleLantern?.());
+  bindActionBtn(btnCrouch, () => {
+    onToggleCrouch?.();
+    closeBag();
+  });
+  bindActionBtn(btnJump, () => {
+    onJump?.();
+    closeBag();
+  });
+  bindActionBtn(btnDrawer, () => {
+    setDrawerOpen(!quickDrawer?.classList.contains('is-open'));
+  });
+
+  // Omni-Button (Bản 2): 1 tap = Lantern, double-tap (<260ms) = Crouch, long-press (~320ms) = Quick Drawer
+  if (btnOmni) {
+    let omniHoldTimer = 0;
+    let omniTapTimer = 0;
+    let omniLastUpMs = 0;
+    let omniHeld = false;
+    let omniDownActive = false;
+
+    const clearOmniTimers = () => {
+      clearTimeout(omniHoldTimer);
+      clearTimeout(omniTapTimer);
+      omniHoldTimer = 0;
+      omniTapTimer = 0;
+    };
+    signal.addEventListener('abort', clearOmniTimers, { once: true });
+
+    const onOmniStart = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      enableTouchMode();
+      onUserGesture?.();
+      omniDownActive = true;
+      omniHeld = false;
+      clearTimeout(omniHoldTimer);
+      omniHoldTimer = setTimeout(() => {
+        omniHeld = true;
+        omniDownActive = false;
+        setDrawerOpen(!quickDrawer?.classList.contains('is-open'));
+      }, 320);
+    };
+
+    const onOmniEnd = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearTimeout(omniHoldTimer);
+      omniHoldTimer = 0;
+      if (!omniDownActive) return;
+      omniDownActive = false;
+      if (omniHeld) return;
+      const now = performance.now();
+      if (now - omniLastUpMs < 260) {
+        clearTimeout(omniTapTimer);
+        omniTapTimer = 0;
+        omniLastUpMs = 0;
+        onToggleCrouch?.();
+      } else {
+        omniLastUpMs = now;
+        omniTapTimer = setTimeout(() => {
+          omniTapTimer = 0;
+          omniLastUpMs = 0;
+          onToggleLantern?.();
+        }, 240);
+      }
+    };
+
+    const onOmniCancel = () => {
+      omniDownActive = false;
+      clearTimeout(omniHoldTimer);
+      omniHoldTimer = 0;
+    };
+
+    btnOmni.addEventListener('pointerdown', onOmniStart, { passive: false, signal });
+    btnOmni.addEventListener('pointerup', onOmniEnd, { passive: false, signal });
+    btnOmni.addEventListener('pointercancel', onOmniCancel, { signal });
+  }
 
   // Dynamic coarse-pointer / orientation listeners (strictly preserving PC isolation!)
   window.addEventListener(
@@ -1018,6 +1258,7 @@ export function createMobileControls({
     syncHudState(next = {}) {
       if (next.hasCandidate !== undefined) hudState.hasCandidate = Boolean(next.hasCandidate);
       if (next.promptText !== undefined) hudState.promptText = String(next.promptText || '');
+      if (next.promptDescription !== undefined) hudState.promptDescription = String(next.promptDescription || '');
       if (next.isCrouched !== undefined) hudState.isCrouched = Boolean(next.isCrouched);
       if (next.lanternOn !== undefined) hudState.lanternOn = Boolean(next.lanternOn);
       if (next.isAerial !== undefined) hudState.isAerial = Boolean(next.isAerial);
@@ -1033,8 +1274,8 @@ export function createMobileControls({
       refreshDomVisibility();
     },
     dispose() {
+      closePeek();
       quickBag(false);
-      bagButton.remove();
       resetActiveTouches();
       abortCtrl.abort();
       document.documentElement.classList.remove('is-mobile-touch', 'is-mobile-portrait');

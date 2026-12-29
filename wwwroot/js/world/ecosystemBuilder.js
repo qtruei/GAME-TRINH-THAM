@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lureDogs, advanceBait } from '../gameplay/dogBait.js';
 import {
   RIVER_SAMPLES,
   VILLAGE_PONDS,
@@ -150,7 +151,7 @@ function getShorePoint(sampleIdx, sideSign, bankMargin = 3.8) {
  * Applies all 52 `.glb` landscape & ecological assets from `/asset/` onto the exact 1:1
  * `Lang_Vu_Dai_Reality` structural skeleton (`khung map/Lang_Vu_Dai_Reality.blend1` & `khung map/image.png`).
  */
-export function buildVillageEcosystem(scene, assetManager, registry, onProgress = null, audio = null) {
+export function buildVillageEcosystem(scene, assetManager, registry, onProgress = null, audio = null, opening = null) {
   const root = new THREE.Group();
   root.name = 'He_Sinh_Thai_GLB_Khung_Moi_Reality';
   root.matrixAutoUpdate = false;
@@ -206,6 +207,31 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
   const shrubWindHook = (mat, geometry) => enableWindSway(mat, 0.028, 0.20, geometry, .48);
 
   const tasks = [];
+  const distantVisuals = [];
+  const nearX = opening?.x ?? 15;
+  const nearZ = opening?.z ?? 58;
+  // Only postpone visual factories. Physics, interactive props, overrides,
+  // cutscene actors and the complete opening neighbourhood stay on the critical path.
+  function trackVisual(factory, priority, distanceSq, optional = false) {
+    if (opening && optional && distanceSq > 55 ** 2) {
+      distantVisuals.push({factory, priority, distanceSq});
+    } else {
+      track(factory, priority, distanceSq);
+    }
+  }
+  function trackActor(factory, priority, holder, entityId) {
+    const dist = (holder.position.x - nearX) ** 2 + (holder.position.z - nearZ) ** 2;
+    trackVisual(factory, priority, dist, !opening?.overrides?.[entityId]);
+  }
+  let visualStream;
+  function streamDistantVisuals() {
+    if (visualStream) return visualStream;
+    const offset = tasks.length;
+    distantVisuals.sort((a,b) => a.distanceSq - b.distanceSq);
+    for (const job of distantVisuals) track(job.factory, false, job.distanceSq);
+    distantVisuals.length = 0;
+    return visualStream = Promise.allSettled(tasks.slice(offset));
+  }
   let completed = 0;
   let activeLoads = 0;
   const loadQueue = [];
@@ -311,7 +337,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         .finally(() => {
           completed++;
           activeLoads--;
-          if (onProgress) onProgress(completed, tasks.length);
+          if (onProgress && !visualStream) onProgress(completed, tasks.length);
           setTimeout(pumpStreamQueue, 4);
         });
     }
@@ -604,8 +630,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
       for (let i = 0; i < transforms.length; i++) {
         const t = transforms[i];
         if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.z)) continue;
-        const dx = t.x - 15.0;
-        const dz = t.z - 58.0;
+        const dx = t.x - nearX;
+        const dz = t.z - nearZ;
         const dSq = dx * dx + dz * dz;
         if (dSq < minSpawnDistSq) minSpawnDistSq = dSq;
       }
@@ -625,7 +651,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
       }
       return assetManager.createInstancedGroup(fileName, transforms, mergedOpts);
     };
-    track(
+    trackVisual(
       () =>
         buildGroupPromise().then((grp) => {
           const bundle = grp.userData.instancedBundle;
@@ -653,7 +679,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
           return grp;
         }),
       isPriority,
-      minSpawnDistSq
+      minSpawnDistSq,
+      !eagerRegister && !afterLoad && !colSpec && !opening?.editedBundles.has(bundleKey)
     );
   }
 
@@ -2512,7 +2539,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     );
   });
 
-  const npcSystem = createVillageNpcSystem({ root, assetManager, registry, track });
+  const npcSystem = createVillageNpcSystem({ root, assetManager, registry, track, trackActor });
   const {
     riggedStoryNpcs,
     attachNpcGroundContactShadow,
@@ -2570,19 +2597,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     activeDogBait.timer = durationSec;
     dogBaitMesh.position.set(bx, by + 0.08, bz);
 
-    let luredDogs = 0;
-    for (let i = 0; i < activeVillageDogs.length; i++) {
-      const dg = activeVillageDogs[i];
-      if (dg.entry?.deleted) continue;
-      const dSq = (dg.x - bx) * (dg.x - bx) + (dg.z - bz) * (dg.z - bz);
-      if (dSq <= 16.5 * 16.5) {
-        dg.baitEatTimer = durationSec;
-        dg.baitTargetX = bx + ((i % 3) - 1) * 0.28;
-        dg.baitTargetZ = bz + ((i % 2) - 0.5) * 0.28;
-        dg.lastBrainState = 'eating_bait';
-        luredDogs++;
-      }
-    }
+    const luredDogs = lureDogs(activeVillageDogs, registry, bx, by, bz, durationSec);
     return { ok: true, x: bx, y: by, z: bz, luredDogs, durationSec };
   }
   if (registry) {
@@ -4019,7 +4034,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     buildHangingBambooLantern,
   });
 
-  // Order pending Stage-2 stream jobs by priority first, then proximity to ZONES[0] Cổng Làng (15.0, 58.0)
+  // Prioritize essential actors, then proximity to the opening camera.
   loadQueue.sort((a, b) => {
     if (a.priority !== b.priority) return a.priority ? -1 : 1;
     return a.sortDistSq - b.sortDistSq;
@@ -4188,6 +4203,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     root,
     npcSystem,
     readyPromise: Promise.allSettled(tasks),
+    streamDistantVisuals,
     instancedBundles,
     ensureInstancedProxy,
     spawnEcosystemPrefab,
@@ -4224,6 +4240,14 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     isPointInBananaBush,
     throwDogBait,
     distractNearbyDogsWithBait: throwDogBait,
+    tickDogBait(dt) {
+      const remaining = advanceBait(activeDogBait, activeVillageDogs, dt);
+      if (!remaining && activeDogBait.active) {
+        activeDogBait.active = false;
+        dogBaitMesh.position.set(-61.5, -12.0, -7.3);
+      }
+      return remaining;
+    },
     update(elapsed, dt, playerEyePos = null, brainContext = null) {
       latestElapsed = elapsed;
       const eyeX = playerEyePos ? playerEyePos.x : lastCamX;
@@ -4363,14 +4387,6 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         cauVangBrainState.currentOffsetYawDeg = curOff / DEG2RAD;
       }
 
-      if (activeDogBait.active) {
-        activeDogBait.timer -= dt;
-        if (activeDogBait.timer <= 0) {
-          activeDogBait.active = false;
-          dogBaitMesh.position.set(-61.5, -12.0, -7.3);
-        }
-      }
-
       for (let di = 0; di < activeVillageDogs.length; di++) {
         const dg = activeVillageDogs[di];
         if (dg.entry?.deleted || dg.holder.userData?.editorDeleted) continue;
@@ -4378,7 +4394,6 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         if (!dg.holder.visible && dPlayerSq > 4900.0 && !(dg.baitEatTimer > 0)) continue;
 
         if (dg.baitEatTimer > 0) {
-          dg.baitEatTimer = Math.max(0, dg.baitEatTimer - dt);
           dg.lastBrainState = 'eating_bait';
           const dxb = dg.baitTargetX - dg.x;
           const dzb = dg.baitTargetZ - dg.z;
@@ -4390,8 +4405,12 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
             while (dYawB < -Math.PI) dYawB += Math.PI * 2;
             dg.holder.rotation.y += dYawB * (1.0 - Math.exp(-7.5 * dt));
             const stepB = Math.min(distB - 0.32, (dg.speed || 1.35) * 1.25 * dt);
-            dg.x += (dxb / distB) * stepB;
-            dg.z += (dzb / distB) * stepB;
+            const step = registry.resolveCapsuleHorizontal(
+              dg.x + (dxb / distB) * stepB, dg.z + (dzb / distB) * stepB,
+              dg.y, 0.7, 0.22, { ignoreOwnerId: dg.id, skipSoftActors: true }
+            );
+            dg.x = step.x;
+            dg.z = step.z;
             const terrYB = getTerrainElevation(dg.x, dg.z);
             dg.y = registry.getSurfaceElevation(dg.x, dg.z, terrYB);
             dg.holder.position.set(dg.x, dg.y, dg.z);
@@ -4513,7 +4532,6 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
               );
             const stealthBypass = Boolean(
               indoorWallBlocked ||
-                (brainContext && brainContext.dogBaitActive) ||
                 (brainContext &&
                   brainContext.isCrouched &&
                   lanternQuiet &&
@@ -4603,7 +4621,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         if (wp.deleted || !wp.mesh.visible) continue;
         const dxp = wp.cx - eyeX;
         const dzp = wp.cz - eyeZ;
-        if (dxp * dxp + dzp * dzp > 1764.0) continue; // Skip pig path updates > 42m away
+        const distSq = dxp * dxp + dzp * dzp;
+        if (distSq > 1764.0) continue; // Skip pig path updates > 42m away
         wp.angle += dt * 0.45;
         const cosA = Math.cos(wp.angle);
         const sinA = Math.sin(wp.angle);
@@ -4612,6 +4631,23 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         const py = getTerrainElevation(px, pz);
         wp.mesh.position.set(px, py, pz);
         wp.mesh.rotation.set(0, Math.atan2(-sinA, cosA), 0);
+        if (distSq < 81.0 && elapsed >= (wp.nextOinkAt || 0)) {
+          wp.nextOinkAt = elapsed + 10.0 + Math.random() * 7.5;
+          audio?.playPigOink?.({ x: px, y: py + 0.42, z: pz });
+        }
+      }
+
+      if (elapsed >= (root.userData._nextBuffaloMooAt || 0)) {
+        for (let bi = 0; bi < CURATED_PASTURE_BUFFALOES.length; bi++) {
+          const bf = CURATED_PASTURE_BUFFALOES[bi];
+          const dxb = bf.x - eyeX;
+          const dzb = bf.z - eyeZ;
+          if (dxb * dxb + dzb * dzb < 225.0) {
+            root.userData._nextBuffaloMooAt = elapsed + 15.0 + Math.random() * 9.0;
+            audio?.playBuffaloMoo?.({ x: bf.x, y: getTerrainElevation(bf.x, bf.z) + 1.15, z: bf.z });
+            break;
+          }
+        }
       }
 
       for (let ei = 0; ei < egrets.length; ei++) {

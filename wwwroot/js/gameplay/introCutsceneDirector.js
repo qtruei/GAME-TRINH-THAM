@@ -90,7 +90,7 @@ const SUBTITLE_CUE_LIST = [
   {
     start: 5.15,
     end: 9.45,
-    location: 'ĐƯỜNG GẠCH ĐẦU LÀNG · CANH BA',
+    location: 'HỒI TƯỞNG · ĐƯỜNG GẠCH ĐẦU LÀNG · CANH BA',
     speaker: 'KẺ KHÔNG NHÀ, KHÔNG ĐẤT',
     text: 'Hắn bước về làng với cái đầu trọc lốc, mặt chằng chịt sẹo và mối hận ngùn ngụt nhắm thẳng vào nhà Bá Kiến — kẻ đã đẩy hắn vào chốn ngục tù.',
   },
@@ -128,7 +128,7 @@ const TOTAL_CUTSCENE_DURATION = 32.2;
 const TOTAL_CAPTURE_DURATION = 6.6;
 const TOTAL_SOFT_FAIL_DURATION = 2.65;
 const TOTAL_EXTORT_DURATION = 6.45;
-const PROLOGUE_EYEBROW = 'VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ';
+const PROLOGUE_EYEBROW = 'VŨ ĐẠI KỲ ÁN · THÁNG MƯỜI 1941';
 const CAPTURE_EYEBROW = 'SA LƯỚI TUẦN ĐINH · ÁP GIẢI PHỦ ĐƯỜNG';
 const SOFT_FAIL_EYEBROW = 'SA LƯỚI TUẦN ĐINH · TRỪ 6 GIỜ SINH TỒN';
 const EXTORT_EYEBROW = 'NGHỆ THUẬT CHÍ PHÈO · CHỬI ĐỔNG & RẠCH MẶT ĂN VẠ';
@@ -247,10 +247,12 @@ const CAPTURE_SUBTITLE_CUE_LIST = [
   {
     start: 2.28,
     end: 5.78,
-    lineId: 'narrator-capture-2',
+    // Resolve the current outcome by text instead of playing the old dual-cause recording.
+    lineId: 'narrator-capture-outcome',
     speakerId: 'narrator',
     speaker: 'GÔNG LIM KHÓA CỔ · HẾT ĐƯỜNG SỐNG',
-    text: 'Quỹ 72 giờ đã cạn hoặc nghi ngờ chạm đỉnh! Gông gỗ lim sập khóa chặt ngang cổ — giải thẳng lên phủ đường xử trảm!',
+    outcome: true,
+    text: 'Chí bị đóng gông giải lên phủ đường!',
   },
 ];
 
@@ -369,6 +371,7 @@ export function createIntroCutsceneDirector({
   let captureElapsed = 0;
   let captureSoftFailMode = false;
   let customSoftFailCue = null;
+  let captureCues = CAPTURE_SUBTITLE_CUE_LIST;
   let pendingAwakenPoseOverride = null;
   let pendingRestartCallback = null;
   let firedBeat1Smash = false;
@@ -458,7 +461,7 @@ export function createIntroCutsceneDirector({
           <div class="intro-title-card" aria-hidden="true">
             <div class="intro-title-kicker">HỒ SƠ ÁN MẠNG ĐÔNG DƯƠNG · ĐẠI HOÀNG</div>
             <div class="intro-title-main">VŨ ĐẠI KỲ ÁN</div>
-            <div class="intro-title-sub">ĐÊM CANH TƯ</div>
+            <div class="intro-title-sub">THÁNG MƯỜI 1941</div>
           </div>
           <div class="intro-subtitle-wrap">
             <div class="intro-subtitle-speaker"></div>
@@ -508,8 +511,8 @@ export function createIntroCutsceneDirector({
         alarmBannerEl.className = 'intro-alarm-banner';
         alarmBannerEl.setAttribute('role', 'status');
         alarmBannerEl.innerHTML = `
-          <div class="intro-alarm-eyebrow">TIẾNG MÕ TRE BÁO ĐỘNG · PHÁT HIỆN ÁN MẠNG NHÀ NGANG!</div>
-          <div class="intro-alarm-body">Cốc! Cốc-cốc! Tiếng chân tuần đinh đã tới đầu ngõ.</div>
+          <div class="intro-alarm-eyebrow">MÕ BÁO ĐỘNG · NHÀ NGANG</div>
+          <div class="intro-alarm-body">Tuần đinh đã tới đầu ngõ — mau ẩn mình.</div>
         `;
         document.body.appendChild(alarmBannerEl);
       }
@@ -545,6 +548,16 @@ export function createIntroCutsceneDirector({
           signal,
         });
       }
+      if (overlayEl) {
+        const onSoftFailTap = (e) => {
+          if (phase !== 'capture_playing' || !captureSoftFailMode || captureElapsed < 0.65) return;
+          e.preventDefault();
+          e.stopPropagation();
+          skipToAwakening();
+        };
+        overlayEl.addEventListener('click', onSoftFailTap, { signal });
+        overlayEl.addEventListener('touchend', onSoftFailTap, { passive: false, signal });
+      }
       window.addEventListener(
         'keydown',
         (e) => {
@@ -559,6 +572,12 @@ export function createIntroCutsceneDirector({
               e.preventDefault();
               e.stopPropagation();
               finishExtortSequence();
+            }
+          } else if (phase === 'capture_playing' && captureSoftFailMode) {
+            if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              skipToAwakening();
             }
           } else if (phase === 'capture_ended') {
             if (e.code === 'Enter' || e.code === 'Space') {
@@ -748,7 +767,11 @@ export function createIntroCutsceneDirector({
       titleCardEl.classList.remove('is-visible');
       titleCardEl.style.opacity = '0';
     }
-    if (locationStampEl) locationStampEl.textContent = '';
+    if (locationStampEl) {
+      locationStampEl.textContent = captureSoftFailMode
+        ? 'Đang tỉnh lại tại Lò Gạch Cũ… (Bấm Space / Nhấp chuột để dậy ngay)'
+        : '';
+    }
     if (progressFillEl) progressFillEl.style.transform = 'scaleX(0)';
   }
 
@@ -871,7 +894,8 @@ export function createIntroCutsceneDirector({
     if (!voice?.speakLine) return;
     voiceBeatToken += 1;
     const token = voiceBeatToken;
-    const tracker = { token, mode, cueIdx, pending: true, holdCapRemaining: mode === 'capture' ? 10.0 : 6.0 };
+    const maxHold = mode === 'capture' ? (captureSoftFailMode ? 1.25 : 3.2) : 6.0;
+    const tracker = { token, mode, cueIdx, pending: true, holdCapRemaining: maxHold };
     activeBeatVoice = tracker;
     Promise.resolve(
       voice.speakLine(lineId, {
@@ -1302,6 +1326,8 @@ export function createIntroCutsceneDirector({
     captureElapsed = 0;
     captureSoftFailMode = Boolean(softFail);
     lensRainAmount = 0.45;
+    captureCues = CAPTURE_SUBTITLE_CUE_LIST.map(cue =>
+      cue.outcome && softFailMessage ? { ...cue, text: softFailMessage } : cue);
     customSoftFailCue = softFailMessage
       ? [
           {
@@ -1334,7 +1360,11 @@ export function createIntroCutsceneDirector({
     if (chapterEyebrowEl) {
       chapterEyebrowEl.textContent = captureSoftFailMode ? SOFT_FAIL_EYEBROW : CAPTURE_EYEBROW;
     }
-    if (locationStampEl) locationStampEl.textContent = '';
+    if (locationStampEl) {
+      locationStampEl.textContent = captureSoftFailMode
+        ? 'Đang tỉnh lại tại Lò Gạch Cũ… (Bấm Space / Nhấp chuột để dậy ngay)'
+        : '';
+    }
     if (topBarEl) topBarEl.style.display = '';
     if (overlayEl) {
       overlayEl.classList.remove('is-awakening', 'is-blackout', 'is-capture-ended');
@@ -1365,6 +1395,13 @@ export function createIntroCutsceneDirector({
       clearActiveBeatVoice();
       voice?.stop?.();
       finishExtortSequence();
+      return;
+    }
+    if (phase === 'capture_playing' && captureSoftFailMode && captureElapsed >= 0.65) {
+      clearActiveBeatVoice();
+      voice?.stop?.();
+      captureElapsed = TOTAL_SOFT_FAIL_DURATION;
+      update(0.016);
       return;
     }
     if (phase === 'idle' || phase === 'capture_playing' || phase === 'capture_ended') return;
@@ -1896,7 +1933,7 @@ export function createIntroCutsceneDirector({
         !voice?.isMuted?.();
       const capActiveList = captureSoftFailMode
         ? customSoftFailCue || SOFT_FAIL_SUBTITLE_CUE_LIST
-        : CAPTURE_SUBTITLE_CUE_LIST;
+        : captureCues;
       const capActiveCue = capVoiceHold ? capActiveList[activeBeatVoice.cueIdx] : null;
       if (capActiveCue && captureElapsed >= capActiveCue.end - 0.14) {
         activeBeatVoice.holdCapRemaining = Math.max(0, activeBeatVoice.holdCapRemaining - safeDt);
@@ -1912,7 +1949,13 @@ export function createIntroCutsceneDirector({
       const chiActor = capData?.chiPheoActor;
       const setCangueState = capData?.setCangueState;
 
+      if (captureSoftFailMode && progressFillEl) {
+        const sfPct = Math.max(0.05, Math.min(1.0, captureElapsed / Math.max(0.5, TOTAL_SOFT_FAIL_DURATION)));
+        progressFillEl.style.transform = `scaleX(${sfPct.toFixed(4)})`;
+      }
+
       if (captureSoftFailMode && captureElapsed >= TOTAL_SOFT_FAIL_DURATION) {
+        clearActiveBeatVoice();
         setEyelidClosure(1.0, 0.65);
         hideSubtitle();
         npc?.setCaptureCutsceneMode?.(false);
@@ -1928,7 +1971,7 @@ export function createIntroCutsceneDirector({
           pendingAwakenPoseOverride = { ...kilnSafeWakePose };
         }
         cb?.();
-        beginAwakening(2.2);
+        beginAwakening(1.1);
         return;
       }
 
@@ -1957,7 +2000,7 @@ export function createIntroCutsceneDirector({
       if (captureSoftFailMode) {
         syncSubtitleAt(captureElapsed, customSoftFailCue || SOFT_FAIL_SUBTITLE_CUE_LIST);
       } else if (captureElapsed < 5.82) {
-        syncSubtitleAt(captureElapsed, CAPTURE_SUBTITLE_CUE_LIST);
+        syncSubtitleAt(captureElapsed, captureCues);
       } else if (lastCueIdx !== -1) {
         lastCueIdx = -1;
         hideSubtitle();
@@ -2589,12 +2632,14 @@ export function createIntroCutsceneDirector({
     onSetDread?.(0.46);
 
     if (alarmBannerEl) {
+      alarmBannerEl.classList.remove('is-visible');
+      void alarmBannerEl.offsetWidth;
       alarmBannerEl.classList.add('is-visible');
       if (alarmBannerTimer) clearTimeout(alarmBannerTimer);
       alarmBannerTimer = setTimeout(() => {
         alarmBannerEl?.classList.remove('is-visible');
         alarmBannerTimer = 0;
-      }, 6500);
+      }, 4800);
     }
   }
 

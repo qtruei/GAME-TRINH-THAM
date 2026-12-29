@@ -6,6 +6,78 @@ import {
   MYSTERY_TRIAL_ROUNDS as rounds, MYSTERY_TRUE_INDICTMENT as truth, getSobrietyZone, MYSTERY_ENDINGS,
 } from '../wwwroot/js/gameplay/mysteryDeductionSystem.js';
 import { M13 } from '../wwwroot/js/gameplay/storyBranchSystem.js';
+import { createRunSave } from '../wwwroot/js/gameplay/runSave.js';
+
+test('KT02: a forced return never adds flight suspicion, even after reload', () => {
+  const c = create();
+  const before = c.exportRun();
+  c.drinkWineSip();
+  assert.equal(c.exportRun().softFailCount, 1);
+  for (const run of [c, create()]) {
+    if (run !== c) run.restoreRun(c.exportRun());
+    assert.equal(run.leaveScene(), false);
+    assert.equal(run.storyState().opening, null);
+    assert.equal(run.exportRun().suspicion, before.suspicion + 20);
+    assert.equal(run.exportRun().hoursRemaining, before.hoursRemaining - 6);
+  }
+  const voluntary = create();
+  assert.ok(voluntary.leaveScene());
+  assert.equal(voluntary.exportRun().suspicion, before.suspicion + 10);
+});
+
+test('VD17: only a confirmed save clears a transient network alert', async t => {
+  const notices = [];
+  const responses = [503, 200, 409];
+  t.mock.method(globalThis, 'fetch', async () => new Response(
+    JSON.stringify({ revision: 1, runId: 'test' }), { status: responses.shift() }));
+  t.mock.method(console, 'warn', () => {});
+  const run = createRunSave({ revision: 0, runId: 'test' }, false, text => notices.push(text));
+  assert.equal(await run.save({}), false);
+  assert.match(notices[0], /Chưa lưu/);
+  assert.equal(await run.save({}), true);
+  assert.equal(notices[1], '');
+  assert.equal(await run.save({}), false);
+  assert.match(notices[2], /tab khác/);
+});
+
+test('VD18: free kiln supply is independent of the carried flask', () => {
+  const c = create();
+  c.setSobriety(20);
+  c.addInventory({ wineSips: -2 });
+  assert.equal(c.drinkWineSip().ok, false);
+  const sip = c.drinkWineSip({ freeSip: true });
+  assert.equal(sip.sobriety, 44);
+  assert.equal(sip.wineSipsRemaining, 0);
+  assert.equal(c.drinkWineSip().ok, false);
+  c.addInventory({ wineSips: 1 });
+  assert.equal(c.drinkWineSip({ freeSip: true }).wineSipsRemaining, 1);
+});
+
+test('VD01/10: ten consecutive rests retain decimal hours and match the current watch', () => {
+  const c = create();
+  c.setHoursRemaining(65.7);
+  for (let i = 1; i <= 10; i++) {
+    const result = c.restAtKiln(6);
+    const { dayNumber, watchName, hoursRemaining } = c.getState().survival;
+    assert.equal(hoursRemaining.toFixed(1), (65.7 - 6*i).toFixed(1));
+    assert.ok(result.message.includes(hoursRemaining.toFixed(1).replace('.', ',') + ' giờ · Ngày ' + dayNumber + ' · ' + watchName));
+  }
+  assert.equal(c.restAtKiln(6).endingId, 'ending-3-bad');
+});
+
+test('VD11: capture identifies the specific limit reached', () => {
+  const c = create();
+  c.setSuspicion(80);
+  const caught = c.applySoftFail();
+  assert.equal(caught.reason, 'suspicion_100');
+  assert.match(caught.message, /80% → 100%/);
+  const late = create();
+  late.setHoursRemaining(5.7);
+  const timeout = late.applySoftFail();
+  assert.equal(timeout.reason, 'timeout_72h');
+  assert.match(timeout.message, /72 giờ/);
+  assert.doesNotMatch(timeout.message, /100%/);
+});
 
 test('Live HUD tracks full snapshots across ticks, decisions, restore and reset', () => {
   const c = create();
@@ -226,6 +298,12 @@ test('Seven films, two ledger outcomes, companion and wrongful accusations', () 
     assert.equal(endingScene('ending-6-the-mang',{},id).cast[0],id.slice(4));
   }
   assert.equal(endingScene('ending-6-the-mang',{},'npc-ba-ba').cast[0],'chi');
+  const baBaRebut = endingScene('trial-wrong-rebuttal', {}, 'npc-ba-ba');
+  assert.deepEqual(baBaRebut.cast, ['chi', 'ba-ba']);
+  assert.equal(baBaRebut.voiceLines.length, 3);
+  const doiTaoRebut = endingScene('trial-wrong-rebuttal', {}, 'npc-doi-tao');
+  assert.deepEqual(doiTaoRebut.cast, ['doi-tao', 'ba-kien']);
+  assert.equal(doiTaoRebut.voiceLines[1][0], 'npc-doi-tao-deny');
 });
 
 test('60 seconds per village hour, stamina saved, no ticking during trial', () => {

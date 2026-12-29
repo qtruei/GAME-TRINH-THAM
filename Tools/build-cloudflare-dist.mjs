@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist-cf');
@@ -71,7 +72,10 @@ if (fs.existsSync(layoutSrc)) {
   fs.copyFileSync(layoutSrc, path.join(DIST, 'data', 'village-layout.json'));
 }
 
-const headersContent = `/asset/*
+const headersContent = `/build-info.json
+  Cache-Control: no-cache
+
+/asset/*
   Cache-Control: public, max-age=604800, immutable
 
 /bg-grass/*
@@ -112,11 +116,31 @@ const headersContent = `/asset/*
 `;
 fs.writeFileSync(path.join(DIST, '_headers'), headersContent, 'utf8');
 
+// Fingerprint the actual files copied, including transitive modules and styles.
+// Exclude generated build-info.json and the stamped HTML to avoid a circular hash.
+const digest = createHash('sha256');
+const shipped = fs.readdirSync(DIST, { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile())
+  .map(entry => path.relative(DIST, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+  .filter(name => name !== 'build-info.json')
+  .sort();
+for (const name of shipped) {
+  const contents = fs.readFileSync(path.join(DIST, name));
+  if (/^(js|css)\//.test(name) && !contents.equals(fs.readFileSync(path.join(WWW, name)))) {
+    throw new Error('Source changed during build: ' + name);
+  }
+  digest.update(JSON.stringify([name, contents.length])).update(contents);
+}
+const buildId = digest.digest('hex').slice(0, 16);
+const mainSha256 = createHash('sha256').update(fs.readFileSync(path.join(DIST, 'js/main.js'))).digest('hex');
+fs.writeFileSync(path.join(DIST, 'build-info.json'), JSON.stringify({buildId, mainSha256}, null, 2));
+
 // Only the standalone output has no MVC routes. Keep the source entry usable on MVC.
 const entryPage = path.join(DIST, 'index.html');
 if (fs.existsSync(entryPage)) {
   const html = fs.readFileSync(entryPage, 'utf8');
-  fs.writeFileSync(entryPage, html.replace(/<html\b/i, '<html data-static-village'));
+  fs.writeFileSync(entryPage, html.replace(/<html\b/i, `<html data-static-village data-build="${buildId}"`)
+    .replaceAll('/js/main.js"', `/js/main.js?v=${buildId}"`));
 }
 
 // Count final files once, including generated headers and optional layout overrides.

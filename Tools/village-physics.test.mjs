@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { advanceBait, lureDogs } from '../wwwroot/js/gameplay/dogBait.js';
 import {registerHooks} from 'node:module';
 
 const three = new URL('../wwwroot/lib/three/three.module.min.js',import.meta.url).href;
@@ -12,9 +13,94 @@ const {PlayerCapsuleController} = await import('../wwwroot/js/gameplay/hybridPhy
 const {createWaterWake} = await import('../wwwroot/js/world/waterWake.js');
 const {createBreakableProps} = await import('../wwwroot/js/world/breakableProps.js');
 const {createPropGrip} = await import('../wwwroot/js/gameplay/propGrip.js');
+const {createSampanBoat} = await import('../wwwroot/js/world/systems/archMaterialEnhancers.js');
 hooks.deregister();
 
+test('VD30: procedural and imported hulls follow the rowing axis',()=>{
+  const mat=new THREE.MeshBasicMaterial();
+  for (const proto of [null, new THREE.Mesh(new THREE.BoxGeometry(5.44,1,1.36),mat)]) {
+    const boat=createSampanBoat(mat,mat,1,null,proto);
+    const size=new THREE.Box3().setFromObject(boat).getSize(new THREE.Vector3());
+    assert.ok(size.z>5 && size.x<2);
+    boat.rotation.y=Math.PI/2;
+    new THREE.Box3().setFromObject(boat).getSize(size);
+    assert.ok(size.x>5 && size.z<2);
+  }
+});
+
+test('VD30: swimming slides off a rotated hull but boarding height and deleted boats remain free',()=>{
+  const r = new WorldRegistry();
+  const boat = {x:5,z:7,rotY:Math.PI/2,scale:1,deckY:0.2,entry:{}};
+  r.boats.push(boat);
+  const side = {x:6,z:7.7};
+  r.resolveSwimmerHull(side,-1.22,0.3);
+  assert.equal(side.hit,true);
+  assert.ok(Math.abs(side.z-8.04)<1e-6);
+  assert.equal(side.x,6);
+  const bow = {x:7.6,z:7};
+  r.resolveSwimmerHull(bow,-1.22,0.3);
+  assert.ok(Math.abs(bow.x-7.98)<1e-6);
+  const deck = {x:5,z:7};
+  r.resolveSwimmerHull(deck,0,0.3);
+  assert.equal(deck.hit,undefined);
+  assert.equal(r.getBoatDeckAt(5,7,0.68),boat);
+  boat.entry.deleted = true;
+  r.resolveSwimmerHull(deck,-1.22,0.3);
+  assert.equal(deck.hit,undefined);
+});
+
+test('VD25: bait attracts only dogs in range with a clear route',()=>{
+  const r=new WorldRegistry();
+  const dogs=[1,5,16.5,16.6].map(x=>({x,y:0,z:0,baitEatTimer:0}));
+  const wall=r.addOrientedBoxCollider(3,0,.4,3,0);
+  assert.equal(lureDogs(dogs,r,0,0,0),1);
+  assert.deepEqual(dogs.map(d=>d.baitEatTimer),[24,0,0,0]);
+  wall.enabled=false;
+  assert.equal(lureDogs(dogs,r,0,0,0),3);
+  assert.deepEqual(dogs.map(d=>d.baitEatTimer),[24,24,24,0]);
+});
+
+test('VD26: bait, dogs and HUD share the same clock through pause and restart',()=>{
+  const dogs=[{baitEatTimer:24},{baitEatTimer:0}], bait={timer:24};
+  for(const dt of [4,0,3,0,16]){
+    const hud=advanceBait(bait,dogs,dt);
+    assert.equal(dogs[0].baitEatTimer,hud);
+    assert.equal(dogs[1].baitEatTimer,0);
+  }
+  assert.equal(bait.timer,1);
+  assert.equal(advanceBait(bait,dogs,Infinity),0);
+  assert.equal(dogs[0].baitEatTimer,0);
+  assert.equal(dogs[0].lastBrainState,'calm');
+});
+
+test('VD20: targeting a closed door ignores only the target itself',()=>{
+  const r=new WorldRegistry();
+  const door=r.addOrientedBoxCollider(0,0,2,.34,0);
+  assert.equal(r.hasLineOfSight(0,1,2,0,1,0),false);
+  assert.equal(r.hasLineOfSight(0,1,2,0,1,0,door),true);
+  r.addOrientedBoxCollider(0,1,1,.3,0);
+  assert.equal(r.hasLineOfSight(0,1,2,0,1,0,door),false);
+});
+
 for (const hz of [30,60,120,180]) {
+  test('VD24: double door holds until both panels clear the aisle at '+hz+' Hz',()=>{
+    const r=new WorldRegistry();
+    const colliderBox=r.addOrientedBoxCollider(0,0,2.72,.48,1.13);
+    const d=r.addDoor({id:'hall',pivot:new THREE.Group(),pivot2:new THREE.Group(),
+      worldPos:new THREE.Vector3(0,2,0),colliderBox,passableFraction:.82,
+      closedRotY:.05,openRotY:1.48,closedRotY2:-.05,openRotY2:-1.48});
+    d.isOpen=true;
+    let checked=false;
+    for(let i=0;i<hz*2;i++){
+      r.updateDoors(1/hz,5,5);
+      const progress=(d.currentRotY-.05)/1.43;
+      if(progress>.45 && progress<.82){
+        checked=true;
+        assert.equal(colliderBox.enabled,true);
+      }
+    }
+    assert.ok(checked && !colliderBox.enabled);
+  });
   test('Pottery contact, shard cap and restart at '+hz+' Hz',()=>{
     for (const mobile of [false,true]) {
       const yard=new THREE.Group();

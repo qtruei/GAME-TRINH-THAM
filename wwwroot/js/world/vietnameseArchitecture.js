@@ -24,6 +24,51 @@ import {
 
 const DEG2RAD = Math.PI / 180;
 
+// The previous scanned shrub included a vertical panel and disconnected sprays.
+// All branches here share a trunk anchored in the pot's soil.
+function createCourtyardBonsai() {
+  const tree = new THREE.Group();
+  const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.30, 0.06, 18),
+    new THREE.MeshStandardMaterial({ color: 0x402b1d, roughness: 1 }));
+  tree.add(soil);
+  const branches = [
+    [[0,0,0],[-0.07,0.32,0]],
+    [[-0.07,0.32,0],[0.08,0.58,-0.02]],
+    [[0.08,0.58,-0.02],[0.02,0.82,0]],
+    [[-0.07,0.32,0],[-0.34,0.46,0.05]],
+    [[0.08,0.58,-0.02],[0.32,0.62,0.12]],
+    [[0.08,0.58,-0.02],[-0.12,0.62,-0.28]],
+  ];
+  const bark = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.7,1,1,7),
+    new THREE.MeshStandardMaterial({color:0x563924}), branches.length);
+  const leaves = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),
+    new THREE.MeshStandardMaterial({flatShading:true,roughness:0.93}), 12);
+  const part = new THREE.Object3D();
+  const up = new THREE.Vector3(0,1,0);
+  branches.forEach(([a,b],i) => {
+    const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+    const delta = end.clone().sub(start);
+    const radius = i < 2 ? 0.07 - 0.02*i : 0.027;
+    part.position.lerpVectors(start,end,0.5);
+    part.scale.set(radius,delta.length()+0.02,radius);
+    part.quaternion.setFromUnitVectors(up,delta.normalize());
+    part.updateMatrix();
+    bark.setMatrixAt(i,part.matrix);
+    if (i < 2) return;
+    for (let j=0;j<3;j++) {
+      const index = (i-2)*3+j;
+      part.position.set(end.x+(j-1)*0.11,end.y+(j===1?0.06:0),end.z+(j===1?0.05:-0.04));
+      part.rotation.set(0.12*j,i+j,0.16*(j-1));
+      part.scale.set(0.19,0.105,0.17);
+      part.updateMatrix();
+      leaves.setMatrixAt(index,part.matrix);
+      leaves.setColorAt(index,new THREE.Color([0x425525,0x637537,0x374921][j]));
+    }
+  });
+  tree.add(bark,leaves);
+  return tree;
+}
+
 function localToWorld(originX, originZ, rotY, lx, lz, scale = 1.0) {
   const cos = Math.cos(rotY);
   const sin = Math.sin(rotY);
@@ -121,6 +166,240 @@ import {
 import { createArchitecturePrefabSpawner } from './systems/archPrefabSpawner.js';
 import { createEvidencePaper, addLandingTracks } from './systems/evidenceSurfaces.js';
 
+function roomMaterials(mats) {
+  const forensicIronNailMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3532,
+    roughness: 0.48,
+    metalness: 0.76,
+  });
+  const forensicBloodClotMat = new THREE.MeshStandardMaterial({
+    color: 0x320506,
+    roughness: 0.16,
+    metalness: 0.06,
+  });
+  const forensicSilkMarigoldMat = new THREE.MeshStandardMaterial({
+    color: 0xb83a24,
+    roughness: 0.42,
+    side: THREE.DoubleSide,
+  });
+  const forensicPorcelainMat = new THREE.MeshStandardMaterial({
+    color: 0xe6ecee,
+    roughness: 0.22,
+    metalness: 0.04,
+  });
+  const forensicPorcelainBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x2b4c7e,
+    roughness: 0.24,
+    metalness: 0.05,
+  });
+  const goldenStrawMat = new THREE.MeshStandardMaterial({
+    map: mats.thatchMat.map,
+    normalMap: mats.thatchMat.normalMap,
+    color: 0xe6be4c,
+    roughness: 0.9,
+  });
+  const dryBambooMat = new THREE.MeshStandardMaterial({ color: 0x8f7642, roughness: 0.78 });
+  const forensicClayPotMat = new THREE.MeshStandardMaterial({
+    color: 0x6b3e26,
+    roughness: 0.82,
+  });
+  const greenBambooMat = new THREE.MeshStandardMaterial({ color: 0x3b5926, roughness: 0.64 });
+  return { forensicIronNailMat, forensicBloodClotMat, forensicSilkMarigoldMat, forensicPorcelainMat, forensicPorcelainBlueMat, goldenStrawMat, dryBambooMat, forensicClayPotMat, greenBambooMat };
+}
+
+export function furnishRoom(hut, mats, { forensicIronNailMat, forensicBloodClotMat, forensicSilkMarigoldMat, forensicPorcelainMat, forensicPorcelainBlueMat, goldenStrawMat, dryBambooMat, forensicClayPotMat, greenBambooMat } = roomMaterials(mats)) {
+  const phanGrp = new THREE.Group();
+  phanGrp.name = 'Phan_Go_Lim_3_Tam_Nha_Ngang';
+  phanGrp.position.set(0.18, 0.20, -0.78);
+  for (let pIdx = -1; pIdx <= 1; pIdx++) {
+    const plank = new THREE.Mesh(
+      new THREE.BoxGeometry(1.56, 0.052, 0.31),
+      mats.ironwoodMat
+    );
+    plank.position.set(0, 0.34, pIdx * 0.318);
+    plank.castShadow = true;
+    plank.receiveShadow = true;
+    phanGrp.add(plank);
+  }
+  for (const barX of [-0.62, 0.62]) {
+    const crossBar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.085, 0.065, 0.92),
+      mats.ironwoodMat
+    );
+    crossBar.position.set(barX, 0.285, 0);
+    phanGrp.add(crossBar);
+    for (const legZ of [-0.38, 0.38]) {
+      const leg = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.046, 0.036, 0.28, 10),
+        mats.ironwoodMat
+      );
+      leg.position.set(barX, 0.14, legZ);
+      leg.castShadow = true;
+      phanGrp.add(leg);
+    }
+  }
+  // Đinh đỉa sắt rèn đầu vuông nhô khỏi góc phản + sợi tơ mảnh bết máu khô đen để lộ đầu sợi tưa hoa hiên
+  const nailAnchorGrp = new THREE.Group();
+  nailAnchorGrp.name = 'Dinh_Sat_Chi_To_Mau_Phan_Go';
+  nailAnchorGrp.position.set(-0.75, 0.365, 0.45);
+  const nailShaft = new THREE.Mesh(
+    new THREE.BoxGeometry(0.009, 0.062, 0.009),
+    forensicIronNailMat
+  );
+  nailShaft.rotation.set(0.42, 0.15, -0.35);
+  nailAnchorGrp.add(nailShaft);
+  const nailHead = new THREE.Mesh(
+    new THREE.BoxGeometry(0.024, 0.008, 0.024),
+    forensicIronNailMat
+  );
+  nailHead.position.set(-0.01, 0.021, 0.012);
+  nailHead.rotation.set(0.42, 0.15, -0.35);
+  nailAnchorGrp.add(nailHead);
+
+  const silkThreadCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.01, 0.018, 0.012),
+    new THREE.Vector3(0.018, -0.018, 0.042),
+    new THREE.Vector3(0.006, -0.072, 0.060),
+    new THREE.Vector3(0.036, -0.128, 0.052),
+  ]);
+  const bloodCakedThread = new THREE.Mesh(
+    new THREE.TubeGeometry(silkThreadCurve, 14, 0.0036, 7, false),
+    forensicBloodClotMat
+  );
+  nailAnchorGrp.add(bloodCakedThread);
+  const frayedTipCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.032, -0.118, 0.054),
+    new THREE.Vector3(0.046, -0.146, 0.048),
+    new THREE.Vector3(0.062, -0.162, 0.042),
+  ]);
+  const frayedSilkTip = new THREE.Mesh(
+    new THREE.TubeGeometry(frayedTipCurve, 8, 0.0024, 6, false),
+    forensicSilkMarigoldMat
+  );
+  nailAnchorGrp.add(frayedSilkTip);
+  const silkBloodDrop = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0085, 7, 6),
+    forensicBloodClotMat
+  );
+  silkBloodDrop.position.set(0.012, -0.052, 0.056);
+  nailAnchorGrp.add(silkBloodDrop);
+  phanGrp.add(nailAnchorGrp);
+
+  // Khay gỗ nhỏ trên phản + bát sứ thanh hoa thuốc bắc đổ nghiêng + thìa sứ & vũng nước thuốc đen
+  const teaTray = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.018, 0.22),
+    mats.ironwoodMat
+  );
+  teaTray.position.set(0.32, 0.375, 0.18);
+  phanGrp.add(teaTray);
+  const bowlPts = [
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.032, 0.0),
+    new THREE.Vector2(0.036, 0.012),
+    new THREE.Vector2(0.064, 0.048),
+    new THREE.Vector2(0.072, 0.068),
+  ];
+  const medBowl = new THREE.Mesh(
+    new THREE.LatheGeometry(bowlPts, 14),
+    forensicPorcelainMat
+  );
+  medBowl.position.set(0.30, 0.42, 0.17);
+  medBowl.rotation.set(0.25, 0.4, 1.36);
+  phanGrp.add(medBowl);
+  const blueRimRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.069, 0.003, 6, 14),
+    forensicPorcelainBlueMat
+  );
+  blueRimRing.position.set(0.365, 0.432, 0.17);
+  blueRimRing.rotation.set(0.25, 0.4, 1.36 - Math.PI * 0.5);
+  phanGrp.add(blueRimRing);
+  const ceramicSpoon = new THREE.Mesh(
+    new THREE.BoxGeometry(0.095, 0.006, 0.022),
+    forensicPorcelainMat
+  );
+  ceramicSpoon.position.set(0.22, 0.388, 0.22);
+  ceramicSpoon.rotation.y = 0.52;
+  phanGrp.add(ceramicSpoon);
+  const herbSpill = new THREE.Mesh(
+    new THREE.CircleGeometry(0.088, 12),
+    forensicBloodClotMat
+  );
+  herbSpill.rotation.x = -Math.PI * 0.5;
+  herbSpill.position.set(0.41, 0.385, 0.18);
+  phanGrp.add(herbSpill);
+  hut.add(phanGrp);
+
+  // Vòng rơm bện + vò rượu sành nghiêng đổ + chén sành & 3 quả Cà Độc Dược gai (`Datura metel`) cạnh chỗ Chí Phèo tỉnh dậy (`clue-vet-mau-ao-chi` [M2])
+  const daturaSiteGrp = new THREE.Group();
+  daturaSiteGrp.name = 'Vo_Ruou_Me_Ca_Doc_Duoc_Nha_Ngang';
+  daturaSiteGrp.position.set(0.58, 0.205, 0.42);
+  const strawRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.11, 0.024, 7, 14),
+    goldenStrawMat || dryBambooMat
+  );
+  strawRing.rotation.x = Math.PI * 0.5;
+  strawRing.position.set(0, 0.022, 0);
+  daturaSiteGrp.add(strawRing);
+  const wineSpillMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2818,
+    transparent: true,
+    opacity: 0.28,
+    roughness: 0.05,
+    metalness: 0.06,
+    depthWrite: false,
+  });
+  const wineSpillDecal = new THREE.Mesh(
+    new THREE.CircleGeometry(0.19, 18),
+    wineSpillMat
+  );
+  wineSpillDecal.rotation.x = -Math.PI * 0.5;
+  wineSpillDecal.scale.set(1.32, 0.84, 1.0);
+  wineSpillDecal.position.set(0.18, 0.008, 0.09);
+  daturaSiteGrp.add(wineSpillDecal);
+  const ceramicWineCup = new THREE.Mesh(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.022, 0.0),
+        new THREE.Vector2(0.042, 0.038),
+      ],
+      12
+    ),
+    forensicClayPotMat
+  );
+  ceramicWineCup.position.set(0.24, 0.032, 0.14);
+  ceramicWineCup.rotation.set(1.22, 0.35, 0.48);
+  daturaSiteGrp.add(ceramicWineCup);
+  // 3 quả Cà độc dược gai (spiny Datura seed capsules) + hạt nâu rơi vãi
+  for (const [pxD, pzD, scD] of [
+    [0.15, 0.21, 1.0],
+    [0.29, 0.04, 0.86],
+    [0.09, -0.14, 0.92],
+  ]) {
+    const podGrp = new THREE.Group();
+    podGrp.position.set(pxD, 0.024 * scD, pzD);
+    const podCore = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.024 * scD, 0),
+      greenBambooMat
+    );
+    podGrp.add(podCore);
+    for (let spk = 0; spk < 6; spk++) {
+      const spike = new THREE.Mesh(
+        new THREE.ConeGeometry(0.004, 0.018 * scD, 4),
+        dryBambooMat
+      );
+      const aS = spk * 1.047;
+      spike.position.set(Math.cos(aS) * 0.022 * scD, 0.01 * ((spk % 2) * 2 - 1), Math.sin(aS) * 0.022 * scD);
+      spike.rotation.z = -Math.cos(aS) * 1.1;
+      spike.rotation.x = Math.sin(aS) * 1.1;
+      podGrp.add(spike);
+    }
+    daturaSiteGrp.add(podGrp);
+  }
+  hut.add(daturaSiteGrp);
+
+}
+
 export { createVietnameseOilLamp };
 
 /**
@@ -179,18 +458,13 @@ export async function buildVietnameseArchitecture(
     });
   }
 
-  const goldenStrawMat = new THREE.MeshStandardMaterial({
-    map: mats.thatchMat.map,
-    normalMap: mats.thatchMat.normalMap,
-    color: 0xe6be4c,
-    roughness: 0.9,
-  });
+
   const paddyDryingMat = new THREE.MeshStandardMaterial({
     color: 0xe8c34e,
     roughness: 0.88,
   });
-  const dryBambooMat = new THREE.MeshStandardMaterial({ color: 0x8f7642, roughness: 0.78 });
-  const greenBambooMat = new THREE.MeshStandardMaterial({ color: 0x3b5926, roughness: 0.64 });
+
+
   const marketThatchMat = new THREE.MeshStandardMaterial({
     map: mats.thatchMat.map,
     normalMap: mats.thatchMat.normalMap,
@@ -235,15 +509,8 @@ export async function buildVietnameseArchitecture(
     color: 0x1b1817,
     roughness: 0.56,
   });
-  const forensicSilkMarigoldMat = new THREE.MeshStandardMaterial({
-    color: 0xb83a24,
-    roughness: 0.42,
-    side: THREE.DoubleSide,
-  });
-  const forensicClayPotMat = new THREE.MeshStandardMaterial({
-    color: 0x6b3e26,
-    roughness: 0.82,
-  });
+
+
   const forensicAshMat = new THREE.MeshStandardMaterial({
     color: 0x3e3b38,
     roughness: 0.94,
@@ -256,16 +523,8 @@ export async function buildVietnameseArchitecture(
     color: 0x242328,
     roughness: 0.88,
   });
-  const forensicPorcelainMat = new THREE.MeshStandardMaterial({
-    color: 0xe6ecee,
-    roughness: 0.22,
-    metalness: 0.04,
-  });
-  const forensicPorcelainBlueMat = new THREE.MeshStandardMaterial({
-    color: 0x2b4c7e,
-    roughness: 0.24,
-    metalness: 0.05,
-  });
+
+
   const forensicRiceGrainMat = new THREE.MeshStandardMaterial({
     color: 0xf1ead8,
     roughness: 0.92,
@@ -275,16 +534,8 @@ export async function buildVietnameseArchitecture(
     roughness: 0.24,
     metalness: 0.88,
   });
-  const forensicIronNailMat = new THREE.MeshStandardMaterial({
-    color: 0x3b3532,
-    roughness: 0.48,
-    metalness: 0.76,
-  });
-  const forensicBloodClotMat = new THREE.MeshStandardMaterial({
-    color: 0x320506,
-    roughness: 0.16,
-    metalness: 0.06,
-  });
+  const { forensicIronNailMat, forensicBloodClotMat, forensicSilkMarigoldMat, forensicPorcelainMat, forensicPorcelainBlueMat, goldenStrawMat, dryBambooMat, forensicClayPotMat, greenBambooMat } = roomMaterials(mats);
+
   const forensicGlassLampMat = new THREE.MeshStandardMaterial({
     color: 0xfff0cc,
     emissive: 0xd98a2b,
@@ -374,6 +625,7 @@ export async function buildVietnameseArchitecture(
   const _archLodSize = new THREE.Vector3();
   let deferredPromise = null;
   let startDeferredStreamFn = null;
+  let streamDistantHall = null;
 
   function whenHeroReady(key, cb) {
     if (heroLandmarkScenes[key]) cb(heroLandmarkScenes[key]);
@@ -637,7 +889,6 @@ export async function buildVietnameseArchitecture(
       ['onion', 'web_cu_hanh_kho.glb', 0.11],
       ['spinningWheel', 'web_xa_quay_soi_go.glb', 0.88],
       ['bonsaiPot', 'web_chau_bonsai_dat.glb', 0.52],
-      ['bonsaiFoliage', 'web_tan_bonsai_xanh.glb', 0.95],
       ['palaceLantern', 'web_den_cung_dinh_go.glb', 0.68],
       ['consoleDesk', 'web_an_thu_ba_kien.glb', 0.82],
       ['brassCandles', 'web_chan_den_dong.glb', 0.42],
@@ -702,10 +953,10 @@ export async function buildVietnameseArchitecture(
     sideWingHouseScene = heroLandmarkScenes.sideWingHouse || null;
 
     // Deferred Stage 2 launcher (invoked right AFTER `isWorldReady = true` so zero HTTP/CPU contention delays TTI!)
-    startDeferredStreamFn = () => {
+    startDeferredStreamFn = (deferHall) => {
       if (deferredPromise) return deferredPromise;
       deferredPromise = (async () => {
-        for (const [key, url] of deferredHeroSpecs) {
+        async function loadHero([key, url]) {
           try {
             const gltf = await assetManager.loadCustomModel(url);
             if (gltf?.scene) {
@@ -721,8 +972,16 @@ export async function buildVietnameseArchitecture(
           } catch (err) {
             console.warn(`[VietnameseArchitecture] Deferred landmark warning (${url}):`, err);
           }
-          await new Promise((r) => setTimeout(r, 4));
         }
+        // The hall is 81 m from the opening. Its physical walls are registered
+        // synchronously. Keep walkable meshes and the two nearby buildings blocking.
+        await Promise.all(deferredHeroSpecs.map(spec => {
+          if (deferHall && spec[0] === 'dinhLang') {
+            streamDistantHall = () => loadHero(spec);
+            return;
+          }
+          return loadHero(spec);
+        }));
 
         await Promise.allSettled(
           protoSpecs.map(async ([key, file, h]) => {
@@ -2443,6 +2702,7 @@ export async function buildVietnameseArchitecture(
       compound.add(basinWater);
       addLocalWallCollider(registry, cx, cz, cRot, -6.5, 7.8, 3.9, 2.7);
 
+      const crown = createCourtyardBonsai();
       for (const [bx, bz, idxB] of [
         [-7.5, 11.2, 0],
         [-4.2, 11.2, 1],
@@ -2459,19 +2719,19 @@ export async function buildVietnameseArchitecture(
         pedestal.castShadow = true;
         compound.add(pedestal);
         breakables.plinths.push(pedestal.position);
+        const center = localToWorld(cx, cz, cRot, bx, bz);
+        registry.addCircleCollider(center.x, center.z, 0.4);
         whenProtoReady('bonsaiPot', (pPot) => {
           const potClone = pPot.clone(true);
           potClone.position.set(bx, 0.47, bz);
           potClone.scale.multiplyScalar(1.35);
           compound.add(potClone);
+          const tree = crown.clone();
+          tree.position.set(bx, 1.08, bz);
+          tree.rotation.y = idxB * 1.15;
+          compound.add(tree);
           registerDetailPropLod(potClone, compound, 28.0, 50.0);
-        });
-        whenProtoReady('bonsaiFoliage', (pFol) => {
-          const bushClone = pFol.clone(true);
-          bushClone.position.set(bx, 0.82, bz);
-          bushClone.rotation.y = idxB * 1.15;
-          compound.add(bushClone);
-          registerDetailPropLod(bushClone, compound, 28.0, 50.0);
+          registerDetailPropLod(tree, compound, 28.0, 50.0);
         });
       }
     });
@@ -2572,6 +2832,44 @@ export async function buildVietnameseArchitecture(
       addLocalWallCollider(registry, hallWX, hallWZ, hallRot, 2.72, 2.22, 3.3, 0.32, hallScale);
       addLocalWallCollider(registry, hallWX, hallWZ, hallRot, -2.15, 1.15, 1.7, 0.9, hallScale);
 
+      // The folded leaves extend inwards from x = ±0.95. Protect the
+      // hinge edges, leaving the middle of the doorway clear.
+      for (const side of [-1, 1]) {
+        addLocalWallCollider(registry, hallWX, hallWZ, hallRot,
+          side * 0.94, 1.76, 0.25, 1.08, hallScale);
+      }
+      // The altar sits directly in the path of a sprint through the doorway.
+      addLocalWallCollider(registry, hallWX, hallWZ, hallRot, 0, -1.75, 2.24, 0.94, hallScale);
+      // A low offering stand gives the first-person lantern room in front
+      // of the altar. Match the collision footprint to the visible wood.
+      const stand = new THREE.Group();
+      stand.position.set(0, 0.38, -0.94);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.08, 0.66), mats.woodPlanksMat);
+      top.position.y = 0.61;
+      stand.add(top);
+      const legGeo = new THREE.BoxGeometry(0.09, 0.58, 0.09);
+      for (const x of [-0.77, 0.77]) {
+        for (const z of [-0.25, 0.25]) {
+          const leg = new THREE.Mesh(legGeo, mats.ironwoodMat);
+          leg.position.set(x, 0.29, z);
+          stand.add(leg);
+        }
+      }
+      stand.add(createVietnameseOilLamp(mats, registry, new THREE.Vector3(-0.53, 0.65, -0.1), 1.75, 7, 0.28));
+      mainHall.add(stand);
+      // Raised wooden trim makes the altar front legible at close range.
+      const trim = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mats.woodPlanksMat, 7);
+      const transform = new THREE.Matrix4();
+      let rail = 0;
+      for (const y of [1.05, 1.56]) {
+        trim.setMatrixAt(rail++, transform.makeScale(2.18, 0.05, 0.05).setPosition(0,y,-1.29));
+      }
+      for (const x of [-1.06, -0.53, 0, 0.53, 1.06]) {
+        trim.setMatrixAt(rail++, transform.makeScale(0.04, 0.47, 0.045).setPosition(x,1.305,-1.29));
+      }
+      mainHall.add(trim);
+      addLocalWallCollider(registry, hallWX, hallWZ, hallRot, 0, -0.94, 1.72, 0.66, hallScale);
+
       // Interactive Double `Cửa Bức Bàn Gỗ Lim` on Dinh Bá Kiến's Grand Center Bay (`X in [-0.95 .. +0.95]`)!
       const bkLeftPivot = new THREE.Group();
       bkLeftPivot.name = 'NhaBaKien_CenterDoor_Left';
@@ -2603,6 +2901,7 @@ export async function buildVietnameseArchitecture(
         pivot2: bkRightPivot,
         worldPos: new THREE.Vector3(bkDoorW.x, baseElev + 0.08 + 1.42 * hallScale, bkDoorW.z),
         colliderBox: bkDoorCol,
+        passableFraction: 0.82,
         closedRotY: 0.05,
         openRotY: 1.48,
         closedRotY2: -0.05,
@@ -2790,70 +3089,104 @@ export async function buildVietnameseArchitecture(
       baseElevOverride: baseElev + 0.06,
     });
     if (taVuRes?.hut) {
-      // Đôi guốc mộc eo thon quai nhung đen đóng đinh đồng kẹt lá chuối mục dưới hiên buồng Bà Ba (`clue-guoc-moc-ba-ba` [M12])
+      // Đôi guốc mộc sơn đen cỡ nhỏ quai nhung đóng đinh đồng kẹt bẹ lá chuối mục & bùn đỏ dưới hiên buồng Bà Ba (`clue-guoc-moc-ba-ba` [M12])
+      const blackLacquerClogMat = new THREE.MeshStandardMaterial({
+        color: 0x171412,
+        roughness: 0.24,
+        metalness: 0.08,
+      });
+      const redClayMudMat = new THREE.MeshStandardMaterial({
+        color: 0x5c3322,
+        roughness: 0.92,
+        metalness: 0.02,
+      });
+      const rottingBananaMat = new THREE.MeshStandardMaterial({
+        color: 0x4b5626,
+        roughness: 0.68,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+      });
       const clogsGrp = new THREE.Group();
       clogsGrp.name = 'Guoc_Moc_Eo_Thon_Ba_Ba';
       clogsGrp.position.set(0.64, 0.25, 2.12);
-      for (const [cxOff, yawClog] of [
-        [-0.082, 0.08],
-        [0.082, -0.14],
+      for (const [idxC, cxOff, yawClog, tiltRoll] of [
+        [0, -0.092, 0.14, 0.0],
+        [1, 0.095, -0.36, 1.32],
       ]) {
         const singleClog = new THREE.Group();
-        singleClog.position.set(cxOff, 0, 0);
-        singleClog.rotation.y = yawClog;
-        // Đế trước, eo thon vòm giữa & gót cao thanh mảnh chuẩn guốc mộc sơn son 1938
+        singleClog.position.set(cxOff, idxC === 1 ? 0.046 : 0.0, idxC === 1 ? 0.015 : 0.0);
+        singleClog.rotation.set(idxC === 1 ? 0.12 : 0.0, yawClog, tiltRoll);
+        // Đế trước, eo thon vòm giữa & gót cao thanh mảnh chuẩn guốc mộc sơn đen 1941
         const toeBlock = new THREE.Mesh(
-          new THREE.BoxGeometry(0.076, 0.038, 0.095),
-          mats.ironwoodMat
+          new THREE.BoxGeometry(0.078, 0.036, 0.105),
+          blackLacquerClogMat
         );
-        toeBlock.position.set(0, 0.019, 0.056);
+        toeBlock.position.set(0, 0.018, 0.055);
         singleClog.add(toeBlock);
         const waistBridge = new THREE.Mesh(
-          new THREE.BoxGeometry(0.052, 0.018, 0.068),
-          forensicLacquerRedMat
+          new THREE.BoxGeometry(0.056, 0.018, 0.072),
+          blackLacquerClogMat
         );
-        waistBridge.position.set(0, 0.034, -0.004);
+        waistBridge.position.set(0, 0.032, -0.004);
         singleClog.add(waistBridge);
         const heelBlock = new THREE.Mesh(
-          new THREE.BoxGeometry(0.066, 0.046, 0.068),
-          mats.ironwoodMat
+          new THREE.BoxGeometry(0.068, 0.048, 0.068),
+          blackLacquerClogMat
         );
-        heelBlock.position.set(0, 0.023, -0.068);
+        heelBlock.position.set(0, 0.024, -0.068);
         singleClog.add(heelBlock);
-        // Quai nhung đen uốn vòm + 4 mũ đinh đồng nhỏ hai bên thành guốc
+        // Quai nhung đen uốn vòm + 6 mũ đinh đồng nhỏ hai bên thành guốc
         const velvetStrap = new THREE.Mesh(
-          new THREE.TorusGeometry(0.041, 0.0085, 6, 12, Math.PI),
+          new THREE.TorusGeometry(0.042, 0.011, 8, 16, Math.PI),
           forensicDarkClothMat
         );
-        velvetStrap.position.set(0, 0.038, 0.046);
+        velvetStrap.position.set(0, 0.036, 0.046);
         singleClog.add(velvetStrap);
         for (const sgnT of [-1, 1]) {
-          for (const zT of [0.036, 0.056]) {
+          for (const zT of [0.032, 0.046, 0.060]) {
             const tack = new THREE.Mesh(
-              new THREE.SphereGeometry(0.0042, 6, 4),
+              new THREE.SphereGeometry(0.0046, 6, 4),
               forensicBrassMat
             );
-            tack.position.set(sgnT * 0.039, 0.030, zT);
+            tack.position.set(sgnT * 0.040, 0.028, zT);
             singleClog.add(tack);
           }
         }
+        if (idxC === 1) {
+          // Bùn đất sét đỏ bám dưới đế & kẽ quai + mẩu bẹ lá chuối tiêu mục rách tự nhiên kẹt sát chân đinh đồng
+          const mudSmear = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.028, 1),
+            redClayMudMat
+          );
+          mudSmear.scale.set(1.2, 0.35, 1.8);
+          mudSmear.position.set(0.012, 0.006, 0.042);
+          singleClog.add(mudSmear);
+          const bananaShred = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.046, 0.115),
+            rottingBananaMat
+          );
+          bananaShred.rotation.set(0.18, 0.45, 0.25);
+          bananaShred.position.set(0.042, 0.018, 0.052);
+          singleClog.add(bananaShred);
+          const bananaCurl = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.032, 0.068),
+            rottingBananaMat
+          );
+          bananaCurl.rotation.set(-0.35, 0.12, -0.42);
+          bananaCurl.position.set(0.034, 0.004, 0.012);
+          singleClog.add(bananaCurl);
+        }
         clogsGrp.add(singleClog);
       }
-      // Mảnh lá chuối mục rách & vệt đất thịt ướt kẹt dưới kẽ quai guốc phải
-      const bananaShred = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.052, 0.105),
-        greenBambooMat
+      // Vết bùn đất sét ướt rỉ ra trên gạch hiên dưới chiếc guốc nghiêng
+      const verandaMudPuddle = new THREE.Mesh(
+        new THREE.CircleGeometry(0.095, 14),
+        redClayMudMat
       );
-      bananaShred.rotation.set(-Math.PI * 0.44, 0.22, 0.34);
-      bananaShred.position.set(0.105, 0.032, 0.048);
-      clogsGrp.add(bananaShred);
-      const mudClump = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.018, 0),
-        forensicAshMat
-      );
-      mudClump.scale.set(1.3, 0.55, 1.1);
-      mudClump.position.set(0.095, 0.016, 0.052);
-      clogsGrp.add(mudClump);
+      verandaMudPuddle.rotation.x = -Math.PI * 0.5;
+      verandaMudPuddle.scale.set(1.25, 0.85, 1.0);
+      verandaMudPuddle.position.set(0.10, 0.004, 0.045);
+      clogsGrp.add(verandaMudPuddle);
       taVuRes.hut.add(clogsGrp);
 
       // Rương gỗ lim bọc góc đồng mở hé tà áo lụa hoa hiên rách & Hũ gạo sành da lươn lộ Cuốn Sổ Nợ Gốc (`clue-ao-lua-so-no-buong` [M13])
@@ -3027,183 +3360,7 @@ export async function buildVietnameseArchitecture(
       const nhaNgangFloorY = (nhaNgangRes?.gy ?? getTerrainElevation(-52.4, -13.6)) + 0.21;
       if (nhaNgangRes?.hut) {
         // Phản gỗ lim 3 tấm ván dày đóng mộng + 4 chân tiện + đinh đỉa sắt rèn vướng sợi tơ lụa hoa hiên uốn cong (`clue-chi-to-hoa-hien` [M9])
-        const phanGrp = new THREE.Group();
-        phanGrp.name = 'Phan_Go_Lim_3_Tam_Nha_Ngang';
-        phanGrp.position.set(0.18, 0.20, -0.78);
-        for (let pIdx = -1; pIdx <= 1; pIdx++) {
-          const plank = new THREE.Mesh(
-            new THREE.BoxGeometry(1.56, 0.052, 0.31),
-            mats.ironwoodMat
-          );
-          plank.position.set(0, 0.34, pIdx * 0.318);
-          plank.castShadow = true;
-          plank.receiveShadow = true;
-          phanGrp.add(plank);
-        }
-        for (const barX of [-0.62, 0.62]) {
-          const crossBar = new THREE.Mesh(
-            new THREE.BoxGeometry(0.085, 0.065, 0.92),
-            mats.ironwoodMat
-          );
-          crossBar.position.set(barX, 0.285, 0);
-          phanGrp.add(crossBar);
-          for (const legZ of [-0.38, 0.38]) {
-            const leg = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.046, 0.036, 0.28, 10),
-              mats.ironwoodMat
-            );
-            leg.position.set(barX, 0.14, legZ);
-            leg.castShadow = true;
-            phanGrp.add(leg);
-          }
-        }
-        // Đinh đỉa sắt rèn đầu vuông nhô khỏi góc phản + sợi tơ lụa Hà Đông màu hoa hiên uốn lượn dính giọt máu đông
-        const nailShaft = new THREE.Mesh(
-          new THREE.BoxGeometry(0.009, 0.058, 0.009),
-          forensicIronNailMat
-        );
-        nailShaft.position.set(-0.75, 0.365, 0.45);
-        nailShaft.rotation.set(0.42, 0.15, -0.35);
-        phanGrp.add(nailShaft);
-        const nailHead = new THREE.Mesh(
-          new THREE.BoxGeometry(0.022, 0.007, 0.022),
-          forensicIronNailMat
-        );
-        nailHead.position.set(-0.76, 0.386, 0.462);
-        nailHead.rotation.set(0.42, 0.15, -0.35);
-        phanGrp.add(nailHead);
-
-        const silkThreadCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-0.76, 0.382, 0.462),
-          new THREE.Vector3(-0.72, 0.345, 0.495),
-          new THREE.Vector3(-0.74, 0.285, 0.515),
-          new THREE.Vector3(-0.70, 0.225, 0.505),
-        ]);
-        const tornSilkThread = new THREE.Mesh(
-          new THREE.TubeGeometry(silkThreadCurve, 12, 0.0038, 6, false),
-          forensicSilkMarigoldMat
-        );
-        phanGrp.add(tornSilkThread);
-        const silkBloodDrop = new THREE.Mesh(
-          new THREE.SphereGeometry(0.0075, 6, 5),
-          forensicBloodClotMat
-        );
-        silkBloodDrop.position.set(-0.735, 0.30, 0.51);
-        phanGrp.add(silkBloodDrop);
-
-        // Khay gỗ nhỏ trên phản + bát sứ thanh hoa thuốc bắc đổ nghiêng + thìa sứ & vũng nước thuốc đen
-        const teaTray = new THREE.Mesh(
-          new THREE.BoxGeometry(0.32, 0.018, 0.22),
-          mats.ironwoodMat
-        );
-        teaTray.position.set(0.32, 0.375, 0.18);
-        phanGrp.add(teaTray);
-        const bowlPts = [
-          new THREE.Vector2(0.001, 0.0),
-          new THREE.Vector2(0.032, 0.0),
-          new THREE.Vector2(0.036, 0.012),
-          new THREE.Vector2(0.064, 0.048),
-          new THREE.Vector2(0.072, 0.068),
-        ];
-        const medBowl = new THREE.Mesh(
-          new THREE.LatheGeometry(bowlPts, 14),
-          forensicPorcelainMat
-        );
-        medBowl.position.set(0.30, 0.42, 0.17);
-        medBowl.rotation.set(0.25, 0.4, 1.36);
-        phanGrp.add(medBowl);
-        const blueRimRing = new THREE.Mesh(
-          new THREE.TorusGeometry(0.069, 0.003, 6, 14),
-          forensicPorcelainBlueMat
-        );
-        blueRimRing.position.set(0.365, 0.432, 0.17);
-        blueRimRing.rotation.set(0.25, 0.4, 1.36 - Math.PI * 0.5);
-        phanGrp.add(blueRimRing);
-        const ceramicSpoon = new THREE.Mesh(
-          new THREE.BoxGeometry(0.095, 0.006, 0.022),
-          forensicPorcelainMat
-        );
-        ceramicSpoon.position.set(0.22, 0.388, 0.22);
-        ceramicSpoon.rotation.y = 0.52;
-        phanGrp.add(ceramicSpoon);
-        const herbSpill = new THREE.Mesh(
-          new THREE.CircleGeometry(0.088, 12),
-          forensicBloodClotMat
-        );
-        herbSpill.rotation.x = -Math.PI * 0.5;
-        herbSpill.position.set(0.41, 0.385, 0.18);
-        phanGrp.add(herbSpill);
-        nhaNgangRes.hut.add(phanGrp);
-
-        // Vòng rơm bện + vò rượu sành nghiêng đổ + chén sành & 3 quả Cà Độc Dược gai (`Datura metel`) cạnh chỗ Chí Phèo tỉnh dậy (`clue-vet-mau-ao-chi` [M2])
-        const daturaSiteGrp = new THREE.Group();
-        daturaSiteGrp.name = 'Vo_Ruou_Me_Ca_Doc_Duoc_Nha_Ngang';
-        daturaSiteGrp.position.set(0.58, 0.205, 0.42);
-        const strawRing = new THREE.Mesh(
-          new THREE.TorusGeometry(0.11, 0.024, 7, 14),
-          goldenStrawMat || dryBambooMat
-        );
-        strawRing.rotation.x = Math.PI * 0.5;
-        strawRing.position.set(0, 0.022, 0);
-        daturaSiteGrp.add(strawRing);
-        const wineSpillMat = new THREE.MeshStandardMaterial({
-          color: 0x3b2818,
-          transparent: true,
-          opacity: 0.28,
-          roughness: 0.05,
-          metalness: 0.06,
-          depthWrite: false,
-        });
-        const wineSpillDecal = new THREE.Mesh(
-          new THREE.CircleGeometry(0.19, 18),
-          wineSpillMat
-        );
-        wineSpillDecal.rotation.x = -Math.PI * 0.5;
-        wineSpillDecal.scale.set(1.32, 0.84, 1.0);
-        wineSpillDecal.position.set(0.18, 0.008, 0.09);
-        daturaSiteGrp.add(wineSpillDecal);
-        const ceramicWineCup = new THREE.Mesh(
-          new THREE.LatheGeometry(
-            [
-              new THREE.Vector2(0.001, 0.0),
-              new THREE.Vector2(0.022, 0.0),
-              new THREE.Vector2(0.042, 0.038),
-            ],
-            12
-          ),
-          forensicClayPotMat
-        );
-        ceramicWineCup.position.set(0.24, 0.032, 0.14);
-        ceramicWineCup.rotation.set(1.22, 0.35, 0.48);
-        daturaSiteGrp.add(ceramicWineCup);
-        // 3 quả Cà độc dược gai (spiny Datura seed capsules) + hạt nâu rơi vãi
-        for (const [pxD, pzD, scD] of [
-          [0.15, 0.21, 1.0],
-          [0.29, 0.04, 0.86],
-          [0.09, -0.14, 0.92],
-        ]) {
-          const podGrp = new THREE.Group();
-          podGrp.position.set(pxD, 0.024 * scD, pzD);
-          const podCore = new THREE.Mesh(
-            new THREE.IcosahedronGeometry(0.024 * scD, 0),
-            greenBambooMat
-          );
-          podGrp.add(podCore);
-          for (let spk = 0; spk < 6; spk++) {
-            const spike = new THREE.Mesh(
-              new THREE.ConeGeometry(0.004, 0.018 * scD, 4),
-              dryBambooMat
-            );
-            const aS = spk * 1.047;
-            spike.position.set(Math.cos(aS) * 0.022 * scD, 0.01 * ((spk % 2) * 2 - 1), Math.sin(aS) * 0.022 * scD);
-            spike.rotation.z = -Math.cos(aS) * 1.1;
-            spike.rotation.x = Math.sin(aS) * 1.1;
-            podGrp.add(spike);
-          }
-          daturaSiteGrp.add(podGrp);
-        }
-        nhaNgangRes.hut.add(daturaSiteGrp);
-
+        furnishRoom(nhaNgangRes.hut, mats, { forensicIronNailMat, forensicBloodClotMat, forensicSilkMarigoldMat, forensicPorcelainMat, forensicPorcelainBlueMat, goldenStrawMat, dryBambooMat, forensicClayPotMat, greenBambooMat });
         whenProtoReady('wineJug', (pJug) => {
           const daturaJug = pJug.clone(true);
           daturaJug.position.set(0.58, 0.25, 0.42);
@@ -3303,6 +3460,12 @@ export async function buildVietnameseArchitecture(
         kennelGrp.add(knuckle);
       }
       root.add(kennelGrp);
+      // Include the eaves, but keep the feeding bowl and clue approach accessible.
+      const kennelCollider = registry.addBoxCollider3D({
+        cx: kennelX, cz: kennelZ, rotY: kennelGrp.rotation.y,
+        sizeX: 1.38 + 2 * 0.18, sizeZ: 1.50 + 2 * 0.18,
+        minY: kennelY, maxY: kennelY + 1.4, walkableTop: false,
+      });
 
       // Đống tro bếp củi cháy dở, bó rễ/lá Lá Ngón & Chìa Khóa Đồng cổ chạm cánh bướm có răng khóa (`clue-ba-la-ngon-bep` [M8] tại `(-54.30, -11.50)`)
       const ashX = -54.3;
@@ -3312,12 +3475,26 @@ export async function buildVietnameseArchitecture(
       ashGrp.name = 'Tro_Bep_La_Ngon_Chia_Khoa_Dong_Ba_Kien';
       ashGrp.position.set(ashX, ashY, ashZ);
       const ashMound = new THREE.Mesh(
-        new THREE.ConeGeometry(0.62, 0.22, 12),
+        new THREE.SphereGeometry(0.62, 22, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
         forensicAshMat
       );
-      ashMound.scale.set(1.15, 0.72, 0.95);
-      ashMound.position.y = 0.08;
+      ashMound.scale.set(1.12, 0.27, 0.96);
+      ashMound.position.y = 0.0;
       ashGrp.add(ashMound);
+      for (const [cxA, czA, rxA, ryA] of [
+        [-0.24, 0.16, 0.24, 0.09],
+        [0.26, 0.08, 0.21, 0.08],
+        [-0.08, -0.22, 0.28, 0.10],
+        [0.14, -0.18, 0.18, 0.07],
+      ]) {
+        const ashLump = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(rxA * 0.55, 1),
+          forensicAshMat
+        );
+        ashLump.scale.set(1.2, ryA / (rxA * 0.55), 0.95);
+        ashLump.position.set(cxA, ryA * 0.45, czA);
+        ashGrp.add(ashLump);
+      }
       for (let fp = 0; fp < 4; fp++) {
         const stake = new THREE.Mesh(
           new THREE.CylinderGeometry(0.032, 0.036, 1.05, 6),
@@ -3336,13 +3513,13 @@ export async function buildVietnameseArchitecture(
           new THREE.CylinderGeometry(0.024, 0.030, 0.38, 7),
           forensicDarkBookMat
         );
-        charredStick.position.set(cxF, 0.12, czF);
+        charredStick.position.set(cxF, 0.172, czF);
         charredStick.rotation.set(0.15, ryF, Math.PI * 0.44 + rzF);
         ashGrp.add(charredStick);
       }
       // Bó rễ vàng sẫm & lá nhọn Lá Ngón (Gelsemium elegans) vùi nửa dưới tro
       const herbRootBundle = new THREE.Group();
-      herbRootBundle.position.set(-0.08, 0.145, 0.04);
+      herbRootBundle.position.set(-0.08, 0.185, 0.04);
       for (let ri = 0; ri < 5; ri++) {
         const rootTwisted = new THREE.Mesh(
           new THREE.CylinderGeometry(0.007, 0.011, 0.20, 6),
@@ -3366,7 +3543,7 @@ export async function buildVietnameseArchitecture(
 
       // Chìa khóa đồng cổ chạm đôi cánh bướm + trục tròn + răng khóa chữ E
       const antiqueKeyGrp = new THREE.Group();
-      antiqueKeyGrp.position.set(0.16, 0.158, 0.11);
+      antiqueKeyGrp.position.set(0.16, 0.194, 0.11);
       antiqueKeyGrp.rotation.set(-0.18, 0.42, 0.14);
       for (const wingSgn of [-1, 1]) {
         const wingLoop = new THREE.Mesh(
@@ -3406,10 +3583,10 @@ export async function buildVietnameseArchitecture(
       // Vết lún đế giày da đóng đinh sắt hằn sâu trên bùn ướt & cỏ rạp ngoài tường Vườn Chuối (`clue-dau-chan-doi-tao` [Bẫy Nghi Phạm] tại `(-49.80, -21.50)`)
       const bootX = -49.8;
       const bootZ = -21.5;
-      const bootY = getTerrainElevation(bootX, bootZ);
+      const bootY = registry.getSurfaceElevation(bootX, bootZ, getTerrainElevation(bootX, bootZ));
       const bootTrackGrp = new THREE.Group();
       bootTrackGrp.name = 'Dau_Giay_Dinh_Doi_Tao_Ngoai_Tuong';
-      bootTrackGrp.position.set(bootX, bootY, bootZ);
+      bootTrackGrp.position.set(bootX, bootY + 0.012, bootZ);
       const wetMudBed = new THREE.Mesh(
         new THREE.CircleGeometry(0.92, 16),
         forensicAshMat
@@ -3453,6 +3630,23 @@ export async function buildVietnameseArchitecture(
         }
         bootTrackGrp.add(stepPrint);
       }
+      // Tàn thuốc lá vấn tay rơi ẩm trên bùn cạnh dấu giày đinh Đội Tảo
+      const cigStub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0075, 0.0085, 0.075, 8),
+        forensicRiceGrainMat
+      );
+      cigStub.rotation.z = Math.PI * 0.5;
+      cigStub.rotation.y = 0.62;
+      cigStub.position.set(-0.18, 0.014, 0.28);
+      bootTrackGrp.add(cigStub);
+      const cigAshTip = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0075, 0.0075, 0.016, 8),
+        forensicDarkBookMat
+      );
+      cigAshTip.rotation.z = Math.PI * 0.5;
+      cigAshTip.rotation.y = 0.62;
+      cigAshTip.position.set(-0.148, 0.014, 0.302);
+      bootTrackGrp.add(cigAshTip);
       for (let gi = 0; gi < 9; gi++) {
         const bentBlade = new THREE.Mesh(
           new THREE.ConeGeometry(0.018, 0.28, 4),
@@ -3568,6 +3762,7 @@ export async function buildVietnameseArchitecture(
         });
         placeClue(new THREE.Vector3(kennelX, kennelY + 0.45, kennelZ), {
           id: 'clue-dan-cho-ba-kien',
+          targetCollider: kennelCollider,
           radius: 3.8,
           prompt: 'Khám chuồng chó săn Vườn Chuối & chiếc máng sành vừa cọ sạch [M7]',
           title: '[M7] Đàn Chó Dữ Nhà Bá Kiến Im Phăng Phắc Đêm Án Mạng & Máng Ăn Rửa Sạch',
@@ -4955,18 +5150,21 @@ export async function buildVietnameseArchitecture(
       addLocalFloorSlab(registry, kx, kz, kRot, 0, 0, 7.6, 7.6, ky + 0.02, kScale);
       addLocalFloorSlab(registry, kx, kz, kRot, 1.75, 3.60, 1.85, 2.10, ky + 0.02, kScale, 1.12 - Math.PI * 0.5);
 
-      // Hollow 10-segment C-ring OBB brick shell (`r_local = 4.02m`), leaving the crawl archway open at `theta = +1.12 rad`!
+      // Keep the outer edge at 4.30, but stop the player before the inner
+      // brick lining, evidence boards and shelves. Preserve the 1.12 rad doorway.
       const doorTheta = 1.12;
       const gapHalfAng = 0.255;
-      const ringSegs = 10;
+      const ringSegs = 20;
       const arcSpan = Math.PI * 2 - gapHalfAng * 2;
-      const rWall = 4.02;
-      const chordLen = 2 * rWall * Math.sin(arcSpan / (ringSegs * 2)) + 0.24;
+      const innerRadius = wallRadiusLocal - 0.28;
+      const outerRadius = 4.30;
+      const rWall = (innerRadius + outerRadius) / 2;
+      const chordLen = 2 * outerRadius * Math.tan(arcSpan / (ringSegs * 2));
       for (let si = 0; si < ringSegs; si++) {
         const th = doorTheta + gapHalfAng + ((si + 0.5) / ringSegs) * arcSpan;
         const lx = Math.cos(th) * rWall;
         const lz = Math.sin(th) * rWall;
-        addLocalWallCollider(registry, kx, kz, kRot, lx, lz, chordLen, 0.56, kScale, Math.PI * 0.5 - th);
+        addLocalWallCollider(registry, kx, kz, kRot, lx, lz, chordLen, outerRadius - innerRadius, kScale, Math.PI * 0.5 - th);
       }
 
       // Smooth side jambs & 3D Low Crawl-Arch Lintel (`minY = ky + 1.38m`: blocks standing 1.74m, allows [C] crouch 1.02m!)
@@ -5557,7 +5755,35 @@ export async function buildVietnameseArchitecture(
       stall.rotation.y = stallRot;
 
       addMarketStallStructure(stall, 1.0, 1.0, 1.0, dryBambooMat);
-      populateMarketStallWares(stall, idx);
+      if (idx !== 2) {
+        populateMarketStallWares(stall, idx);
+      } else {
+        // Sạp Hiệu Thuốc Bắc Thầy Lang Ký: mặt ván gỗ tối + 3 hũ thuốc sành men nâu tránh chồng đĩa hoa quả!
+        const counterBoard = new THREE.Mesh(
+          new THREE.BoxGeometry(1.38, 0.024, 0.64),
+          mats.ironwoodMat
+        );
+        counterBoard.position.set(0.16, 0.555, 0.10);
+        stall.add(counterBoard);
+        for (const [jx, jz, jh] of [
+          [-0.24, -0.10, 0.15],
+          [-0.08, -0.14, 0.12],
+          [0.64, -0.08, 0.16],
+        ]) {
+          const herbJar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.044, 0.052, jh, 12),
+            forensicClayPotMat
+          );
+          herbJar.position.set(jx, 0.567 + jh * 0.5, jz);
+          stall.add(herbJar);
+          const jarCap = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.036, 0.040, 0.022, 12),
+            forensicLacquerRedMat
+          );
+          jarCap.position.set(jx, 0.567 + jh + 0.011, jz);
+          stall.add(jarCap);
+        }
+      }
 
       if (idx === 2) {
         const dieuCay = new THREE.Mesh(
@@ -6838,20 +7064,39 @@ export async function buildVietnameseArchitecture(
       const pitchMat = new THREE.MeshStandardMaterial({ color: 0x5c1c12, roughness: 0.38 });
 
       // 1. [BẪY3] Gói bả chó thạch tín dưới chõng tre nhà Lão Hạc (48.4, 34.8)
-      const lhY = getTerrainElevation(48.4, 34.8);
+      const lhY = getTerrainElevation(48.4, 34.8) + 0.09;
       const lhGrp = new THREE.Group();
       lhGrp.name = 'Goi_Ba_Cho_Thach_Tin_Lao_Hac';
       lhGrp.position.set(48.4, lhY, 34.8);
-      const lowStool = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.46), mats.weatheredWoodMat || paperMat);
-      lowStool.position.y = 0.14;
-      lhGrp.add(lowStool);
-      const baitPack = evidencePaper(new THREE.BoxGeometry(0.16, 0.045, 0.14), 'bait');
-      baitPack.position.set(0.05, 0.03, 0.28);
+      const cotWoodMat = dryBambooMat || mats.ironwoodMat;
+      // Khung chõng tre 4 chân thoáng gầm để lộ rõ gói bả chó thạch tín & bột xám bên dưới!
+      for (const lx of [-0.34, 0.34]) {
+        for (const lz of [-0.22, 0.22]) {
+          const cotLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.36, 8), cotWoodMat);
+          cotLeg.position.set(lx, 0.14, lz);
+          cotLeg.castShadow = true;
+          lhGrp.add(cotLeg);
+        }
+      }
+      for (const rz of [-0.22, 0.22]) {
+        const longRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.76, 8), cotWoodMat);
+        longRail.rotation.z = Math.PI * 0.5;
+        longRail.position.set(0, 0.30, rz);
+        lhGrp.add(longRail);
+      }
+      for (let si = -3; si <= 3; si++) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.014, 0.052), cotWoodMat);
+        slat.position.set(0, 0.322, si * 0.068);
+        slat.castShadow = true;
+        lhGrp.add(slat);
+      }
+      const baitPack = evidencePaper(new THREE.BoxGeometry(0.20, 0.056, 0.18), 'bait');
+      baitPack.position.set(-0.04, 0.062, 0.22);
       baitPack.rotation.y = 0.34;
       lhGrp.add(baitPack);
-      const powderSpill = new THREE.Mesh(new THREE.CircleGeometry(0.085, 10), arsenicMat);
+      const powderSpill = new THREE.Mesh(new THREE.CircleGeometry(0.14, 16), arsenicMat);
       powderSpill.rotation.x = -Math.PI * 0.5;
-      powderSpill.position.set(0.16, 0.012, 0.32);
+      powderSpill.position.set(0.15, 0.038, 0.29);
       lhGrp.add(powderSpill);
       root.add(lhGrp);
       placeClue(new THREE.Vector3(48.4, lhY + 0.34, 34.8), {
@@ -6867,17 +7112,41 @@ export async function buildVietnameseArchitecture(
       const ogGrp = new THREE.Group();
       ogGrp.name = 'Sach_Doc_Thao_Don_Rach_Ong_Giao';
       ogGrp.position.set(2.45, ogY, 19.85);
-      const lowTable = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.48), mats.darkLimWoodMat || paperMat);
-      lowTable.position.y = 0.21;
-      ogGrp.add(lowTable);
-      const openBook = evidencePaper(new THREE.BoxGeometry(0.28, 0.028, 0.20), 'book');
-      openBook.position.set(-0.12, 0.435, 0.02);
-      openBook.rotation.y = -0.15;
+      const deskWoodMat = mats.ironwoodMat || dryBambooMat;
+      // Án thư gỗ lim 4 chân + yếm bàn + nghiên mực & bút lông nhà Ông Giáo
+      const deskTop = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.042, 0.54), deskWoodMat);
+      deskTop.position.y = 0.41;
+      deskTop.castShadow = true;
+      deskTop.receiveShadow = true;
+      ogGrp.add(deskTop);
+      const deskApron = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.075, 0.46), deskWoodMat);
+      deskApron.position.y = 0.355;
+      ogGrp.add(deskApron);
+      for (const lx of [-0.36, 0.36]) {
+        for (const lz of [-0.21, 0.21]) {
+          const deskLeg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.40, 0.055), deskWoodMat);
+          deskLeg.position.set(lx, 0.20, lz);
+          deskLeg.castShadow = true;
+          ogGrp.add(deskLeg);
+        }
+      }
+      const inkstone = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.022, 0.13), forensicDarkBookMat);
+      inkstone.position.set(-0.30, 0.442, -0.14);
+      inkstone.rotation.y = 0.12;
+      ogGrp.add(inkstone);
+      const brushShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.004, 0.19, 8), dryBambooMat);
+      brushShaft.rotation.z = Math.PI * 0.5;
+      brushShaft.rotation.y = -0.35;
+      brushShaft.position.set(-0.22, 0.436, -0.18);
+      ogGrp.add(brushShaft);
+      const openBook = evidencePaper(new THREE.BoxGeometry(0.30, 0.028, 0.22), 'book');
+      openBook.position.set(-0.08, 0.445, 0.04);
+      openBook.rotation.y = -0.12;
       ogGrp.add(openBook);
-      const tornDeed = evidencePaper(new THREE.PlaneGeometry(0.16, 0.21), 'deed');
+      const tornDeed = evidencePaper(new THREE.PlaneGeometry(0.18, 0.22), 'deed');
       tornDeed.rotation.x = -Math.PI * 0.5;
-      tornDeed.rotation.z = 0.42;
-      tornDeed.position.set(0.18, 0.426, 0.04);
+      tornDeed.rotation.z = 0.36;
+      tornDeed.position.set(0.21, 0.433, 0.05);
       ogGrp.add(tornDeed);
       root.add(ogGrp);
       placeClue(new THREE.Vector3(2.45, ogY + 0.56, 19.85), {
@@ -6889,19 +7158,48 @@ export async function buildVietnameseArchitecture(
       });
 
       // 3. [BẪY5] Vệt kéo hòm nặng & mái chèo bết nhựa vỏ sú đỏ sẫm tại Bến Đò Chính (12.2, 63.9)
-      const bdY = getTerrainElevation(12.2, 63.9);
+      const bdYRaw = getTerrainElevation(12.2, 63.9);
+      const bdY = Math.max(bdYRaw, WATER_LEVEL_RIVER + 0.26);
       const bdGrp = new THREE.Group();
       bdGrp.name = 'Mai_Cheo_Nhua_Su_Ben_Do_Chinh';
       bdGrp.position.set(12.2, bdY, 63.9);
-      const oarShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 1.35, 8), mats.weatheredWoodMat || paperMat);
-      oarShaft.rotation.z = 1.42;
-      oarShaft.rotation.y = 0.35;
-      oarShaft.position.set(0, 0.12, 0);
+      // Bậc gạch đá Bến Đò ghép khối nổi rõ trên mép nước sông + 2 vệt kéo hòm + mái chèo bết nhựa vỏ sú đỏ
+      const stepMat = mats.brickMat || mats.darkBrickMat || forensicAshMat;
+      for (let sxI = -1; sxI <= 1; sxI++) {
+        const block = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 1.12), stepMat);
+        block.position.set(sxI * 0.64 + 0.08, -0.15, 0.0);
+        block.receiveShadow = true;
+        bdGrp.add(block);
+      }
+      const lowerStep = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.22, 0.52), stepMat);
+      lowerStep.position.set(0.08, -0.22, 0.72);
+      bdGrp.add(lowerStep);
+      for (const rzT of [-0.20, 0.20]) {
+        const dragGroove = new THREE.Mesh(
+          new THREE.BoxGeometry(1.52, 0.012, 0.085),
+          forensicDarkBookMat
+        );
+        dragGroove.position.set(-0.02, 0.024, rzT);
+        dragGroove.rotation.y = 0.22;
+        bdGrp.add(dragGroove);
+      }
+      const oarShaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.025, 1.42, 10),
+        mats.ironwoodMat || dryBambooMat
+      );
+      oarShaft.rotation.z = Math.PI * 0.5;
+      oarShaft.rotation.y = 0.30;
+      oarShaft.position.set(-0.05, 0.052, 0.04);
       bdGrp.add(oarShaft);
-      const oarBlade = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.022, 0.13), pitchMat);
-      oarBlade.position.set(0.55, 0.06, -0.18);
-      oarBlade.rotation.y = 0.35;
+      const oarBlade = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.024, 0.14), pitchMat);
+      oarBlade.position.set(0.54, 0.046, -0.14);
+      oarBlade.rotation.y = 0.30;
       bdGrp.add(oarBlade);
+      const pitchSmear = new THREE.Mesh(new THREE.CircleGeometry(0.085, 12), pitchMat);
+      pitchSmear.rotation.x = -Math.PI * 0.5;
+      pitchSmear.scale.set(1.3, 0.75, 1.0);
+      pitchSmear.position.set(0.56, 0.025, -0.10);
+      bdGrp.add(pitchSmear);
       root.add(bdGrp);
       addLandingTracks(scene, root, bdGrp.position, WATER_LEVEL_RIVER);
       placeClue(new THREE.Vector3(12.2, bdY + 0.34, 63.9), {
@@ -6917,17 +7215,48 @@ export async function buildVietnameseArchitecture(
       const tdGrp = new THREE.Group();
       tdGrp.name = 'Gia_Dao_Te_Dinh_Mat_Cap_Ong_Tu';
       tdGrp.position.set(20.2, tdY, -3.4);
-      const rackBase = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.34), redLacquerMat);
-      rackBase.position.y = 0.18;
-      tdGrp.add(rackBase);
-      const rackPostL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.05), redLacquerMat);
-      rackPostL.position.set(-0.18, 0.48, 0);
-      tdGrp.add(rackPostL);
-      const rackPostR = rackPostL.clone();
-      rackPostR.position.set(0.18, 0.48, 0);
-      tdGrp.add(rackPostR);
-      const ledgerBook = evidencePaper(new THREE.BoxGeometry(0.18, 0.03, 0.24), 'ledger');
-      ledgerBook.position.set(0.08, 0.376, 0.02);
+      // Bệ gỗ sơn son thếp vàng 4 chân tiện + 2 trụ đỡ khuyết rãnh trống không nơi mất dao bầu + sổ Hương Hỏa
+      const rackTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.042, 0.38), redLacquerMat);
+      rackTop.position.y = 0.34;
+      rackTop.castShadow = true;
+      tdGrp.add(rackTop);
+      const rackTrim = new THREE.Mesh(new THREE.BoxGeometry(0.675, 0.012, 0.395), forensicBrassMat);
+      rackTrim.position.y = 0.315;
+      tdGrp.add(rackTrim);
+      const rackApron = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.09, 0.28), redLacquerMat);
+      rackApron.position.y = 0.27;
+      tdGrp.add(rackApron);
+      for (const lx of [-0.27, 0.27]) {
+        for (const lz of [-0.14, 0.14]) {
+          const rLeg = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.32, 0.052), redLacquerMat);
+          rLeg.position.set(lx, 0.16, lz);
+          rLeg.castShadow = true;
+          tdGrp.add(rLeg);
+        }
+      }
+      const rackStretch = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.03, 0.04), redLacquerMat);
+      rackStretch.position.set(0, 0.09, 0);
+      tdGrp.add(rackStretch);
+      // Hai trụ gỗ sơn son có hèm khuyết hình chữ U trống không (nơi từng đặt con dao bầu cúng đình)
+      for (const px of [-0.21, 0.21]) {
+        const postBase = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.20, 0.055), redLacquerMat);
+        postBase.position.set(px, 0.46, -0.05);
+        tdGrp.add(postBase);
+        const postCap = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.018, 0.072), forensicBrassMat);
+        postCap.position.set(px, 0.56, -0.05);
+        tdGrp.add(postCap);
+        for (const prongZ of [-0.074, -0.026]) {
+          const prong = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.065, 0.018), redLacquerMat);
+          prong.position.set(px, 0.595, prongZ);
+          tdGrp.add(prong);
+        }
+      }
+      const rackCrossBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.028, 0.028), redLacquerMat);
+      rackCrossBar.position.set(0, 0.43, -0.05);
+      tdGrp.add(rackCrossBar);
+      const ledgerBook = evidencePaper(new THREE.BoxGeometry(0.20, 0.032, 0.25), 'ledger');
+      ledgerBook.position.set(0.04, 0.377, 0.06);
+      ledgerBook.rotation.y = -0.14;
       tdGrp.add(ledgerBook);
       root.add(tdGrp);
       placeClue(new THREE.Vector3(20.2, tdY + 0.58, -3.4), {
@@ -7219,7 +7548,8 @@ export async function buildVietnameseArchitecture(
   return {
     root,
     breakables,
-    startDeferredStream: () => (startDeferredStreamFn ? startDeferredStreamFn() : Promise.resolve()),
+    startDeferredStream: (deferHall = false) => startDeferredStreamFn?.(deferHall) ?? Promise.resolve(),
+    streamDistantHall: () => streamDistantHall?.(),
     updateDistanceLOD,
     spawnArchitecturePrefab: wrappedSpawnArchitecturePrefab,
     syncKilnCrimeWall: (pinnedIds, solvedGateIds) => syncKilnCrimeWall(pinnedIds, solvedGateIds),

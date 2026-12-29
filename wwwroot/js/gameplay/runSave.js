@@ -3,6 +3,7 @@ export function createRunSave(record, offline, report) {
   const key = 'vu-dai-run-v1';
   if (offline) record = JSON.parse(localStorage.getItem(key) || 'null') || { revision: 0 };
   let chain = Promise.resolve(), stale = false, resetting = false;
+  let saveFailed = false;
   async function commit(snapshot) {
     if (stale || !record) return false;
     const { runId, revision } = record;
@@ -16,6 +17,7 @@ export function createRunSave(record, offline, report) {
         }
       } else {
         const response = await fetch('/api/world/save' + (snapshot ? '' : '/reset'), {
+          priority: 'high',
           method: snapshot ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ runId, revision, snapshot }), keepalive: true,
         });
@@ -24,9 +26,14 @@ export function createRunSave(record, offline, report) {
         else record = await response.json();
       }
       if (stale) report('Ván đã thay đổi ở tab khác. Tải lại trang để tiếp tục.');
+      if (!stale && saveFailed) {
+        saveFailed = false;
+        report('');
+      }
       return !stale;
     } catch (error) {
       console.warn('Lưu ván thất bại', error);
+      saveFailed = true;
       report('Chưa lưu được ván. Hãy kiểm tra kết nối.');
       return false;
     }

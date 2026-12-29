@@ -7,6 +7,7 @@
  */
 
 import { VOICE_PROFILES, SPEAKER_IDS, resolveSpeakerId, getVoiceProfile } from './voiceProfiles.js';
+import { AUDIO_RANGE_PRESETS, computeWorldDistanceAttenuation } from './spatialAttenuation.js';
 
 export { VOICE_PROFILES, SPEAKER_IDS, resolveSpeakerId, getVoiceProfile };
 
@@ -149,6 +150,7 @@ function pickVietnameseSpeechVoice(synth, profile) {
 export function createVoiceEngine({
   getAudioContext = () => null,
   getMasterGain = () => null,
+  getListenerPos = () => null,
   onDuckingChange = () => {},
   manifestUrl = '/data/voice-manifest.json',
   fetchImpl = typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
@@ -342,7 +344,19 @@ export function createVoiceEngine({
     return decodePromise;
   }
 
-  function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
+const CATEGORY_FALLBACK_GROUPS = Object.freeze({
+  ambient: ['greeting', 'reaction', 'greet'],
+  dialogue: ['greeting', 'reaction', 'greet'],
+  greet: ['greeting', 'greet', 'reaction'],
+  greeting: ['greeting', 'greet', 'reaction'],
+  reaction: ['reaction', 'greeting', 'greet'],
+  warning: ['warning', 'alert', 'pursuit', 'challenge', 'greeting'],
+  alert: ['alert', 'warning', 'pursuit', 'challenge', 'greeting'],
+  danger: ['alert', 'warning', 'pursuit', 'challenge', 'greeting'],
+  pursuit: ['pursuit', 'alert', 'warning'],
+});
+
+function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     if (!entries) return null;
     if (typeof lineId === 'string' && lineId.trim() && entries[lineId.trim()]) {
       return entries[lineId.trim()];
@@ -371,6 +385,20 @@ export function createVoiceEngine({
         const idx = categoryCursor.get(cursorKey) || 0;
         categoryCursor.set(cursorKey, (idx + 1) % catMatches.length);
         return catMatches[idx];
+      }
+
+      const fallbackCats = CATEGORY_FALLBACK_GROUPS[normCategory];
+      if (fallbackCats) {
+        const allowed = new Set(fallbackCats);
+        const aliasMatches = allEntries.filter(
+          (e) => e.speakerId === canonicalSpeaker && allowed.has(e.category.toLowerCase())
+        );
+        if (aliasMatches.length > 0) {
+          const cursorKey = `${canonicalSpeaker}:alias:${normCategory}`;
+          const idx = categoryCursor.get(cursorKey) || 0;
+          categoryCursor.set(cursorKey, (idx + 1) % aliasMatches.length);
+          return aliasMatches[idx];
+        }
       }
     }
 
@@ -512,16 +540,38 @@ export function createVoiceEngine({
     return { input: low, nodes: [low, mid, deEss, high, warmthLowpass] };
   }
 
-  function createSpatialPannerIfNeeded(ctx, profile, worldPos, destination) {
+  function resolveVoiceRangeOptions(category, refDistance, maxDistance, power) {
+    const catLow = typeof category === 'string' ? category.trim().toLowerCase() : '';
+    const isAlert =
+      catLow === 'alert' || catLow === 'warning' || catLow === 'pursuit' || catLow === 'danger';
+    const base = isAlert ? AUDIO_RANGE_PRESETS.npcVoiceAlert : AUDIO_RANGE_PRESETS.npcVoice;
+    return {
+      refDistance: Number.isFinite(refDistance) ? refDistance : base.refDistance,
+      maxDistance: Number.isFinite(maxDistance) ? maxDistance : base.maxDistance,
+      power: Number.isFinite(power) ? power : base.power,
+      minLowpassHz: base.minLowpassHz,
+    };
+  }
+
+  function resolveCurrentListenerPos() {
+    try {
+      const lp = typeof getListenerPos === 'function' ? getListenerPos() : null;
+      return isValidWorldPos(lp) ? lp : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function createSpatialPannerIfNeeded(ctx, profile, worldPos, destination, rangeOpts, listenerPos) {
     if (!profile.spatial || !isValidWorldPos(worldPos) || typeof ctx.createPanner !== 'function') {
-      return { input: destination, panner: null };
+      return { input: destination, panner: null, distanceGain: null, airFilter: null };
     }
     const panner = ctx.createPanner();
     panner.panningModel = 'HRTF';
-    panner.distanceModel = 'inverse';
-    panner.refDistance = 3.5;
-    panner.maxDistance = 42.0;
-    panner.rolloffFactor = 1.15;
+    panner.distanceModel = 'linear';
+    panner.refDistance = rangeOpts.refDistance;
+    panner.maxDistance = rangeOpts.maxDistance;
+    panner.rolloffFactor = 0.0;
 
     const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
     if (panner.positionX && typeof panner.positionX.setValueAtTime === 'function') {
@@ -532,8 +582,41 @@ export function createVoiceEngine({
       panner.setPosition(worldPos.x, worldPos.y, worldPos.z);
     }
 
-    panner.connect(destination);
-    return { input: panner, panner };
+    const atten = listenerPos
+      ? computeWorldDistanceAttenuation(listenerPos, worldPos, rangeOpts)
+      : { inRange: true, gain: 1.0, airLowpassHz: 20000 };
+
+    const distanceGain = typeof ctx.createGain === 'function' ? ctx.createGain() : null;
+    const airFilter = typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
+    if (airFilter) {
+      airFilter.type = 'lowpass';
+      if (airFilter.frequency && typeof airFilter.frequency.setValueAtTime === 'function') {
+        airFilter.frequency.setValueAtTime(atten.airLowpassHz, now);
+      } else if (airFilter.frequency) {
+        airFilter.frequency.value = atten.airLowpassHz;
+      }
+      airFilter.Q.value = 0.707;
+    }
+    if (distanceGain) {
+      const gVal = atten.inRange ? atten.gain : 0.0;
+      if (distanceGain.gain && typeof distanceGain.gain.setValueAtTime === 'function') {
+        distanceGain.gain.setValueAtTime(gVal, now);
+      } else if (distanceGain.gain) {
+        distanceGain.gain.value = gVal;
+      }
+    }
+
+    if (airFilter && distanceGain) {
+      panner.connect(airFilter);
+      airFilter.connect(distanceGain);
+      distanceGain.connect(destination);
+    } else if (distanceGain) {
+      panner.connect(distanceGain);
+      distanceGain.connect(destination);
+    } else {
+      panner.connect(destination);
+    }
+    return { input: panner, panner, distanceGain, airFilter };
   }
 
   function createDeferred() {
@@ -577,7 +660,12 @@ export function createVoiceEngine({
     }, pauseMs);
   }
 
-  function playDecodedBuffer(ctx, buffer, profile, { worldPos, priority, provider = '', onEnd, onNaturalEnd, onStopped, token }) {
+  function playDecodedBuffer(
+    ctx,
+    buffer,
+    profile,
+    { worldPos, rangeOpts, priority, provider = '', onEnd, onNaturalEnd, onStopped, token }
+  ) {
     if (token !== playbackToken || muted) {
       return false;
     }
@@ -593,7 +681,8 @@ export function createVoiceEngine({
     const bus = ensureVoiceBus(ctx);
     if (!bus) return false;
 
-    const spatial = createSpatialPannerIfNeeded(ctx, profile, worldPos, bus);
+    const listenerPos = resolveCurrentListenerPos();
+    const spatial = createSpatialPannerIfNeeded(ctx, profile, worldPos, bus, rangeOpts, listenerPos);
     const eqChain = createProfileEqChain(ctx, profile, spatial.input, provider);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -616,6 +705,20 @@ export function createVoiceEngine({
       if (spatial.panner) {
         try {
           spatial.panner.disconnect();
+        } catch {
+          // Ignore
+        }
+      }
+      if (spatial.airFilter) {
+        try {
+          spatial.airFilter.disconnect();
+        } catch {
+          // Ignore
+        }
+      }
+      if (spatial.distanceGain) {
+        try {
+          spatial.distanceGain.disconnect();
         } catch {
           // Ignore
         }
@@ -667,7 +770,15 @@ export function createVoiceEngine({
     };
 
     source.onended = finish;
-    activePlayback = { stop, finish };
+    activePlayback = {
+      stop,
+      finish,
+      spatialCtx: ctx,
+      worldPos: profile.spatial && isValidWorldPos(worldPos) ? { x: worldPos.x, y: worldPos.y, z: worldPos.z } : null,
+      rangeOpts: rangeOpts || null,
+      distanceGain: spatial.distanceGain,
+      airFilter: spatial.airFilter,
+    };
     speaking = true;
     activePriority = priority;
     setDucking(true);
@@ -694,6 +805,12 @@ export function createVoiceEngine({
     }
 
     try {
+      const viVoice = pickVietnameseSpeechVoice(speechSynthesisImpl, profile);
+      // Never fall back to an English / non-Vietnamese OS voice to read Vietnamese dialogue!
+      if (!viVoice) {
+        return false;
+      }
+
       if (typeof speechSynthesisImpl.cancel === 'function') {
         speechSynthesisImpl.cancel();
       }
@@ -702,16 +819,20 @@ export function createVoiceEngine({
       utterance.rate = profile.rate;
       utterance.pitch = profile.pitch;
       utterance.volume = muted ? 0 : volume;
-
-      const viVoice = pickVietnameseSpeechVoice(speechSynthesisImpl, profile);
-      if (viVoice) {
-        utterance.voice = viVoice;
-      }
+      utterance.voice = viVoice;
 
       let finished = false;
+      let watchdogId = 0;
+      const clearWatchdog = () => {
+        if (watchdogId) {
+          clearTimeout(watchdogId);
+          watchdogId = 0;
+        }
+      };
       const finish = () => {
         if (finished) return;
         finished = true;
+        clearWatchdog();
         utterance.onend = null;
         utterance.onerror = null;
         if (activePlayback && activePlayback.finish === finish) {
@@ -735,6 +856,7 @@ export function createVoiceEngine({
       const stop = () => {
         if (finished) return;
         finished = true;
+        clearWatchdog();
         utterance.onend = null;
         utterance.onerror = null;
         try {
@@ -756,6 +878,12 @@ export function createVoiceEngine({
 
       utterance.onend = finish;
       utterance.onerror = finish;
+
+      // Safety watchdog: Chromium/Windows SpeechSynthesis can occasionally fail to fire `onend`.
+      // Auto-complete after estimated reading time + 2.2s so cutscenes & ducking never stall!
+      const estWords = cleanText.split(/\s+/).filter(Boolean).length;
+      const watchdogMs = Math.max(2400, Math.min(12000, Math.round((estWords / Math.max(2.0, 2.8 * (profile.rate || 1))) * 1000) + 2200));
+      watchdogId = setTimeout(finish, watchdogMs);
 
       activePlayback = { stop, finish };
       speaking = true;
@@ -779,6 +907,9 @@ export function createVoiceEngine({
     text = '',
     category = '',
     worldPos = null,
+    refDistance = undefined,
+    maxDistance = undefined,
+    power = undefined,
     priority = 'normal',
     pauseAfterMs = undefined,
     includePause = true,
@@ -787,6 +918,37 @@ export function createVoiceEngine({
   } = {}) {
     const reqPriority = normalizePriority(priority);
     const noopStop = () => {};
+    const rangeOpts = resolveVoiceRangeOptions(category, refDistance, maxDistance, power);
+
+    // Pre-cull spatial NPC speech outside fixed hearing radius (0 decode, 0 ducking, 0 interruption!)
+    if (isValidWorldPos(worldPos)) {
+      const prelimProfile = getVoiceProfile(resolveSpeakerId(speakerId || 'narrator'));
+      const lp = resolveCurrentListenerPos();
+      if (prelimProfile.spatial && lp) {
+        const check = computeWorldDistanceAttenuation(lp, worldPos, rangeOpts);
+        if (!check.inRange) {
+          const timing = getLineTiming(lineId, { speakerId, text, pauseAfterMs });
+          if (typeof onEnd === 'function') {
+            try {
+              onEnd();
+            } catch {
+              // Ignore
+            }
+          }
+          return {
+            played: false,
+            mode: 'out-of-range',
+            lineId,
+            speakerId: prelimProfile.id,
+            durationSec: timing.durationSec,
+            pauseAfterMs: includePause === false ? 0 : timing.pauseAfterMs,
+            totalSec: includePause === false ? timing.durationSec : timing.totalSec,
+            finished: Promise.resolve(),
+            stop: noopStop,
+          };
+        }
+      }
+    }
 
     if (muted) {
       const timing = getLineTiming(lineId, { speakerId, text, pauseAfterMs });
@@ -902,6 +1064,7 @@ export function createVoiceEngine({
 
           const started = playDecodedBuffer(ctx, buffer, profile, {
             worldPos,
+            rangeOpts,
             priority: reqPriority,
             provider: entry.provider || '',
             onEnd,
@@ -1132,6 +1295,39 @@ export function createVoiceEngine({
     }
   }
 
+  function updateSpatialListener(listenerPos) {
+    if (!activePlayback || !activePlayback.worldPos || !activePlayback.rangeOpts) return;
+    if (!isValidWorldPos(listenerPos)) return;
+    const atten = computeWorldDistanceAttenuation(
+      listenerPos,
+      activePlayback.worldPos,
+      activePlayback.rangeOpts
+    );
+    const ctx = activePlayback.spatialCtx;
+    const now = ctx && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+    const gNode = activePlayback.distanceGain;
+    const fNode = activePlayback.airFilter;
+    const targetGain = atten.inRange ? atten.gain : 0.0;
+    if (gNode && gNode.gain) {
+      if (typeof gNode.gain.setTargetAtTime === 'function') {
+        gNode.gain.setTargetAtTime(targetGain, now, 0.045);
+      } else {
+        gNode.gain.value = targetGain;
+      }
+    }
+    if (fNode && fNode.frequency) {
+      if (typeof fNode.frequency.setTargetAtTime === 'function') {
+        fNode.frequency.setTargetAtTime(atten.airLowpassHz, now, 0.045);
+      } else {
+        fNode.frequency.value = atten.airLowpassHz;
+      }
+    }
+    // Hard-stop & clear ducking once the player moves well beyond maxDistance
+    if (atten.dist >= activePlayback.rangeOpts.maxDistance + 1.0) {
+      stopActivePlayback({ clearDucking: true, abortSequence: false });
+    }
+  }
+
   function stop() {
     stopActivePlayback({ clearDucking: true, abortSequence: true });
   }
@@ -1182,6 +1378,7 @@ export function createVoiceEngine({
     speakLine,
     speakText,
     speakSequence,
+    updateSpatialListener,
     stop,
     setVolume,
     getVolume,

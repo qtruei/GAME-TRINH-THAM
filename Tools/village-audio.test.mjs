@@ -18,6 +18,10 @@ const {
   createAudioDirector,
 } = await import('../wwwroot/js/audio/audioDirector.js');
 const { createVillageAudio } = await import('../wwwroot/js/audio/villageAudio.js');
+const {
+  AUDIO_RANGE_PRESETS,
+  computeDistanceAttenuation,
+} = await import('../wwwroot/js/audio/spatialAttenuation.js');
 
 function installMockWebAudio() {
   const created = { gains: [], filters: [], panners: [], oscs: [], sources: [] };
@@ -291,6 +295,54 @@ test('pause preserves the current score and restores updated mixer preferences',
     assert.equal(ambience.gain.value, 0);
     assert.equal(audio.getDirectorState().musicState, 'infiltrate');
     assert.equal(audio.setMusicState({isPrologue:true}), 'prologue');
+  } finally {
+    audio.dispose();
+    mock.restore();
+  }
+});
+
+test('spatialAttenuation enforces smooth rolloff and hard zero cutoff beyond maxDistance', () => {
+  const preset = AUDIO_RANGE_PRESETS.pig; // ref=1.5m, max=9.0m
+  const near = computeDistanceAttenuation(1.0, 0, 0, preset);
+  const mid = computeDistanceAttenuation(5.0, 0, 0, preset);
+  const edge = computeDistanceAttenuation(8.5, 0, 0, preset);
+  const outside = computeDistanceAttenuation(9.0, 0, 0, preset);
+  const far = computeDistanceAttenuation(25.0, 0, 0, preset);
+
+  assert.equal(near.inRange, true);
+  assert.equal(near.gain, 1.0);
+  assert.equal(near.airLowpassHz, 20000);
+
+  assert.equal(mid.inRange, true);
+  assert.ok(mid.gain > 0.1 && mid.gain < 0.8);
+  assert.ok(mid.airLowpassHz < 20000 && mid.airLowpassHz > preset.minLowpassHz);
+
+  assert.equal(edge.inRange, true);
+  assert.ok(edge.gain > 0 && edge.gain < mid.gain);
+
+  assert.equal(outside.inRange, false);
+  assert.equal(outside.gain, 0.0);
+  assert.equal(far.inRange, false);
+  assert.equal(far.gain, 0.0);
+});
+
+test('villageAudio hard-culls out-of-range 3D sounds (0 oscillators) and exposes listener position', () => {
+  const mock = installMockWebAudio();
+  const audio = createVillageAudio();
+  try {
+    audio.ensureStarted();
+    audio.syncListener({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1, z: 0 });
+    const oscBefore = mock.created.oscs.length;
+
+    // Pig at 25m (> 9m max) and calm dog at 30m (> 16m max) must be hard-culled with 0 new oscillators
+    audio.playPigOink({ x: 25, y: 0.5, z: 0 });
+    audio.playDogBark({ x: 30, y: 0.6, z: 0 }, false);
+    assert.equal(mock.created.oscs.length, oscBefore);
+
+    // Pig within 4m (< 9m max) plays normally
+    audio.playPigOink({ x: 4, y: 0.5, z: 0 });
+    assert.ok(mock.created.oscs.length > oscBefore);
+    assert.deepEqual(audio.getListenerPos(), { x: 0, y: 1.6, z: 0 });
   } finally {
     audio.dispose();
     mock.restore();

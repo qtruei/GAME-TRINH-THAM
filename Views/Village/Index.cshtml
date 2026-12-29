@@ -97,13 +97,22 @@
         <div id="inspector-actions" class="inspector-actions hidden"></div>
         <div id="inspector-checkpoint-toast" class="inspector-checkpoint-toast hidden" role="status"></div>
         <div class="inspector-footer">
-            <kbd>Q</kbd> Đóng · <kbd>Tab</kbd> Sổ tay
+            <kbd>Q</kbd> / <kbd>Esc</kbd> Đóng
         </div>
     </section>
 </div>
 
 <!-- Màn hình Khởi đầu & Menu Tạm Dừng (Phong cách Sơn Mài – Đồng Thau AAA) -->
 <main id="start-overlay" class="overlay-backdrop menu-overlay is-boot-mode">
+    <div id="boot-loading-stage" class="boot-loading-stage" aria-hidden="true">
+        <div class="boot-loading-slide is-layer-a is-active"></div>
+        <div class="boot-loading-slide is-layer-b"></div>
+        <div class="boot-loading-vignette"></div>
+        <div class="boot-loading-caption">
+            <span class="boot-loading-kicker">VŨ ĐẠI KỲ ÁN · CANH TƯ 1941</span>
+            <span id="boot-loading-scene-title" class="boot-loading-scene-title">Bến Đò Đêm Canh Tư — Miếu Thổ Thần</span>
+        </div>
+    </div>
     <section class="parchment-dialog menu-shell" role="dialog" aria-modal="true" aria-label="Menu Làng Vũ Đại">
         <header class="menu-header">
             <div class="menu-brand-mark" aria-hidden="true"><span>VŨ ĐẠI</span><span>1941</span></div>
@@ -315,7 +324,7 @@
     <div class="modal-sheet notebook-sheet">
         <div class="modal-header">
             <div>
-                <p class="eyebrow">VŨ ĐẠI KỲ ÁN · ĐÊM CANH TƯ</p>
+                <p class="eyebrow">VŨ ĐẠI KỲ ÁN · THÁNG MƯỜI 1941</p>
                 <h2 id="notebook-heading">Sổ tay</h2>
             </div>
             <button id="btn-close-notebook" type="button" class="close-btn">Đóng<span class="desktop-detail"> [Tab]</span></button>
@@ -344,7 +353,7 @@
             </div>
             <div class="brick-wall-head-actions">
                 <button id="btn-wall-eat-chao" type="button" class="forensic-exp-btn">Ăn Cháo Hành</button>
-                <button id="btn-wall-drink-wine" type="button" class="forensic-exp-btn">Nhấp Rượu (+24)</button>
+                <button id="btn-wall-drink-wine" type="button" class="forensic-exp-btn">Rượu lò miễn phí (+24)</button>
                 <button id="btn-close-brick-wall" type="button" class="close-btn">Đóng<span class="desktop-detail"> [Esc]</span></button>
             </div>
         </div>

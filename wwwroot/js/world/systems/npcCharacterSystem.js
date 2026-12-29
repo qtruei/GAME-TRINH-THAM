@@ -22,7 +22,222 @@ function installVisibilityGatedMatrixWorld(holder) {
   };
 }
 
-export function createVillageNpcSystem({ root, assetManager, registry, track }) {
+export function buildVictim(root, corpseWorldPt, nhaNgangFloorY, corpseYaw, assetManager) {
+  const lyCuongCorpseHolder = new THREE.Group();
+  lyCuongCorpseHolder.name = 'Thi_The_Ly_Cuong_Nha_Ngang_Vuon_Chuoi_1941';
+  installVisibilityGatedMatrixWorld(lyCuongCorpseHolder);
+  lyCuongCorpseHolder.position.set(corpseWorldPt.x, nhaNgangFloorY, corpseWorldPt.z);
+  lyCuongCorpseHolder.rotation.y = corpseYaw;
+  root.add(lyCuongCorpseHolder);
+
+  if (typeof document !== 'undefined') {
+    const bc = document.createElement('canvas');
+    bc.width = 256;
+    bc.height = 256;
+    const bctx = bc.getContext('2d');
+    bctx.clearRect(0, 0, 256, 256);
+
+    // Multi-lobed organic coagulated post-mortem venous blood puddle + drag smear from phản gỗ (zero hard circle!)
+    const lobes = [
+      [124, 128, 66, 48, 0.22],
+      [92, 118, 44, 34, -0.35],
+      [156, 138, 46, 32, 0.48],
+      [116, 156, 38, 26, -0.18],
+      [142, 102, 34, 24, 0.62],
+      [74, 138, 26, 18, 0.14],
+      [178, 124, 24, 16, -0.42],
+    ];
+    for (const [lx, ly, rx, ry, rot] of lobes) {
+      bctx.save();
+      bctx.translate(lx, ly);
+      bctx.rotate(rot);
+      const lg = bctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(rx, ry));
+      lg.addColorStop(0.0, 'rgba(22, 2, 3, 0.98)');
+      lg.addColorStop(0.52, 'rgba(48, 5, 6, 0.92)');
+      lg.addColorStop(0.82, 'rgba(72, 10, 8, 0.58)');
+      lg.addColorStop(1.0, 'rgba(38, 4, 4, 0.0)');
+      bctx.fillStyle = lg;
+      bctx.beginPath();
+      bctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      bctx.fill();
+      bctx.restore();
+    }
+    // Subtle drag-smear streaks trailing from the wooden bed side
+    for (let s = 0; s < 3; s++) {
+      bctx.strokeStyle = `rgba(46, 5, 5, ${0.46 - s * 0.11})`;
+      bctx.lineWidth = 10 - s * 2.5;
+      bctx.lineCap = 'round';
+      bctx.beginPath();
+      bctx.moveTo(150 + s * 8, 96 + s * 10);
+      bctx.quadraticCurveTo(196, 74 + s * 12, 236, 56 + s * 14);
+      bctx.stroke();
+    }
+
+    const bloodTex = new THREE.CanvasTexture(bc);
+    bloodTex.colorSpace = THREE.SRGBColorSpace;
+    const bloodPool = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.82),
+      new THREE.MeshStandardMaterial({
+        map: bloodTex,
+        transparent: true,
+        roughness: 0.13,
+        metalness: 0.08,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
+    );
+    bloodPool.rotation.x = -Math.PI * 0.5;
+    bloodPool.position.set(0.06, 0.014, 0.04);
+    bloodPool.renderOrder = 3;
+    bloodPool.userData.skipGTAO = true;
+    lyCuongCorpseHolder.add(bloodPool);
+  }
+
+  // Authentic Forged Vietnamese `Dao Bầu` (`Butcher Knife`): curved-belly steel blade, brass bolster ferrule (`khâu đồng`) & turned ironwood handle (`cán gỗ lim tiện tròn`)
+  const daoBauGrp = new THREE.Group();
+  daoBauGrp.name = 'Dao_Bau_Hung_Khi_Gia_Nha_Ngang';
+  daoBauGrp.position.set(0.13, 0.27, -0.02);
+  daoBauGrp.rotation.set(-0.36, 0.28, -0.52);
+
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(-0.011, 0.0);
+  bladeShape.lineTo(-0.013, -0.14);
+  bladeShape.quadraticCurveTo(-0.010, -0.20, 0.002, -0.23); // Straight/slightly curved spine to sharp tip
+  bladeShape.quadraticCurveTo(0.036, -0.15, 0.034, -0.055); // Classic wide curved `dao bầu` belly
+  bladeShape.quadraticCurveTo(0.024, -0.012, 0.012, 0.0); // Heel narrowing into brass ferrule
+  bladeShape.closePath();
+
+  const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+    depth: 0.0042,
+    bevelEnabled: true,
+    bevelThickness: 0.0012,
+    bevelSize: 0.0014,
+    bevelSegments: 1,
+  });
+  bladeGeo.translate(0, 0, -0.0021);
+  const forgedSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x62676e,
+    roughness: 0.26,
+    metalness: 0.84,
+  });
+  const knifeBlade = new THREE.Mesh(bladeGeo, forgedSteelMat);
+  knifeBlade.castShadow = true;
+  daoBauGrp.add(knifeBlade);
+
+  // Coagulated dark venous blood coating the lower embedded half of the steel blade
+  const bloodCoatGeo = new THREE.BoxGeometry(0.042, 0.11, 0.0062);
+  const clottedBloodMat = new THREE.MeshStandardMaterial({
+    color: 0x2a0304,
+    roughness: 0.16,
+    metalness: 0.06,
+  });
+  const bladeBloodCoat = new THREE.Mesh(bloodCoatGeo, clottedBloodMat);
+  bladeBloodCoat.position.set(0.01, -0.11, 0);
+  daoBauGrp.add(bladeBloodCoat);
+
+  // Brass bolster ferrule (`khâu đồng cổ dao bầu`)
+  const ferruleMat = new THREE.MeshStandardMaterial({
+    color: 0xc89b3c,
+    roughness: 0.30,
+    metalness: 0.78,
+  });
+  const knifeFerrule = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0155, 0.0175, 0.030, 12),
+    ferruleMat
+  );
+  knifeFerrule.position.y = 0.015;
+  daoBauGrp.add(knifeFerrule);
+
+  // Turned ironwood handle (`cán gỗ lim tiện phình giữa`) + brass pommel rivet
+  const handlePts = [
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.015, 0.004),
+    new THREE.Vector2(0.0185, 0.048),
+    new THREE.Vector2(0.021, 0.095),
+    new THREE.Vector2(0.019, 0.126),
+    new THREE.Vector2(0.012, 0.136),
+    new THREE.Vector2(0.0, 0.139),
+  ];
+  const turnedWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x422110,
+    roughness: 0.66,
+    metalness: 0.04,
+  });
+  const knifeHandle = new THREE.Mesh(new THREE.LatheGeometry(handlePts, 12), turnedWoodMat);
+  knifeHandle.position.y = 0.028;
+  knifeHandle.castShadow = true;
+  daoBauGrp.add(knifeHandle);
+
+  const pommelPin = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0035, 0.0035, 0.038, 6),
+    ferruleMat
+  );
+  pommelPin.rotation.z = Math.PI * 0.5;
+  pommelPin.position.y = 0.115;
+  daoBauGrp.add(pommelPin);
+
+  lyCuongCorpseHolder.add(daoBauGrp);
+
+  const load = () => assetManager
+    .createAnimatedClone('/models/custom/npc_ba_kien_rigged.glb', { targetHeight: 1.73 })
+    .then(({ wrapper, animations, root: skRoot, neckBone, headBone }) => {
+      // Younger silk-clad Lý Cường build, slumped on his back/side in the kiln ash
+      wrapper.scale.set(0.94, 0.98, 0.94);
+      wrapper.traverse((node) => {
+        if (node.isMesh && node.material) {
+          const clonedMat = Array.isArray(node.material)
+            ? node.material.map((m) => m.clone())
+            : node.material.clone();
+          const arr = Array.isArray(clonedMat) ? clonedMat : [clonedMat];
+          for (const m of arr) {
+            if (m.color) m.color.multiplyScalar(0.78);
+          }
+          node.material = clonedMat;
+        }
+      });
+      if (animations && animations.length > 0) {
+        const poseMixer = new THREE.AnimationMixer(skRoot);
+        const idleClip = animations.find((a) => /idle/i.test(a.name)) || animations[0];
+        if (idleClip) {
+          const act = poseMixer.clipAction(idleClip);
+          act.play();
+          poseMixer.update(0.15);
+          poseMixer.stopAllAction();
+        }
+      }
+      if (neckBone) neckBone.rotation.x -= 0.28;
+      if (headBone) {
+        headBone.rotation.x -= 0.24;
+        headBone.rotation.y += 0.38;
+      }
+
+      // Face-down (`nằm úp sấp`) pose on Nhà Ngang floor, head turned sideways exposing cyanotic lips & livor mortis on back!
+      const corpsePoseGrp = new THREE.Group();
+      corpsePoseGrp.position.set(-0.02, 0.21, -0.96);
+      corpsePoseGrp.rotation.set(Math.PI * 0.48, 0.08, 0.18);
+      corpsePoseGrp.add(wrapper);
+
+      // Dark livor mortis patch fixed flat along Lý Cường's upper back (`clue-vet-hoen-tu-thi`)
+      const livorPatch = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.28, 0.42),
+        new THREE.MeshStandardMaterial({
+          color: 0x2c1124,
+          roughness: 0.85,
+          side: THREE.DoubleSide,
+        })
+      );
+      livorPatch.position.set(0.0, 1.12, -0.14);
+      corpsePoseGrp.add(livorPatch);
+
+      lyCuongCorpseHolder.add(corpsePoseGrp);
+      lyCuongCorpseHolder.updateMatrixWorld(true);
+    });
+  return { holder: lyCuongCorpseHolder, load };
+}
+
+export function createVillageNpcSystem({ root, assetManager, registry, track, trackActor = track }) {
   const footIK = createFootIK(registry);
   const pVec = new THREE.Vector3();
   const pTan = new THREE.Vector3();
@@ -510,163 +725,8 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
 
   // Build Lý Cường's face-down (`nằm úp sấp`) 3D corpse + small dark venous ooze pool + wooden-handled butcher knife (`dao bầu`) inside Nhà Ngang!
   const corpseYaw = NHA_NGANG_ROT + 0.42;
-  const lyCuongCorpseHolder = new THREE.Group();
-  lyCuongCorpseHolder.name = 'Thi_The_Ly_Cuong_Nha_Ngang_Vuon_Chuoi_1941';
-  installVisibilityGatedMatrixWorld(lyCuongCorpseHolder);
-  lyCuongCorpseHolder.position.set(corpseWorldPt.x, nhaNgangFloorY, corpseWorldPt.z);
-  lyCuongCorpseHolder.rotation.y = corpseYaw;
-  root.add(lyCuongCorpseHolder);
-
-  if (typeof document !== 'undefined') {
-    const bc = document.createElement('canvas');
-    bc.width = 256;
-    bc.height = 256;
-    const bctx = bc.getContext('2d');
-    bctx.clearRect(0, 0, 256, 256);
-
-    // Multi-lobed organic coagulated post-mortem venous blood puddle + drag smear from phản gỗ (zero hard circle!)
-    const lobes = [
-      [124, 128, 66, 48, 0.22],
-      [92, 118, 44, 34, -0.35],
-      [156, 138, 46, 32, 0.48],
-      [116, 156, 38, 26, -0.18],
-      [142, 102, 34, 24, 0.62],
-      [74, 138, 26, 18, 0.14],
-      [178, 124, 24, 16, -0.42],
-    ];
-    for (const [lx, ly, rx, ry, rot] of lobes) {
-      bctx.save();
-      bctx.translate(lx, ly);
-      bctx.rotate(rot);
-      const lg = bctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(rx, ry));
-      lg.addColorStop(0.0, 'rgba(22, 2, 3, 0.98)');
-      lg.addColorStop(0.52, 'rgba(48, 5, 6, 0.92)');
-      lg.addColorStop(0.82, 'rgba(72, 10, 8, 0.58)');
-      lg.addColorStop(1.0, 'rgba(38, 4, 4, 0.0)');
-      bctx.fillStyle = lg;
-      bctx.beginPath();
-      bctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      bctx.fill();
-      bctx.restore();
-    }
-    // Subtle drag-smear streaks trailing from the wooden bed side
-    for (let s = 0; s < 3; s++) {
-      bctx.strokeStyle = `rgba(46, 5, 5, ${0.46 - s * 0.11})`;
-      bctx.lineWidth = 10 - s * 2.5;
-      bctx.lineCap = 'round';
-      bctx.beginPath();
-      bctx.moveTo(150 + s * 8, 96 + s * 10);
-      bctx.quadraticCurveTo(196, 74 + s * 12, 236, 56 + s * 14);
-      bctx.stroke();
-    }
-
-    const bloodTex = new THREE.CanvasTexture(bc);
-    bloodTex.colorSpace = THREE.SRGBColorSpace;
-    const bloodPool = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.96, 0.82),
-      new THREE.MeshStandardMaterial({
-        map: bloodTex,
-        transparent: true,
-        roughness: 0.13,
-        metalness: 0.08,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -4,
-        polygonOffsetUnits: -4,
-      })
-    );
-    bloodPool.rotation.x = -Math.PI * 0.5;
-    bloodPool.position.set(0.06, 0.014, 0.04);
-    bloodPool.renderOrder = 3;
-    bloodPool.userData.skipGTAO = true;
-    lyCuongCorpseHolder.add(bloodPool);
-  }
-
-  // Authentic Forged Vietnamese `Dao Bầu` (`Butcher Knife`): curved-belly steel blade, brass bolster ferrule (`khâu đồng`) & turned ironwood handle (`cán gỗ lim tiện tròn`)
-  const daoBauGrp = new THREE.Group();
-  daoBauGrp.name = 'Dao_Bau_Hung_Khi_Gia_Nha_Ngang';
-  daoBauGrp.position.set(0.13, 0.27, -0.02);
-  daoBauGrp.rotation.set(-0.36, 0.28, -0.52);
-
-  const bladeShape = new THREE.Shape();
-  bladeShape.moveTo(-0.011, 0.0);
-  bladeShape.lineTo(-0.013, -0.14);
-  bladeShape.quadraticCurveTo(-0.010, -0.20, 0.002, -0.23); // Straight/slightly curved spine to sharp tip
-  bladeShape.quadraticCurveTo(0.036, -0.15, 0.034, -0.055); // Classic wide curved `dao bầu` belly
-  bladeShape.quadraticCurveTo(0.024, -0.012, 0.012, 0.0); // Heel narrowing into brass ferrule
-  bladeShape.closePath();
-
-  const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
-    depth: 0.0042,
-    bevelEnabled: true,
-    bevelThickness: 0.0012,
-    bevelSize: 0.0014,
-    bevelSegments: 1,
-  });
-  bladeGeo.translate(0, 0, -0.0021);
-  const forgedSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x62676e,
-    roughness: 0.26,
-    metalness: 0.84,
-  });
-  const knifeBlade = new THREE.Mesh(bladeGeo, forgedSteelMat);
-  knifeBlade.castShadow = true;
-  daoBauGrp.add(knifeBlade);
-
-  // Coagulated dark venous blood coating the lower embedded half of the steel blade
-  const bloodCoatGeo = new THREE.BoxGeometry(0.042, 0.11, 0.0062);
-  const clottedBloodMat = new THREE.MeshStandardMaterial({
-    color: 0x2a0304,
-    roughness: 0.16,
-    metalness: 0.06,
-  });
-  const bladeBloodCoat = new THREE.Mesh(bloodCoatGeo, clottedBloodMat);
-  bladeBloodCoat.position.set(0.01, -0.11, 0);
-  daoBauGrp.add(bladeBloodCoat);
-
-  // Brass bolster ferrule (`khâu đồng cổ dao bầu`)
-  const ferruleMat = new THREE.MeshStandardMaterial({
-    color: 0xc89b3c,
-    roughness: 0.30,
-    metalness: 0.78,
-  });
-  const knifeFerrule = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0155, 0.0175, 0.030, 12),
-    ferruleMat
-  );
-  knifeFerrule.position.y = 0.015;
-  daoBauGrp.add(knifeFerrule);
-
-  // Turned ironwood handle (`cán gỗ lim tiện phình giữa`) + brass pommel rivet
-  const handlePts = [
-    new THREE.Vector2(0.001, 0.0),
-    new THREE.Vector2(0.015, 0.004),
-    new THREE.Vector2(0.0185, 0.048),
-    new THREE.Vector2(0.021, 0.095),
-    new THREE.Vector2(0.019, 0.126),
-    new THREE.Vector2(0.012, 0.136),
-    new THREE.Vector2(0.0, 0.139),
-  ];
-  const turnedWoodMat = new THREE.MeshStandardMaterial({
-    color: 0x422110,
-    roughness: 0.66,
-    metalness: 0.04,
-  });
-  const knifeHandle = new THREE.Mesh(new THREE.LatheGeometry(handlePts, 12), turnedWoodMat);
-  knifeHandle.position.y = 0.028;
-  knifeHandle.castShadow = true;
-  daoBauGrp.add(knifeHandle);
-
-  const pommelPin = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0035, 0.0035, 0.038, 6),
-    ferruleMat
-  );
-  pommelPin.rotation.z = Math.PI * 0.5;
-  pommelPin.position.y = 0.115;
-  daoBauGrp.add(pommelPin);
-
-  lyCuongCorpseHolder.add(daoBauGrp);
-
+  let victimReady = false;
+  const { holder: lyCuongCorpseHolder, load } = buildVictim(root, corpseWorldPt, nhaNgangFloorY, corpseYaw, assetManager);
   riggedStoryNpcs.push({
     holder: lyCuongCorpseHolder,
     talkPin: null,
@@ -684,65 +744,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
     entry: null,
   });
 
-  track(
-    () =>
-      assetManager
-        .createAnimatedClone('/models/custom/npc_ba_kien_rigged.glb', { targetHeight: 1.73 })
-        .then(({ wrapper, animations, root: skRoot, neckBone, headBone }) => {
-          // Younger silk-clad Lý Cường build, slumped on his back/side in the kiln ash
-          wrapper.scale.set(0.94, 0.98, 0.94);
-          wrapper.traverse((node) => {
-            if (node.isMesh && node.material) {
-              const clonedMat = Array.isArray(node.material)
-                ? node.material.map((m) => m.clone())
-                : node.material.clone();
-              const arr = Array.isArray(clonedMat) ? clonedMat : [clonedMat];
-              for (const m of arr) {
-                if (m.color) m.color.multiplyScalar(0.78);
-              }
-              node.material = clonedMat;
-            }
-          });
-          if (animations && animations.length > 0) {
-            const poseMixer = new THREE.AnimationMixer(skRoot);
-            const idleClip = animations.find((a) => /idle/i.test(a.name)) || animations[0];
-            if (idleClip) {
-              const act = poseMixer.clipAction(idleClip);
-              act.play();
-              poseMixer.update(0.15);
-              poseMixer.stopAllAction();
-            }
-          }
-          if (neckBone) neckBone.rotation.x -= 0.28;
-          if (headBone) {
-            headBone.rotation.x -= 0.24;
-            headBone.rotation.y += 0.38;
-          }
-
-          // Face-down (`nằm úp sấp`) pose on Nhà Ngang floor, head turned sideways exposing cyanotic lips & livor mortis on back!
-          const corpsePoseGrp = new THREE.Group();
-          corpsePoseGrp.position.set(-0.02, 0.21, -0.96);
-          corpsePoseGrp.rotation.set(Math.PI * 0.48, 0.08, 0.18);
-          corpsePoseGrp.add(wrapper);
-
-          // Dark livor mortis patch fixed flat along Lý Cường's upper back (`clue-vet-hoen-tu-thi`)
-          const livorPatch = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.28, 0.42),
-            new THREE.MeshStandardMaterial({
-              color: 0x2c1124,
-              roughness: 0.85,
-              side: THREE.DoubleSide,
-            })
-          );
-          livorPatch.position.set(0.0, 1.12, -0.14);
-          corpsePoseGrp.add(livorPatch);
-
-          lyCuongCorpseHolder.add(corpsePoseGrp);
-          lyCuongCorpseHolder.updateMatrixWorld(true);
-          return null;
-        }),
-    true
-  );
+  track(() => load().then(() => { victimReady = true; }), true);
 
   // Dedicated 3rd-person Cutscene Actors (strictly hidden whenever !cutsceneMode && !captureCutsceneMode && !extortCutsceneMode so there is NEVER a duplicate Chí Phèo in 1st-person play!)
   let cutsceneMode = false;
@@ -2042,7 +2044,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
     );
     riggedStoryNpcs.push(state);
 
-    track(
+    trackActor(
       () =>
         assetManager
           .createAnimatedClone(def.modelUrl, { targetHeight: def.targetHeight })
@@ -2149,7 +2151,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
             }
             return null;
           }),
-      true
+      true, holder, def.entityId
     );
   }
 
@@ -2222,7 +2224,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
     );
     riggedStoryNpcs.push(state);
 
-    track(() =>
+    trackActor(() =>
       assetManager
         .createAnimatedClone(modelUrl, { targetHeight: null })
         .then(({ wrapper, animations, root: skRoot, bones, neckBone, headBone }) => {
@@ -2248,7 +2250,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
             }
           }
           return null;
-        })
+        }), false, holder, id
     );
   }
 
@@ -2554,6 +2556,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track }) 
     buildHangingBambooLantern,
     buildWatchmanBambooStaff,
     spawnAmbientRiggedVillager,
+    isVictimReady: () => victimReady,
     getPrologueSceneData,
     setCutsceneMode,
     setCaptureCutsceneMode,

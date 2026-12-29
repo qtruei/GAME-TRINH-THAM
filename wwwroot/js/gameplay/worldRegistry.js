@@ -607,7 +607,7 @@ export class WorldRegistry {
    * Checks all enabled architectural walls, kilns, fences, screens, and closed hinged doors (`d.collider.enabled === true`),
    * ignoring `isSoftActor` living villagers/livestock. Returns `false` if any solid obstacle blocks the segment.
    */
-  hasLineOfSight(x0, y0, z0, x1, y1, z1) {
+  hasLineOfSight(x0, y0, z0, x1, y1, z1, targetBox = null) {
     this._ensureSpatialGrid();
     const dx = x1 - x0;
     const dy = y1 - y0;
@@ -637,7 +637,7 @@ export class WorldRegistry {
         if (!cols) continue;
         for (let i = 0; i < cols.length; i++) {
           const b = cols[i];
-          if (!b.enabled || b.isSoftActor || b._losStamp === stamp) continue;
+          if (b === targetBox || !b.enabled || b.isSoftActor || b._losStamp === stamp) continue;
           b._losStamp = stamp;
 
           if (
@@ -905,6 +905,29 @@ export class WorldRegistry {
     };
     this.boats.push(boat);
     return boat;
+  }
+
+  // A swimmer below boarding height must slide along the moving hull.
+  // Use deck-local coordinates so turning and scaling the boat also move its sides.
+  resolveSwimmerHull(contact, footY, radius) {
+    for (const b of this.boats) {
+      if (b.entry?.deleted || b.deckY <= footY + 0.68) continue;
+      const scale = b.scale || 1;
+      const dx = contact.x - b.x, dz = contact.z - b.z;
+      if (dx * dx + dz * dz > (3.2 * scale + radius) ** 2) continue;
+      const c = Math.cos(b.rotY || 0), s = Math.sin(b.rotY || 0);
+      const x = dx * c - dz * s, z = dx * s + dz * c;
+      const px = 0.74 * scale + radius - Math.abs(x);
+      const pz = 2.68 * scale + radius - Math.abs(z);
+      if (px <= 0 || pz <= 0) continue;
+      const nx = px < pz ? Math.sign(x) || 1 : 0;
+      const nz = px < pz ? 0 : Math.sign(z) || 1;
+      contact.nx = nx * c + nz * s;
+      contact.nz = -nx * s + nz * c;
+      contact.x += contact.nx * Math.min(px, pz);
+      contact.z += contact.nz * Math.min(px, pz);
+      contact.hit = true;
+    }
   }
 
   getBoatDeckAt(x, z, maxAllowedY = Infinity) {
@@ -1296,6 +1319,7 @@ export class WorldRegistry {
     closedRotY2 = 0,
     openRotY2 = -Math.PI * 0.55,
     initiallyOpen = false,
+    passableFraction = 0.45,
     labelOpen = 'Mở cửa bức bàn',
     labelClose = 'Khép cửa bức bàn',
   }) {
@@ -1312,6 +1336,7 @@ export class WorldRegistry {
       openRotY2,
       currentRotY: _isOpen ? openRotY : closedRotY,
       currentRotY2: _isOpen ? openRotY2 : closedRotY2,
+      passableFraction,
       collider: colliderBox,
       pos: worldPos,
       labelOpen,
@@ -1668,7 +1693,7 @@ export class WorldRegistry {
             : d.isOpen
               ? 1.0
               : 0.0;
-        const shouldBlock = openFrac < 0.45;
+        const shouldBlock = openFrac < d.passableFraction;
         if (d.collider.baseEnabled !== shouldBlock) {
           d.collider.baseEnabled = shouldBlock;
           const ownerDeleted =

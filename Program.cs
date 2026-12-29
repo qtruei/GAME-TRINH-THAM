@@ -64,6 +64,7 @@ contentTypeProvider.Mappings[".exr"] = "image/x-exr";
 contentTypeProvider.Mappings[".webmanifest"] = "application/manifest+json";
 contentTypeProvider.Mappings[".mp3"] = "audio/mpeg";
 contentTypeProvider.Mappings[".ogg"] = "audio/ogg";
+contentTypeProvider.Mappings[".webp"] = "image/webp";
 
 static void ApplyStaticCacheHeaders(StaticFileResponseContext ctx)
 {
@@ -88,6 +89,7 @@ static void ApplyStaticCacheHeaders(StaticFileResponseContext ctx)
         string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(ext, ".webp", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ext, ".hdr", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ext, ".exr", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ext, ".mp3", StringComparison.OrdinalIgnoreCase) ||
