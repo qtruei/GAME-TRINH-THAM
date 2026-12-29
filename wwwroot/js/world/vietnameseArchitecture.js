@@ -1,6 +1,7 @@
 import { observations } from '../gameplay/discovery.js';
 import { drawWallSketch } from '../ui/forensicSketchPlates.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { weatherHall, createYardDetails } from './baKienDetails.js';
 import { createBreakableProps } from './breakableProps.js';
 import {
@@ -7356,6 +7357,297 @@ export async function buildVietnameseArchitecture(
     });
     target.updateMatrixWorld(true);
   };
+
+  // Batch strictly static procedural architecture meshes by (material, shadow flags, layer, attribute signature, 24m spatial cell)
+  // within each shadowLodGroup (and static root subtrees) so LOD visibility, Map Editor entities, doors, clues & breakables stay 100% intact.
+  function mergeStaticArchitectureMeshes() {
+    refreshDynamicArchNodes();
+    root.updateMatrixWorld(true);
+
+    const STUDIO_ANCHOR_NAMES = new Set([
+      'Bo_Khay_Den_Thuoc_Phien_Kham_Trai',
+      'Guoc_Moc_Eo_Thon_Ba_Ba',
+      'Ruong_Tu_Trang_Va_Hu_Gao_So_No_Ba_Ba',
+      'Phan_Go_Lim_3_Tam_Nha_Ngang',
+      'Dinh_Sat_Chi_To_Mau_Phan_Go',
+      'Vo_Ruou_Me_Ca_Doc_Duoc_Nha_Ngang',
+      'Chuong_Cho_Vuon_Chuoi_Ba_Kien',
+      'Tro_Bep_La_Ngon_Chia_Khoa_Dong_Ba_Kien',
+      'Dau_Giay_Dinh_Doi_Tao_Ngoai_Tuong',
+      'Sap_Thuoc_Bac_Can_Tieu_Ly_Lang_Ky',
+      'Bau_Ruou_Ho_Lo_Hai_Hao_Bac_Tu_Lang',
+      'Goi_Ba_Cho_Thach_Tin_Lao_Hac',
+      'Sach_Doc_Thao_Don_Rach_Ong_Giao',
+      'Mai_Cheo_Nhua_Su_Ben_Do_Chinh',
+      'Gia_Dao_Te_Dinh_Mat_Cap_Ong_Tu',
+      'BaKien_CourtyardCeramics',
+    ]);
+
+    const excludedNodes = new Set();
+    const markSubtreeExcluded = (obj) => {
+      if (!obj || excludedNodes.has(obj)) return;
+      obj.traverse((ch) => excludedNodes.add(ch));
+    };
+    for (let i = 0; i < clueRings.length; i++) markSubtreeExcluded(clueRings[i]);
+    for (let i = 0; i < dynamicCrimeWallNodes.length; i++) markSubtreeExcluded(dynamicCrimeWallNodes[i]);
+    for (let i = 0; i < riverBoats.length; i++) markSubtreeExcluded(riverBoats[i]?.mesh);
+    if (Array.isArray(registry.boats)) {
+      for (let i = 0; i < registry.boats.length; i++) markSubtreeExcluded(registry.boats[i]?.mesh);
+    }
+    if (Array.isArray(registry.doors)) {
+      for (let i = 0; i < registry.doors.length; i++) {
+        markSubtreeExcluded(registry.doors[i]?.pivot);
+        markSubtreeExcluded(registry.doors[i]?.pivot2);
+      }
+    }
+    if (Array.isArray(registry.flickerLights)) {
+      for (let i = 0; i < registry.flickerLights.length; i++) {
+        markSubtreeExcluded(registry.flickerLights[i]?.flameMesh);
+        markSubtreeExcluded(registry.flickerLights[i]?.light);
+      }
+    }
+    for (let i = 0; i < marketWaresGroups.length; i++) markSubtreeExcluded(marketWaresGroups[i]?.grp);
+    if (Array.isArray(registry.clues)) {
+      for (let i = 0; i < registry.clues.length; i++) markSubtreeExcluded(registry.clues[i]?.visualMesh);
+    }
+    root.traverse((n) => {
+      if (dynamicArchNodes.has(n)) markSubtreeExcluded(n);
+      if (n.userData?.lampBodyGrp) markSubtreeExcluded(n.userData.lampBodyGrp);
+      if (n.name && STUDIO_ANCHOR_NAMES.has(n.name)) markSubtreeExcluded(n);
+      if (n.userData?.noMerge || n.userData?.skipStaticMerge) markSubtreeExcluded(n);
+    });
+
+    const editableObjSet = new Set();
+    if (registry.editableEntities) {
+      for (const e of registry.editableEntities.values()) {
+        if (e?.object3D) editableObjSet.add(e.object3D);
+      }
+    }
+
+    const protectedGeos = new Set();
+    if (boxGeoCache && typeof boxGeoCache.values === 'function') {
+      for (const g of boxGeoCache.values()) protectedGeos.add(g);
+    }
+
+    // Count geometry references across root so we only dispose exclusively-owned merged source geometries
+    const geomRefCounts = new Map();
+    root.traverse((n) => {
+      if (n.isMesh && n.geometry) {
+        geomRefCounts.set(n.geometry, (geomRefCounts.get(n.geometry) || 0) + 1);
+      }
+    });
+
+    const invContainer = new THREE.Matrix4();
+    const relMatrix = new THREE.Matrix4();
+    const tmpBox = new THREE.Box3();
+    const tmpCenter = new THREE.Vector3();
+    const CELL_SIZE = 24.0;
+    const processedContainers = new Set();
+    let totalMeshesRemoved = 0;
+    let totalMergedCreated = 0;
+
+    function cloneToMergeableGeo(srcGeo) {
+      const dst = new THREE.BufferGeometry();
+      if (srcGeo.index) {
+        dst.setIndex(srcGeo.index.clone());
+      }
+      for (const name of Object.keys(srcGeo.attributes)) {
+        const attr = srcGeo.attributes[name];
+        if (!attr) continue;
+        if (!attr.isInterleavedBufferAttribute && attr.array instanceof Float32Array && !attr.normalized) {
+          dst.setAttribute(name, attr.clone());
+        } else {
+          // Safely de-interleave & de-quantize KHR_mesh_quantization / Meshopt attributes into Float32
+          const count = attr.count;
+          const itemSize = attr.itemSize;
+          const out = new Float32Array(count * itemSize);
+          for (let i = 0; i < count; i++) {
+            const o = i * itemSize;
+            out[o] = attr.getX(i);
+            if (itemSize > 1) out[o + 1] = attr.getY(i);
+            if (itemSize > 2) out[o + 2] = attr.getZ(i);
+            if (itemSize > 3) out[o + 3] = attr.getW(i);
+          }
+          dst.setAttribute(name, new THREE.BufferAttribute(out, itemSize, false));
+        }
+      }
+      return dst;
+    }
+
+    function mergeContainer(containerGrp, skipSet = null) {
+      if (!containerGrp || excludedNodes.has(containerGrp) || !containerGrp.visible) return;
+      if (processedContainers.has(containerGrp)) return;
+      processedContainers.add(containerGrp);
+      containerGrp.updateMatrixWorld(true);
+      invContainer.copy(containerGrp.matrixWorld).invert();
+
+      const buckets = new Map();
+      const visit = (node) => {
+        if (node !== containerGrp) {
+          if (!node.visible || excludedNodes.has(node) || editableObjSet.has(node)) return;
+          if (skipSet && skipSet.has(node)) return;
+        }
+        if (
+          node.isMesh &&
+          !node.isInstancedMesh &&
+          !node.isSkinnedMesh &&
+          !node.isBatchedMesh &&
+          !(node.morphTargetInfluences && node.morphTargetInfluences.length > 0) &&
+          node.geometry &&
+          node.geometry.attributes?.position &&
+          node.material &&
+          !Array.isArray(node.material) &&
+          !node.material.isShaderMaterial
+        ) {
+          const progKey =
+            typeof node.material.customProgramCacheKey === 'function'
+              ? String(node.material.customProgramCacheKey() || '')
+              : '';
+          if (!progKey.includes('wind')) {
+            relMatrix.multiplyMatrices(invContainer, node.matrixWorld);
+            if (relMatrix.determinant() > 1e-8) {
+              const geo = node.geometry;
+              if (!geo.boundingBox) geo.computeBoundingBox();
+              tmpBox.copy(geo.boundingBox).applyMatrix4(node.matrixWorld);
+              tmpBox.getCenter(tmpCenter);
+              const cx = Math.floor(tmpCenter.x / CELL_SIZE);
+              const cz = Math.floor(tmpCenter.z / CELL_SIZE);
+              const attrNames = Object.keys(geo.attributes).sort();
+              let attrSig = '';
+              for (let a = 0; a < attrNames.length; a++) {
+                const an = attrNames[a];
+                const at = geo.attributes[an];
+                attrSig += `${an}${at.itemSize},`;
+              }
+              const key = `${node.material.uuid}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.layers.mask}|${node.renderOrder}|${attrSig}|${cx},${cz}`;
+              let bucket = buckets.get(key);
+              if (!bucket) {
+                bucket = [];
+                buckets.set(key, bucket);
+              }
+              bucket.push({ mesh: node, relMatrix: relMatrix.clone() });
+            }
+          }
+        }
+        const ch = node.children;
+        for (let i = 0; i < ch.length; i++) {
+          visit(ch[i]);
+        }
+      };
+
+      visit(containerGrp);
+
+      for (const items of buckets.values()) {
+        if (items.length < 2) continue;
+        let hasIndexed = false;
+        let hasNonIndexed = false;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].mesh.geometry.index) hasIndexed = true;
+          else hasNonIndexed = true;
+        }
+        const forceNonIndexed = hasIndexed && hasNonIndexed;
+
+        const clonedGeos = [];
+        let ok = true;
+        for (let i = 0; i < items.length; i++) {
+          const srcGeo = items[i].mesh.geometry;
+          let cg = cloneToMergeableGeo(srcGeo);
+          if (forceNonIndexed && cg.index) {
+            const ni = cg.toNonIndexed();
+            cg.dispose();
+            cg = ni;
+          }
+          cg.applyMatrix4(items[i].relMatrix);
+          if (!cg.attributes.position) {
+            cg.dispose();
+            ok = false;
+            break;
+          }
+          clonedGeos.push(cg);
+        }
+        let mergedGeo = null;
+        if (ok && clonedGeos.length >= 2) {
+          mergedGeo = mergeGeometries(clonedGeos, false);
+        }
+        for (let i = 0; i < clonedGeos.length; i++) clonedGeos[i].dispose();
+        if (!mergedGeo) continue;
+
+        mergedGeo.computeBoundingBox();
+        mergedGeo.computeBoundingSphere();
+
+        const sample = items[0].mesh;
+        const mergedMesh = new THREE.Mesh(mergedGeo, sample.material);
+        mergedMesh.castShadow = sample.castShadow;
+        mergedMesh.receiveShadow = sample.receiveShadow;
+        mergedMesh.layers.mask = sample.layers.mask;
+        mergedMesh.renderOrder = sample.renderOrder;
+        mergedMesh.frustumCulled = true;
+        mergedMesh.matrixAutoUpdate = false;
+        mergedMesh.updateMatrix();
+        mergedMesh.userData.mergedStaticArch = true;
+        containerGrp.add(mergedMesh);
+        totalMergedCreated++;
+
+        for (let i = 0; i < items.length; i++) {
+          const m = items[i].mesh;
+          const origGeo = m.geometry;
+          if (m.parent) m.parent.remove(m);
+          totalMeshesRemoved++;
+          const rem = (geomRefCounts.get(origGeo) || 1) - 1;
+          geomRefCounts.set(origGeo, rem);
+          if (rem <= 0 && !protectedGeos.has(origGeo)) {
+            origGeo.dispose();
+          }
+        }
+      }
+    }
+
+    // 1. Merge inside every editable architecture entity under root (houses, compounds, bamboo fences, gates, walls)
+    //    keeping each entity as its own independent Map Editor & LOD container!
+    const isDescendantOfRoot = (obj) => {
+      let p = obj;
+      while (p) {
+        if (p === root) return true;
+        p = p.parent;
+      }
+      return false;
+    };
+    const getDepth = (obj) => {
+      let d = 0;
+      let p = obj;
+      while (p && p !== root) {
+        d++;
+        p = p.parent;
+      }
+      return d;
+    };
+    const editableContainers = [];
+    for (const obj of editableObjSet) {
+      if (obj !== root && isDescendantOfRoot(obj)) {
+        editableContainers.push(obj);
+      }
+    }
+    editableContainers.sort((a, b) => getDepth(b) - getDepth(a));
+    for (let i = 0; i < editableContainers.length; i++) {
+      mergeContainer(editableContainers[i], null);
+    }
+
+    // 2. Merge inside shadowLodGroups not already processed as editable entities
+    for (let i = 0; i < shadowLodGroups.length; i++) {
+      const s = shadowLodGroups[i];
+      if (!s?.grp) continue;
+      mergeContainer(s.grp, processedContainers);
+      s.meshes = null;
+      s.trackedChildren = -1;
+      s.extentChildren = -1;
+    }
+
+    // 3. Merge remaining static meshes directly under root
+    mergeContainer(root, processedContainers);
+    return { removed: totalMeshesRemoved, created: totalMergedCreated };
+  }
+
+  mergeStaticArchitectureMeshes();
   freezeStaticArchTree(root);
 
   const origSpawnArch = spawnArchitecturePrefab;

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 export function weatherHall(hall) {
   hall.updateMatrixWorld(true);
   const point = new THREE.Vector3();
+  const weatheredMatCache = new Map();
   hall.traverse(mesh => {
     if (!mesh.isMesh || !/CotLim|GoLim|TuongVoi|BeDa|NgoiMui/.test(mesh.material.name)) return;
     const roof = mesh.material.name.includes('NgoiMui');
@@ -24,8 +25,13 @@ export function weatherHall(hall) {
     }
     mesh.geometry = source.clone();
     mesh.geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3, true));
-    mesh.material = mesh.material.clone();
-    mesh.material.vertexColors = true;
+    let wMat = weatheredMatCache.get(mesh.material);
+    if (!wMat) {
+      wMat = mesh.material.clone();
+      wMat.vertexColors = true;
+      weatheredMatCache.set(mesh.material, wMat);
+    }
+    mesh.material = wMat;
   });
 }
 
