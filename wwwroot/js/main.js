@@ -1349,9 +1349,20 @@ const pillVoice = document.getElementById('pill-voice');
   let prevCutsceneLodX = 99999;
   let prevCutsceneLodZ = 99999;
   const _cutsceneLodDir = new THREE.Vector3();
+  const _lodFrustum = new THREE.Frustum();
+  const _lodProjScreenMat = new THREE.Matrix4();
+  const _lodCamDirPrev = new THREE.Vector3(0, 0, -1);
+
+  function computeLodFrustum() {
+    camera.updateMatrixWorld();
+    _lodProjScreenMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _lodFrustum.setFromProjectionMatrix(_lodProjScreenMat);
+    return _lodFrustum;
+  }
 
   function syncAllWorldLodAtCamera() {
     camera.getWorldDirection(_cutsceneLodDir);
+    const frustum = camera.position.y <= 14.0 ? computeLodFrustum() : null;
     terrainSystem.updateDistanceLOD(
       camera.position.x,
       camera.position.z,
@@ -1364,15 +1375,18 @@ const pillVoice = document.getElementById('pill-voice');
       camera.position.z,
       camera.position.y,
       _cutsceneLodDir.x,
-      _cutsceneLodDir.z
+      _cutsceneLodDir.z,
+      frustum
     );
     ecoSystem?.updateDistanceLOD?.(
       camera.position.x,
       camera.position.z,
       camera.position.y,
       _cutsceneLodDir.x,
-      _cutsceneLodDir.z
+      _cutsceneLodDir.z,
+      frustum
     );
+    _lodCamDirPrev.copy(_cutsceneLodDir);
     prevCutsceneLodX = camera.position.x;
     prevCutsceneLodZ = camera.position.z;
   }
@@ -8231,15 +8245,24 @@ const pillVoice = document.getElementById('pill-voice');
     const px = camera.position.x;
     const py = camera.position.y;
     const pz = camera.position.z;
-    if (runStaggeredLod) {
-      camera.getWorldDirection(forwardVec);
+    camera.getWorldDirection(forwardVec);
+    const camTurnedFast = py <= 14.0 && forwardVec.dot(_lodCamDirPrev) < 0.994;
+    if (camTurnedFast) {
+      // Immediate 3D frustum sync on rapid camera turns (> ~6 deg) so edges NEVER pop-in
+      const frustum = computeLodFrustum();
+      archSystem.updateDistanceLOD(px, pz, py, forwardVec.x, forwardVec.z, frustum);
+      ecoSystem?.updateDistanceLOD?.(px, pz, py, forwardVec.x, forwardVec.z, frustum);
+      _lodCamDirPrev.copy(forwardVec);
+    } else if (runStaggeredLod) {
+      const frustum = py <= 14.0 ? computeLodFrustum() : null;
       if (lodStageIdx === 0) {
         terrainSystem.updateDistanceLOD(px, pz, py, forwardVec.x, forwardVec.z);
       } else if (lodStageIdx === 1) {
-        archSystem.updateDistanceLOD(px, pz, py, forwardVec.x, forwardVec.z);
+        archSystem.updateDistanceLOD(px, pz, py, forwardVec.x, forwardVec.z, frustum);
       } else {
-        ecoSystem?.updateDistanceLOD?.(px, pz, py, forwardVec.x, forwardVec.z);
+        ecoSystem?.updateDistanceLOD?.(px, pz, py, forwardVec.x, forwardVec.z, frustum);
       }
+      _lodCamDirPrev.copy(forwardVec);
       lodStageIdx = (lodStageIdx + 1) % 3;
     }
 
@@ -9044,9 +9067,11 @@ const pillVoice = document.getElementById('pill-voice');
       camera.lookAt(lookX, lookY, lookZ);
       playerPhysics.syncFromCamera(camera);
       camera.getWorldDirection(forwardVec);
+      const eyeFrustum = y <= 14.0 ? computeLodFrustum() : null;
       terrainSystem.updateDistanceLOD(x, z, y, forwardVec.x, forwardVec.z);
-      archSystem.updateDistanceLOD(x, z, y, forwardVec.x, forwardVec.z);
-      ecoSystem?.updateDistanceLOD?.(x, z, y, forwardVec.x, forwardVec.z);
+      archSystem.updateDistanceLOD(x, z, y, forwardVec.x, forwardVec.z, eyeFrustum);
+      ecoSystem?.updateDistanceLOD?.(x, z, y, forwardVec.x, forwardVec.z, eyeFrustum);
+      _lodCamDirPrev.copy(forwardVec);
       mobileControls?.setVisible?.(true);
       lantern.rig.visible = true;
       lantern.setEnabled(true);

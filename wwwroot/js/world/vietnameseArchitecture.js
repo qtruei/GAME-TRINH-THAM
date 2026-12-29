@@ -735,6 +735,15 @@ export async function buildVietnameseArchitecture(
       const topHeight = Math.max(_archLodSize.y, _archLodBox.max.y - baseY);
       const rad = Math.min(14.0, Math.max(0.8, 0.5 * Math.hypot(_archLodSize.x, _archLodSize.z)));
       s.horizRadius = rad;
+      const ex0 = s.entry ? s.entry.x : s.x;
+      const ez0 = s.entry ? s.entry.z : s.z;
+      const cx3 = (_archLodBox.min.x + _archLodBox.max.x) * 0.5;
+      const cy3 = (_archLodBox.min.y + _archLodBox.max.y) * 0.5;
+      const cz3 = (_archLodBox.min.z + _archLodBox.max.z) * 0.5;
+      s.centerOffX = cx3 - ex0;
+      s.centerY = cy3;
+      s.centerOffZ = cz3 - ez0;
+      s.boundRadius = Math.max(rad, 0.5 * Math.hypot(_archLodSize.x, _archLodSize.y, _archLodSize.z));
       // Never 25m-cull tall roofs/landmarks/kilns/gates/palms (topHeight > 3.6m) that silhouette against night sky!
       s.isSubHorizon =
         !(s.hasExplicitAerial && s.aerialMaxDistSq === Infinity) && topHeight <= 3.6;
@@ -7682,7 +7691,9 @@ export async function buildVietnameseArchitecture(
     lampBodiesIndexed = true;
   }
 
-  function updateDistanceLOD(camX, camZ, camY = 1.65, camDirX = 0, camDirZ = 0) {
+  const _archCullSphere = new THREE.Sphere();
+
+  function updateDistanceLOD(camX, camZ, camY = 1.65, camDirX = 0, camDirZ = 0, frustum = null) {
     const forceRevealAll = camY > 500.0;
     const isAerial = camY > 14.0 && !forceRevealAll;
     if (!lampBodiesIndexed) indexLampBodies();
@@ -7774,7 +7785,11 @@ export async function buildVietnameseArchitecture(
       const baseSq = m.groundMaxDistSq || waresLimitSq;
       const limSq = useHorizon25m && baseSq > waresHorizonCapSq ? waresHorizonCapSq : baseSq;
       let vis = dSq <= limSq;
-      if (vis && hasFrustumDir && dSq > 300.0 && -(dx * camDirX + dz * camDirZ) < -5.3) {
+      if (vis && frustum && dSq > 16.0) {
+        _archCullSphere.center.set(px, camY, pz);
+        _archCullSphere.radius = 3.6;
+        if (!frustum.intersectsSphere(_archCullSphere)) vis = false;
+      } else if (vis && hasFrustumDir && dSq > 300.0 && -(dx * camDirX + dz * camDirZ) < -5.3) {
         vis = false;
       }
       if (m.grp.visible !== vis) m.grp.visible = vis;
@@ -7787,7 +7802,11 @@ export async function buildVietnameseArchitecture(
       const dz = camZ - r.position.z;
       const dSq = dx * dx + dz * dz;
       let vis = dSq <= clueLimSq;
-      if (vis && hasFrustumDir && dSq > 256.0 && -(dx * camDirX + dz * camDirZ) < -3.8) {
+      if (vis && frustum && dSq > 16.0) {
+        _archCullSphere.center.copy(r.position);
+        _archCullSphere.radius = 2.2;
+        if (!frustum.intersectsSphere(_archCullSphere)) vis = false;
+      } else if (vis && hasFrustumDir && dSq > 256.0 && -(dx * camDirX + dz * camDirZ) < -3.8) {
         vis = false;
       }
       if (r.visible !== vis) r.visible = vis;
@@ -7800,7 +7819,11 @@ export async function buildVietnameseArchitecture(
       const dz = camZ - lb.z;
       const dSq = dx * dx + dz * dz;
       let vis = dSq <= lampMeshLimSq;
-      if (vis && hasFrustumDir && dSq > 265.0 && -(dx * camDirX + dz * camDirZ) < -4.2) {
+      if (vis && frustum && dSq > 16.0) {
+        _archCullSphere.center.set(lb.x, camY + 0.8, lb.z);
+        _archCullSphere.radius = 2.8;
+        if (!frustum.intersectsSphere(_archCullSphere)) vis = false;
+      } else if (vis && hasFrustumDir && dSq > 265.0 && -(dx * camDirX + dz * camDirZ) < -4.2) {
         vis = false;
       }
       if (lb.body.visible !== vis) lb.body.visible = vis;
@@ -7821,7 +7844,21 @@ export async function buildVietnameseArchitecture(
       if (dSq <= s.maxVisDistSq) ensureShadowGroupBounds(s);
       const visLimSq = useHorizon25m && s.isSubHorizon ? s.horizon25mVisSq : s.maxVisDistSq;
       let vis = dSq <= visLimSq;
-      if (vis && hasFrustumDir) {
+      if (vis && frustum) {
+        const bRad = s.boundRadius ?? s.horizRadius;
+        const nearSafe = 3.0 + bRad;
+        if (dSq > nearSafe * nearSafe) {
+          _archCullSphere.center.set(
+            ex + (s.centerOffX || 0),
+            s.centerY ?? 2.2,
+            ez + (s.centerOffZ || 0)
+          );
+          _archCullSphere.radius = bRad + 2.6;
+          if (!frustum.intersectsSphere(_archCullSphere)) {
+            vis = false;
+          }
+        }
+      } else if (vis && hasFrustumDir) {
         const rad = s.horizRadius;
         const nearSafe = 15.5 + rad;
         if (dSq > nearSafe * nearSafe && -(dx * camDirX + dz * camDirZ) < -(rad + 3.5)) {

@@ -4043,7 +4043,9 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
   let lastCamX = 20.6;
   let lastCamZ = 65.0;
 
-  function updateDistanceLOD(camX, camZ, camY = 1.65, camDirX = 0, camDirZ = 0) {
+  const _ecoCullSphere = new THREE.Sphere();
+
+  function updateDistanceLOD(camX, camZ, camY = 1.65, camDirX = 0, camDirZ = 0, frustum = null) {
     lastCamX = camX;
     lastCamZ = camZ;
     const forceRevealAll = camY > 500.0;
@@ -4109,7 +4111,17 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
           const dSq = dx * dx + dz * dz;
           const visLim = effMaxVis + sec.radius;
           let vis = effMaxVis === Infinity || dSq <= visLim * visLim;
-          if (vis && hasFrustumDir) {
+          if (vis && frustum && bKey !== 'mountain-ridge') {
+            const halfH = Math.max(0.6, (unitH || 2.0) * 0.5);
+            const nearSafe = 3.0 + sec.radius;
+            if (dSq > nearSafe * nearSafe) {
+              _ecoCullSphere.center.set(sec.cx, (sec.cy ?? 0.5) + halfH, sec.cz);
+              _ecoCullSphere.radius = Math.hypot(sec.radius, halfH) + 2.6;
+              if (!frustum.intersectsSphere(_ecoCullSphere)) {
+                vis = false;
+              }
+            }
+          } else if (vis && hasFrustumDir) {
             const nearSafe = 15.5 + sec.radius;
             if (dSq > nearSafe * nearSafe && -(dx * camDirX + dz * camDirZ) < -(sec.radius + 3.5)) {
               vis = false;
@@ -4160,7 +4172,16 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
           if (h25Sq < limSq) limSq = h25Sq;
         }
         let vis = dSq <= limSq;
-        if (vis && hasFrustumDir) {
+        if (vis && frustum) {
+          const nearSafe = 3.0 + rad;
+          if (dSq > nearSafe * nearSafe) {
+            _ecoCullSphere.center.set(cx, item.cy ?? 1.5, cz);
+            _ecoCullSphere.radius = rad + 2.4;
+            if (!frustum.intersectsSphere(_ecoCullSphere)) {
+              vis = false;
+            }
+          }
+        } else if (vis && hasFrustumDir) {
           const nearSafe = 15.5 + rad;
           if (dSq > nearSafe * nearSafe && -(dx * camDirX + dz * camDirZ) < -(rad + 3.5)) {
             vis = false;
@@ -4186,7 +4207,13 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         const dz = camZ - ez;
         const dSq = dx * dx + dz * dz;
         let vis = dSq <= 5184.0; // 72m^2
-        if (vis && hasFrustumDir && dSq > 400.0 && -(dx * camDirX + dz * camDirZ) < -6.0) {
+        if (vis && frustum && dSq > 196.0) {
+          _ecoCullSphere.center.set(ex, 16.0, ez);
+          _ecoCullSphere.radius = 6.0;
+          if (!frustum.intersectsSphere(_ecoCullSphere)) {
+            vis = false;
+          }
+        } else if (vis && hasFrustumDir && dSq > 400.0 && -(dx * camDirX + dz * camDirZ) < -6.0) {
           vis = false;
         }
         if (vis && !eg.mesh.visible) {
