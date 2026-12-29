@@ -1293,7 +1293,7 @@ const pillVoice = document.getElementById('pill-voice');
       } <kbd>G</kbd>`;
     }
   }
-  applyQualityTier(highQualityPost && !isMobileTouchGpu(), false);
+  applyQualityTier(highQualityPost, false);
   const playerPhysics = new PlayerCapsuleController(registry, audio);
   const wetFootprints = createWetFootprints(scene, registry, isMobileTouchGpu());
 
@@ -7999,7 +7999,9 @@ const pillVoice = document.getElementById('pill-voice');
     const elapsed = clock.elapsedTime;
     latestSimTimeSec = elapsed;
 
-    // Rolling 2.0s hysteresis Dynamic Resolution Scaler (`0.72..1.0` with CAS sharpening) + smart auto-tier fallback
+    // In Cinematic mode ("Điện ảnh"), NEVER silently reduce resolution, post-processing, or quality tier.
+    // Instead, surface a non-blocking hint recommending [G] -> "Nhẹ" if sustained p50 > 33.3ms (< 30 FPS) for 4s.
+    // In Light mode ("Nhẹ"), keep rolling 2.0s dynamic resolution scaling (0.72..1.0) to protect weak GPUs.
     if (
       PERF_LOD_CONFIG.dynamicResScaler !== false &&
       isBackgroundStreamComplete &&
@@ -8009,20 +8011,31 @@ const pillVoice = document.getElementById('pill-voice');
       if (drsAccumSec >= 2.0) {
         drsAccumSec = 0;
         const { p50, p85, p90 } = getRealRafPercentiles();
-        if (p85 > 18.0) {
-          drsHighHeadroomStreak = 0;
-          if (dynamicResScale > 0.72) {
-            // On touch GPUs recover faster from sustained sub-40 FPS.
-            // Keep the same resolution floor and gradual recovery on fast frames.
-            const step = p50 > 33 || (p50 > 25 && isMobileTouchGpu()) ? 0.14 : 0.08;
-            dynamicResScale = Math.max(0.72, +(dynamicResScale - step).toFixed(2));
+        if (highQualityPost) {
+          if (dynamicResScale !== 1.0) {
+            dynamicResScale = 1.0;
             applyRenderResolution();
-          } else if (!manualQualityChosen && highQualityPost && p50 > 21.0) {
+          }
+          if (p50 > 33.3) {
             drsLowStreak++;
             if (drsLowStreak >= 2) {
               drsLowStreak = 0;
-              applyQualityTier(false, false);
+              showNpcWhisper(
+                'Khung hình đang thấp — nhấn [G] để chuyển sang đồ họa Nhẹ nếu cần.',
+                'neutral',
+                'perf-suggest-light',
+                120
+              );
             }
+          } else {
+            drsLowStreak = 0;
+          }
+        } else if (p85 > 18.0) {
+          drsHighHeadroomStreak = 0;
+          if (dynamicResScale > 0.72) {
+            const step = p50 > 33 || (p50 > 25 && isMobileTouchGpu()) ? 0.14 : 0.08;
+            dynamicResScale = Math.max(0.72, +(dynamicResScale - step).toFixed(2));
+            applyRenderResolution();
           }
         } else {
           drsLowStreak = 0;
@@ -8048,10 +8061,6 @@ const pillVoice = document.getElementById('pill-voice');
     const touchLook = mobileControls ? mobileControls.consumeLookDelta() : null;
     const hasTouchLook =
       touchLook && (touchLook.yawDelta !== 0 || touchLook.pitchDelta !== 0);
-    if (patinaPass && highQualityPost && !manualQualityChosen) {
-      if ((hasTouchLook || pendingDragDX || pendingDragDY) && frameInterval > 25) motionUntil = nowTs + 200;
-      patinaPass.uniforms.uQualityTier.value = nowTs < motionUntil ? 0 : 1;
-    }
     if (pendingDragDX !== 0 || pendingDragDY !== 0 || hasTouchLook) {
       if (!controls.isLocked && isExploringVillage) {
         dragEuler.setFromQuaternion(camera.quaternion);
