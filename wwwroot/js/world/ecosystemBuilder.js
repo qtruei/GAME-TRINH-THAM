@@ -207,14 +207,27 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
   const shrubWindHook = (mat, geometry) => enableWindSway(mat, 0.028, 0.20, geometry, .48);
 
   const tasks = [];
-  const distantVisuals = [];
+  const distantActors = [];
+  const zoneDeferredVisuals = [];
   const nearX = opening?.x ?? 15;
   const nearZ = opening?.z ?? 58;
   // Only postpone visual factories. Physics, interactive props, overrides,
   // cutscene actors and the complete opening neighbourhood stay on the critical path.
-  function trackVisual(factory, priority, distanceSq, optional = false) {
-    if (opening && optional && distanceSq > 55 ** 2) {
-      distantVisuals.push({factory, priority, distanceSq});
+  function trackVisual(factory, priority, distanceSq, optional = false, zoneMeta = null) {
+    if (opening && optional && (zoneMeta?.aerialOnly || distanceSq > 48 ** 2)) {
+      if (zoneMeta) {
+        zoneDeferredVisuals.push({
+          key: zoneMeta.key || '',
+          factory,
+          distanceSq,
+          pts: zoneMeta.pts || null,
+          aerialOnly: Boolean(zoneMeta.aerialOnly),
+          started: false,
+          promise: null,
+        });
+      } else {
+        distantActors.push({ factory, priority, distanceSq });
+      }
     } else {
       track(factory, priority, distanceSq);
     }
@@ -223,14 +236,76 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     const dist = (holder.position.x - nearX) ** 2 + (holder.position.z - nearZ) ** 2;
     trackVisual(factory, priority, dist, !opening?.overrides?.[entityId]);
   }
-  let visualStream;
-  function streamDistantVisuals() {
-    if (visualStream) return visualStream;
-    const offset = tasks.length;
-    distantVisuals.sort((a,b) => a.distanceSq - b.distanceSq);
-    for (const job of distantVisuals) track(job.factory, false, job.distanceSq);
-    distantVisuals.length = 0;
-    return visualStream = Promise.allSettled(tasks.slice(offset));
+  function startDeferredZoneJob(job, sortDistSq = 0) {
+    if (job.started) return job.promise;
+    job.started = true;
+    const idx = tasks.length;
+    track(job.factory, false, sortDistSq);
+    job.promise = tasks[idx] || Promise.resolve();
+    return job.promise;
+  }
+  function prefetchNearPosition(px, pz, radius = 56.0) {
+    if (zoneDeferredVisuals.length === 0) return [];
+    const rSq = radius * radius;
+    const matched = [];
+    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
+      const job = zoneDeferredVisuals[i];
+      if (job.aerialOnly) continue;
+      const pts = job.pts;
+      if (!pts || pts.length < 2) continue;
+      let minDSq = Infinity;
+      for (let p = 0; p < pts.length; p += 2) {
+        const dx = pts[p] - px;
+        const dz = pts[p + 1] - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDSq) {
+          minDSq = dSq;
+          if (dSq <= rSq) break;
+        }
+      }
+      if (minDSq <= rSq) {
+        matched.push(startDeferredZoneJob(job, minDSq));
+      }
+    }
+    return matched;
+  }
+  function ensureZoneLoaded(px, pz, radius = 58.0) {
+    const matched = prefetchNearPosition(px, pz, radius);
+    return matched.length > 0 ? Promise.allSettled(matched) : Promise.resolve();
+  }
+  let initialVisualStream;
+  let allVisualStream;
+  function streamDistantVisuals(includeAllZones = false) {
+    if (!initialVisualStream) {
+      const offset = tasks.length;
+      distantActors.sort((a, b) => a.distanceSq - b.distanceSq);
+      for (const job of distantActors) track(job.factory, false, job.distanceSq);
+      distantActors.length = 0;
+      const initialZonePromises = prefetchNearPosition(nearX, nearZ, 58.0);
+      initialVisualStream = Promise.allSettled([
+        ...tasks.slice(offset),
+        ...initialZonePromises,
+      ]);
+    }
+    if (!includeAllZones) return initialVisualStream;
+    if (allVisualStream) return allVisualStream;
+    const pending = [initialVisualStream];
+    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
+      const job = zoneDeferredVisuals[i];
+      pending.push(startDeferredZoneJob(job, job.distanceSq));
+    }
+    return (allVisualStream = Promise.allSettled(pending));
+  }
+  function getStreamStats() {
+    let loadedDeferred = 0;
+    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
+      if (zoneDeferredVisuals[i].started) loadedDeferred++;
+    }
+    return {
+      totalDeferredBundles: zoneDeferredVisuals.length,
+      startedDeferredBundles: loadedDeferred,
+      pendingDeferredBundles: zoneDeferredVisuals.length - loadedDeferred,
+    };
   }
   let completed = 0;
   let activeLoads = 0;
@@ -337,7 +412,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         .finally(() => {
           completed++;
           activeLoads--;
-          if (onProgress && !visualStream) onProgress(completed, tasks.length);
+          if (onProgress && !initialVisualStream) onProgress(completed, tasks.length);
           setTimeout(pumpStreamQueue, 4);
         });
     }
@@ -413,7 +488,6 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
   const PRIORITY_BUNDLE_SET = new Set([
     'banyan',
     'paddy-rice',
-    'mountain-ridge',
     'bamboo-mature',
     'bamboo-single-slim',
     'bamboo-single-tall',
@@ -438,6 +512,16 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     'lush-wildflower',
     'village-hedgerows',
     'courtyard-heliconia',
+  ]);
+  const DECONFLICT_BUNDLE_SET = new Set([
+    ...PRIORITY_BUNDLE_SET,
+    'reeds',
+    'field-nettle-clumps',
+    'wall-tongue-ferns',
+    'ancient-moss-tufts',
+    'web-duong-xi-scan',
+    'web-bui-ram-scan',
+    'web-canh-cui-scan',
   ]);
 
   /** @type {Map<string, any>} */
@@ -625,16 +709,39 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
       aerialMaxDist = 50.0;
     }
     const isPriority = PRIORITY_BUNDLE_SET.has(bundleKey);
+    const isDeconflictBundle = DECONFLICT_BUNDLE_SET.has(bundleKey);
+    const isAerialOnly = bundleKey === 'mountain-ridge';
     let minSpawnDistSq = 1e9;
+    let validPtCount = 0;
     if (Array.isArray(transforms)) {
       for (let i = 0; i < transforms.length; i++) {
         const t = transforms[i];
         if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.z)) continue;
+        validPtCount++;
         const dx = t.x - nearX;
         const dz = t.z - nearZ;
         const dSq = dx * dx + dz * dz;
         if (dSq < minSpawnDistSq) minSpawnDistSq = dSq;
       }
+    }
+    const canZoneDefer =
+      !isPriority &&
+      !isDeconflictBundle &&
+      !afterLoad &&
+      !opening?.editedBundles.has(bundleKey);
+    let zoneMeta = null;
+    if (opening && canZoneDefer && (isAerialOnly || minSpawnDistSq > 48 ** 2)) {
+      const pts = new Float32Array(validPtCount * 2);
+      let pi = 0;
+      if (Array.isArray(transforms)) {
+        for (let i = 0; i < transforms.length; i++) {
+          const t = transforms[i];
+          if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.z)) continue;
+          pts[pi++] = t.x;
+          pts[pi++] = t.z;
+        }
+      }
+      zoneMeta = { key: bundleKey, pts, aerialOnly: isAerialOnly };
     }
     const buildGroupPromise = () => {
       if (fileName === 'canvas:paddy-rice-25d') {
@@ -680,7 +787,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         }),
       isPriority,
       minSpawnDistSq,
-      !eagerRegister && !afterLoad && !colSpec && !opening?.editedBundles.has(bundleKey)
+      canZoneDefer,
+      zoneMeta
     );
   }
 
@@ -4231,6 +4339,9 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     npcSystem,
     readyPromise: Promise.allSettled(tasks),
     streamDistantVisuals,
+    prefetchNearPosition,
+    ensureZoneLoaded,
+    getStreamStats,
     instancedBundles,
     ensureInstancedProxy,
     spawnEcosystemPrefab,

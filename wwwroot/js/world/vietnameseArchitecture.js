@@ -987,7 +987,8 @@ export async function buildVietnameseArchitecture(
         // synchronously. Keep walkable meshes and the two nearby buildings blocking.
         await Promise.all(deferredHeroSpecs.map(spec => {
           if (deferHall && spec[0] === 'dinhLang') {
-            streamDistantHall = () => loadHero(spec);
+            let distantHallPromise = null;
+            streamDistantHall = () => (distantHallPromise ||= loadHero(spec));
             return;
           }
           return loadHero(spec);

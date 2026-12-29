@@ -879,6 +879,17 @@ export class VillageAssetManager {
     }
   }
 
+  _releaseGltfParser(gltf) {
+    if (!gltf) return gltf;
+    try {
+      gltf.parser?.cache?.removeAll?.();
+    } catch {}
+    gltf.parser = null;
+    gltf.scenes = null;
+    gltf.asset = null;
+    return gltf;
+  }
+
   loadCustomModel(url, opts = {}) {
     const { cacheKey, fetchUrl } = this._resolveModelTarget(url);
     if (this.gltfCache.has(cacheKey)) return this.gltfCache.get(cacheKey);
@@ -893,8 +904,8 @@ export class VillageAssetManager {
             (gltf) => {
               gltf.scene.updateMatrixWorld(true);
               this._optimizeSceneTextures(gltf.scene, maxDim, opts).then(
-                () => resolve(gltf),
-                () => resolve(gltf)
+                () => resolve(this._releaseGltfParser(gltf)),
+                () => resolve(this._releaseGltfParser(gltf))
               );
             },
             undefined,
@@ -929,8 +940,8 @@ export class VillageAssetManager {
             (gltf) => {
               gltf.scene.updateMatrixWorld(true);
               this._optimizeSceneTextures(gltf.scene, maxDim, opts).then(
-                () => resolve(gltf),
-                () => resolve(gltf)
+                () => resolve(this._releaseGltfParser(gltf)),
+                () => resolve(this._releaseGltfParser(gltf))
               );
             },
             undefined,

@@ -4989,7 +4989,7 @@ const pillVoice = document.getElementById('pill-voice');
 
   function startBackgroundUploads() {
     backgroundStreamPromise = Promise.allSettled([
-      archSystem.streamDistantHall(), ecoSystem.streamDistantVisuals()
+      archSystem.streamDistantHall(), ecoSystem.streamDistantVisuals(false)
     ]).then(async () => {
       if (isSessionDisposed) return;
       await warmUpFullWorldMicroBatched(false);
@@ -8267,6 +8267,11 @@ const pillVoice = document.getElementById('pill-voice');
     }
 
     if (runPeriodicCheck) {
+      if (py > 14.0) {
+        ecoSystem?.streamDistantVisuals?.(true);
+      } else {
+        ecoSystem?.prefetchNearPosition?.(px, pz, 56.0);
+      }
       // O(1) spatial hash surface lookup per Shared Contract #2 ('wood' | 'brick' | 'dirt', with safe boolean fallback)
       if (typeof registry.getFootstepSurfaceType === 'function') {
         cachedOnHardSurface = registry.getFootstepSurfaceType(px, pz);
@@ -8578,6 +8583,18 @@ const pillVoice = document.getElementById('pill-voice');
     isReady: () => isWorldReady,
     isStreamComplete: () => isBackgroundStreamComplete,
     waitForStream: () => backgroundStreamPromise,
+    ensureZoneLoaded: async (x, z, radius = 58.0) => {
+      await Promise.allSettled([
+        archSystem.streamDistantHall?.(),
+        ecoSystem?.ensureZoneLoaded?.(x, z, radius),
+      ]);
+      const frustum = computeLodFrustum();
+      camera.getWorldDirection(forwardVec);
+      archSystem.updateDistanceLOD(x, z, camera.position.y, forwardVec.x, forwardVec.z, frustum);
+      ecoSystem?.updateDistanceLOD?.(x, z, camera.position.y, forwardVec.x, forwardVec.z, frustum);
+      lantern.requestShadowRefresh?.();
+    },
+    getStreamStats: () => ecoSystem?.getStreamStats?.() || null,
     disposeSession,
     reenterSession: () => initLangVuDai(),
     pauseLoop: (v) => { qaPaused = Boolean(v); },
