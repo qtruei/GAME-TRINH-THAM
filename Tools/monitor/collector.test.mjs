@@ -65,3 +65,16 @@ test('Only admin and collection routes run the worker ahead of static game files
   assert.deepEqual(config.assets.run_worker_first,['/admin','/admin/*','/_metrics']);
   assert.equal(config.vars?.LOCAL,undefined);
 });
+test('Collector skips blob/foreign assets, keeps same-origin asset paths and logs WebGL statusMessage',async()=>{
+  const r=run(204);
+  r.context.location={origin:'https://kyanvudai.example'};
+  r.listeners.error({target:{tagName:'IMG',src:'blob:https://kyanvudai.example/550e8400-e29b-41d4-a716-446655440000'}});
+  r.listeners.error({target:{tagName:'SCRIPT',src:'https://thirdparty.example/tracker.js'}});
+  r.listeners.error({target:{tagName:'IMG',src:'https://kyanvudai.example/textures/clues/clue.webp?v=1'}});
+  r.listeners.webglcontextcreationerror({statusMessage:'Hardware acceleration disabled'});
+  await r.tick();
+  assert.deepEqual(r.requests[0].errors,[
+    {kind:'asset',message:'img:/textures/clues/clue.webp',count:1},
+    {kind:'webgl',message:'Creation failed: Hardware acceleration disabled',count:1}
+  ]);
+});

@@ -509,6 +509,19 @@ for (const name of shipped) {
   digest.update(JSON.stringify([name, contents.length])).update(contents);
 }
 const buildId = digest.digest('hex').slice(0, 16);
+
+// Stamp ?v=<buildId> onto all relative ES module specifiers inside dist-cf/js/**/*.js so mobile
+// browsers, in-app WebViews, and intermediate caches never mix new main.js with stale submodules.
+const relJsImportRe = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.\.?\/[^'"?#]+\.js)\2/g;
+for (const jsFile of walkFiles(path.join(DIST, 'js'), '.js')) {
+  const cur = fs.readFileSync(jsFile, 'utf8');
+  const stamped = cur.replace(relJsImportRe, `$1$2$3?v=${buildId}$2`);
+  if (stamped !== cur) {
+    fs.writeFileSync(jsFile, stamped, 'utf8');
+    execFileSync(process.execPath, ['--check', jsFile], { stdio: 'inherit' });
+  }
+}
+
 const mainSha256 = createHash('sha256').update(fs.readFileSync(path.join(DIST, 'js/main.js'))).digest('hex');
 fs.writeFileSync(path.join(DIST, 'build-info.json'), JSON.stringify({buildId, mainSha256}, null, 2));
 

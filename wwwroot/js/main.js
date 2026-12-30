@@ -641,10 +641,22 @@ const pillVoice = document.getElementById('pill-voice');
       antialias: false,
       powerPreference: 'high-performance',
     });
-  } catch (err) {
-    errorBanner.textContent = `Không thể khởi tạo WebGL2 trên trình duyệt này: ${err.message}`;
-    errorBanner.classList.remove('hidden');
-    return;
+  } catch (_highPerfErr) {
+    try {
+      // Fallback to browser-default GPU preference if discrete high-performance context is unavailable
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: false,
+      });
+    } catch (err) {
+      errorBanner.textContent =
+        `Không thể khởi tạo đồ họa 3D (WebGL2): ${err.message}. ` +
+        'Vui lòng bật "Tăng tốc phần cứng" (Hardware Acceleration) trong cài đặt trình duyệt hoặc cập nhật driver card màn hình rồi tải lại trang.';
+      errorBanner.classList.remove('hidden');
+      return;
+    }
   }
 
   renderer.shadowMap.enabled = true;

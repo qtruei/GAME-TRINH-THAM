@@ -21,16 +21,26 @@
   }
   window.villageMonitor = {event};
   addEventListener('error', e => {
-    if (e instanceof ErrorEvent) {
-      const file = (e.filename || '').split(/[?#]/)[0].split('/').pop();
-      fault('js', file + ':' + e.lineno + ' ' + e.message);
-    } else if (e.target?.src) {
-      fault('asset', e.target.src.split(/[?#]/)[0].split('/').pop());
+    if ((typeof ErrorEvent !== 'undefined' && e instanceof ErrorEvent) || typeof e?.message === 'string') {
+      const file = (e.filename || '').split(/[?#]/)[0].split('/').pop() || 'inline';
+      fault('js', file + ':' + (e.lineno || 0) + ' ' + e.message);
+    } else {
+      const raw = String(e?.target?.src || e?.target?.href || '');
+      if (!raw || /^(?:data|blob|chrome-extension|moz-extension|safari-web-extension):/i.test(raw)) return;
+      const origin = window.location?.origin;
+      if (origin && /^https?:/i.test(raw) && !raw.startsWith(origin + '/')) return;
+      const path = raw.split(/[?#]/)[0].replace(/^https?:\/\/[^/]+/i, '');
+      const tag = String(e?.target?.tagName || 'asset').toLowerCase();
+      const shortPath = path.length > 96 ? '.../' + path.split('/').slice(-2).join('/') : path;
+      if (shortPath) fault('asset', tag + ':' + shortPath);
     }
   }, true);
-  addEventListener('unhandledrejection', e => fault('promise', e.reason?.message || 'Unhandled rejection'));
+  addEventListener('unhandledrejection', e => fault('promise', e?.reason?.message || 'Unhandled rejection'));
   addEventListener('webglcontextlost', () => fault('webgl','Context lost'), true);
-  addEventListener('webglcontextcreationerror', () => fault('webgl','Creation failed'), true);
+  addEventListener('webglcontextcreationerror', e => {
+    const detail = String(e?.statusMessage || '').trim();
+    fault('webgl', detail ? 'Creation failed: ' + detail : 'Creation failed');
+  }, true);
 
   async function flush(leaving = false) {
     if (busy || stopped || (!samples && !events.length && !errors.length)) return;

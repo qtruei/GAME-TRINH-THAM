@@ -58,7 +58,7 @@ async function collect(request, env) {
   if (!valid(p)) return status(400);
   if (!(await env.SESSION_LIMIT.limit({key:p.sid})).success) return status(429);
   for (const e of p.errors) {
-    e.message = e.message.replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+|(?:bearer|token|password|secret|api[_-]?key)[\s=:]+\S+|[\w-]{32,}/gi,'[redacted]')
+    e.message = e.message.replace(/https?:\/\/\S+|[\w.+-]+@[\w.-]+|(?:bearer|token|password|secret|api[_-]?key)[\s=:]+\S+|(?<![\w-])[\w-]{32,}(?![\w-]|\.(?:m?js|css|json|glb|ktx2|webp|png|jpe?g|svg|mp3|wav|ogg|woff2?)\b)/gi,'[redacted]')
       .replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').slice(0,140);
   }
   const now = Date.now(), utc = Math.floor(now/day);

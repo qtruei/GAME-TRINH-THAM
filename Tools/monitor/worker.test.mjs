@@ -87,9 +87,14 @@ test('Reject cross-origin and oversize packets, redact sensitive details',async(
   foreign.headers.set('Origin','https://example.com');
   assert.equal((await worker.fetch(foreign,env)).status,400);
   assert.equal((await worker.fetch(request('/_metrics',{...p,padding:'a'.repeat(8192)}),env)).status,400);
-  const errors=[{kind:'js',message:'token=example foo@example.com https://example.com',count:1}];
+  const errors=[
+    {kind:'js',message:'token=example foo@example.com https://example.com 550e8400-e29b-41d4-a716-446655440000',count:1},
+    {kind:'asset',message:'link:/fonts/be-vietnam-pro-400-normal-vietnamese.woff2',count:1}
+  ];
   assert.equal((await worker.fetch(request('/_metrics',{...p,errors}),env)).status,204);
-  assert.doesNotMatch(DB.prepare('SELECT errors FROM incidents').bind().first().errors,/example/);
+  const stored=DB.prepare('SELECT errors FROM incidents').bind().first().errors;
+  assert.doesNotMatch(stored,/example|550e8400/);
+  assert.match(stored,/be-vietnam-pro-400-normal-vietnamese\.woff2/);
 });
 
 test('Signed Access JWT requires the pinned mailbox, correct audience and valid expiry',async t=>{
