@@ -651,12 +651,15 @@ KTX2Loader.BasisWorker = function () {
 		{
 			if: 'astcSupported',
 			basisFormat: [ BasisFormat.UASTC ],
-			transcoderFormat: [ TranscoderFormat.ASTC_4x4, TranscoderFormat.ASTC_4x4 ],
-			engineFormat: [ EngineFormat.RGBA_ASTC_4x4_Format, EngineFormat.RGBA_ASTC_4x4_Format ],
+			// Restrict ASTC_4x4 to opaque POT UASTC: avoids iOS WebKit / ANGLE-Metal & mobile GPU
+			// ASTC magenta (1,0,1,1) error blocks on NPOT mip tails (e.g. 768x768 -> 6x6/3x3) and
+			// high-void-extent alpha-cutout foliage atlases (POT alpha UASTC falls through to 8bpp ETC2_EAC).
+			transcoderFormat: [ TranscoderFormat.ASTC_4x4 ],
+			engineFormat: [ EngineFormat.RGBA_ASTC_4x4_Format ],
 			engineType: [ EngineType.UnsignedByteType ],
 			priorityETC1S: Infinity,
 			priorityUASTC: 1,
-			needsPowerOfTwo: false,
+			needsPowerOfTwo: true,
 		},
 		{
 			if: 'bptcSupported',
@@ -686,7 +689,7 @@ KTX2Loader.BasisWorker = function () {
 			engineType: [ EngineType.UnsignedByteType ],
 			priorityETC1S: 1,
 			priorityUASTC: 3,
-			needsPowerOfTwo: false,
+			needsPowerOfTwo: true,
 		},
 		{
 			if: 'etc1Supported',
@@ -696,7 +699,7 @@ KTX2Loader.BasisWorker = function () {
 			engineType: [ EngineType.UnsignedByteType ],
 			priorityETC1S: 2,
 			priorityUASTC: 4,
-			needsPowerOfTwo: false,
+			needsPowerOfTwo: true,
 		},
 		{
 			if: 'pvrtcSupported',

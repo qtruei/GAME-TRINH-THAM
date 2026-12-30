@@ -14,11 +14,61 @@ import {
 const DEG2RAD = Math.PI / 180;
 const _protoUpdateMatrixWorld = THREE.Object3D.prototype.updateMatrixWorld;
 
+export const MOBILE_NPC_PERF_CONFIG = Object.freeze({
+  nearFullRateDist: 11.0,
+  midTierMaxDist: 22.0,
+  midTierStride: 2,
+  midTierMinDt: 0.030,
+  midTierMaxDt: 0.068,
+  farTierStride: 3,
+  farTierMinDt: 0.046,
+  farTierMaxDt: 0.095,
+  behindNearDist: 7.0,
+  behindMidDist: 11.0,
+  behindFarStride: 4,
+  behindFarMinDt: 0.060,
+  behindFarMaxDt: 0.110,
+  ambientGroundCullDist: 20.5,
+  ambientOpenCullDist: 30.0,
+  ambientBehindCullDist: 11.5,
+  ambientActiveMaxDist: 26.0,
+  maxAccumDt: 0.10,
+});
+
+function isCoarsePointerMobile() {
+  const mm = globalThis.matchMedia;
+  if (typeof mm !== 'function') return false;
+  return Boolean(
+    mm('(hover: none) and (pointer: coarse)')?.matches ||
+      mm('(pointer: coarse)')?.matches
+  );
+}
+
 function installVisibilityGatedMatrixWorld(holder) {
   if (!holder) return;
   holder.updateMatrixWorld = function gatedNpcMatrixWorld(force) {
     if (!this.visible && !force) return;
+    if (!force && this.userData._mobileSkipMatrixWorld) {
+      const ud = this.userData;
+      if (
+        this.position.x === ud._mobileMatX &&
+        this.position.y === ud._mobileMatY &&
+        this.position.z === ud._mobileMatZ &&
+        this.rotation.y === ud._mobileMatRotY
+      ) {
+        return;
+      }
+      ud._mobileSkipMatrixWorld = false;
+    }
     _protoUpdateMatrixWorld.call(this, force);
+    if (this.userData._mobileTrackMatrix) {
+      const ud = this.userData;
+      ud._mobileMatrixSynced = true;
+      ud._mobileMatX = this.position.x;
+      ud._mobileMatY = this.position.y;
+      ud._mobileMatZ = this.position.z;
+      ud._mobileMatRotY = this.rotation.y;
+    }
   };
 }
 
@@ -98,7 +148,8 @@ export function buildVictim(root, corpseWorldPt, nhaNgangFloorY, corpseYaw, asse
   // Authentic Forged Vietnamese `Dao Bầu` (`Butcher Knife`): curved-belly steel blade, brass bolster ferrule (`khâu đồng`) & turned ironwood handle (`cán gỗ lim tiện tròn`)
   const daoBauGrp = new THREE.Group();
   daoBauGrp.name = 'Dao_Bau_Hung_Khi_Gia_Nha_Ngang';
-  daoBauGrp.position.set(0.13, 0.27, -0.02);
+  // Local to the holder, accounting for the offset and tilt of corpsePoseGrp.
+  daoBauGrp.position.set(-0.215, 0.492, 0.26);
   daoBauGrp.rotation.set(-0.36, 0.28, -0.52);
 
   const bladeShape = new THREE.Shape();
@@ -237,8 +288,17 @@ export function buildVictim(root, corpseWorldPt, nhaNgangFloorY, corpseYaw, asse
   return { holder: lyCuongCorpseHolder, load };
 }
 
-export function createVillageNpcSystem({ root, assetManager, registry, track, trackActor = track }) {
-  const footIK = createFootIK(registry);
+export function createVillageNpcSystem({
+  root,
+  assetManager,
+  registry,
+  track,
+  trackActor = track,
+  mobile = isCoarsePointerMobile(),
+}) {
+  const isMobileTouch = Boolean(mobile);
+  let mobileFrameIndex = 0;
+  const footIK = createFootIK(registry, isMobileTouch);
   const pVec = new THREE.Vector3();
   const pTan = new THREE.Vector3();
   let _npcContactShadowTex = null;
@@ -300,6 +360,20 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
     rightHandBone.add(lanternGrp);
     lanternGrp.quaternion.copy(invLocalQuat);
     lanternGrp.position.set(0, -0.02, 0.02).applyQuaternion(invLocalQuat);
+    return true;
+  }
+
+  function parentStaffToHandBone(holder, staffGrp, leftHandBone, mixer = null) {
+    if (!holder || !staffGrp || !leftHandBone) return false;
+    if (mixer) mixer.update(0);
+    holder.updateMatrixWorld(true);
+    holder.getWorldQuaternion(_tmpHolderQuat);
+    leftHandBone.getWorldQuaternion(_tmpBoneQuat);
+    const invLocalQuat = _tmpBoneQuat.clone().invert().multiply(_tmpHolderQuat);
+    const tiltQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.32, 0.04, -0.10, 'YXZ'));
+    leftHandBone.add(staffGrp);
+    staffGrp.quaternion.copy(invLocalQuat).multiply(tiltQ);
+    staffGrp.position.set(0.01, 0.08, 0.04).applyQuaternion(invLocalQuat);
     return true;
   }
 
@@ -488,7 +562,9 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
       hasLookOffset: false,
       baseQuatsCaptured: false,
       rightHandBone: null,
+      leftHandBone: null,
       lanternGrp: wLanternGrp,
+      staffGrp: wBambooStaff,
       curYaw: 0,
       curPitch: 0,
       alertMode: 'calm',
@@ -525,8 +601,11 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
       () =>
         assetManager
           .createAnimatedClone('/models/custom/npc_tuan_dinh_rigged.glb?v=2', { targetHeight: null })
-          .then(({ wrapper, animations, root: skRoot, bones, neckBone, headBone, rightHandBone }) => {
+          .then(({ wrapper, animations, root: skRoot, bones, neckBone, headBone, rightHandBone, leftHandBone }) => {
             wHolder.add(wrapper);
+            wHolder.userData._mobileSkipMatrixWorld = false;
+            wHolder.userData._mobileMatrixSynced = false;
+            wState._mobileEverStepped = false;
             wState.bones = bones || null;
             wState.neckBone = neckBone;
             wState.headBone = headBone;
@@ -535,6 +614,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
             wState.baseQuatsCaptured = Boolean(neckBone || headBone);
             wState.hasLookOffset = false;
             wState.rightHandBone = rightHandBone;
+            wState.leftHandBone = leftHandBone;
             ensureNpcBrainAndGestureState(wState);
             snapshotNpcGestureBaseQuats(wState);
             if (animations && animations.length > 0) {
@@ -560,6 +640,14 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
                 wHolder,
                 wLanternGrp,
                 rightHandBone,
+                wState.mixer
+              );
+            }
+            if (leftHandBone) {
+              wState.staffParented = parentStaffToHandBone(
+                wHolder,
+                wBambooStaff,
+                leftHandBone,
                 wState.mixer
               );
             }
@@ -1239,7 +1327,13 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
 
   function clearVillagePoseOffsets() {
     for (const actor of riggedStoryNpcs) {
-      if (!actor.isStaticCorpse) restoreNpcGestureBaseQuats(actor);
+      if (!actor.isStaticCorpse) {
+        restoreNpcGestureBaseQuats(actor);
+        if (actor.holder?.userData) {
+          actor.holder.userData._mobileSkipMatrixWorld = false;
+          actor.holder.userData._mobileMatrixSynced = false;
+        }
+      }
     }
   }
 
@@ -2124,6 +2218,9 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
               }
             }
             holder.add(wrapper);
+            holder.userData._mobileSkipMatrixWorld = false;
+            holder.userData._mobileMatrixSynced = false;
+            state._mobileEverStepped = false;
             state.bones = bones || null;
             state.neckBone = neckBone;
             state.headBone = headBone;
@@ -2216,6 +2313,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
       curPitch: 0,
       softCollider: softCol,
       entry,
+      isAmbient: true,
     };
     state.contactDisc = attachNpcGroundContactShadow(
       holder,
@@ -2230,6 +2328,9 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
         .then(({ wrapper, animations, root: skRoot, bones, neckBone, headBone }) => {
           wrapper.scale.set(bodyScale[0], bodyScale[1], bodyScale[2]);
           holder.add(wrapper);
+          holder.userData._mobileSkipMatrixWorld = false;
+          holder.userData._mobileMatrixSynced = false;
+          state._mobileEverStepped = false;
           state.bones = bones || null;
           state.neckBone = neckBone;
           state.headBone = headBone;
@@ -2260,6 +2361,14 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
     const hasFrustumDir = useHorizon25m && camDirX * camDirX + camDirZ * camDirZ > 0.5;
     // Sub-horizon rigged villagers (`topHeight <= 1.9m <= 3.6m`): cull at 25.85m, while active lantern-bearing Tuần Đinh watchmen stay visible up to 42m!
     const npcCullSq = useHorizon25m ? 25.85 * 25.85 : 38.0 * 38.0;
+    const ambientCullSq = isMobileTouch
+      ? useHorizon25m
+        ? MOBILE_NPC_PERF_CONFIG.ambientGroundCullDist * MOBILE_NPC_PERF_CONFIG.ambientGroundCullDist
+        : MOBILE_NPC_PERF_CONFIG.ambientOpenCullDist * MOBILE_NPC_PERF_CONFIG.ambientOpenCullDist
+      : npcCullSq;
+    const ambientBehindKeepSq = isMobileTouch
+      ? MOBILE_NPC_PERF_CONFIG.ambientBehindCullDist * MOBILE_NPC_PERF_CONFIG.ambientBehindCullDist
+      : 240.25;
     const watchmanCullSq = 42.0 * 42.0;
     const aerialNpcCullSq = 90.0 * 90.0; // 90m 3D Euclidean cull in Aerial [V] / Sa Bàn [B] (14 < camY <= 500)
     if (forceRevealAll) {
@@ -2270,11 +2379,19 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
     for (let i = 0; i < riggedStoryNpcs.length; i++) {
       const rn = riggedStoryNpcs[i];
       if (rn.entry?.deleted || (cutsceneMode && !rn.isStaticCorpse)) {
-        if (rn.holder.visible) rn.holder.visible = false;
+        if (rn.holder.visible) {
+          rn.holder.visible = false;
+          rn.holder.userData._mobileSkipMatrixWorld = false;
+          rn.holder.userData._mobileMatrixSynced = false;
+        }
         continue;
       }
       if (forceRevealAll) {
-        if (!rn.holder.visible) rn.holder.visible = true;
+        if (!rn.holder.visible) {
+          rn.holder.visible = true;
+          rn.holder.userData._mobileSkipMatrixWorld = false;
+          rn.holder.userData._mobileMatrixSynced = false;
+        }
         continue;
       }
       if (captureCutsceneMode) {
@@ -2301,15 +2418,29 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
         vis = dx * dx + dy * dy + dz * dz <= aerialNpcCullSq;
       } else {
         const dSq = dx * dx + dz * dz;
-        const limSq = rn.isWatchman ? watchmanCullSq : npcCullSq;
+        const limSq = rn.isWatchman
+          ? watchmanCullSq
+          : rn.isAmbient
+            ? ambientCullSq
+            : npcCullSq;
         vis = dSq <= limSq;
-        if (vis && hasFrustumDir && dSq > (rn.isWatchman ? 784.0 : 240.25)) {
+        if (
+          vis &&
+          hasFrustumDir &&
+          dSq > (rn.isWatchman ? 784.0 : rn.isAmbient ? ambientBehindKeepSq : 240.25)
+        ) {
           // Outside shadow throw: cull NPCs > 3.85m behind camera plane (28m near-keep for lantern watchmen)
           const dot = (nx - camX) * camDirX + (nz - camZ) * camDirZ;
           if (dot < -3.85) vis = false;
         }
       }
-      if (rn.holder.visible !== vis) rn.holder.visible = vis;
+      if (rn.holder.visible !== vis) {
+        rn.holder.visible = vis;
+        if (isMobileTouch) {
+          rn.holder.userData._mobileSkipMatrixWorld = false;
+          rn.holder.userData._mobileMatrixSynced = false;
+        }
+      }
     }
   }
 
@@ -2367,14 +2498,31 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
       }
     }
 
+    if (isMobileTouch) {
+      mobileFrameIndex = (mobileFrameIndex + 1) | 0;
+    }
     const isElevated = eyeY > 14.0;
     const maxActiveSq = isElevated ? 4624.0 : 1444.0; // 68m aerial / 38m ground fog
+    const mobileAmbientMaxSq =
+      MOBILE_NPC_PERF_CONFIG.ambientActiveMaxDist * MOBILE_NPC_PERF_CONFIG.ambientActiveMaxDist;
+    const mobileNearSq =
+      MOBILE_NPC_PERF_CONFIG.nearFullRateDist * MOBILE_NPC_PERF_CONFIG.nearFullRateDist;
+    const mobileMidSq =
+      MOBILE_NPC_PERF_CONFIG.midTierMaxDist * MOBILE_NPC_PERF_CONFIG.midTierMaxDist;
+    const mobileBehindNearSq =
+      MOBILE_NPC_PERF_CONFIG.behindNearDist * MOBILE_NPC_PERF_CONFIG.behindNearDist;
+    const mobileBehindMidSq =
+      MOBILE_NPC_PERF_CONFIG.behindMidDist * MOBILE_NPC_PERF_CONFIG.behindMidDist;
     const hasCamDir = camDirX !== 0 || camDirZ !== 0;
 
     for (let idx = 0; idx < riggedStoryNpcs.length; idx++) {
       const rn = riggedStoryNpcs[idx];
       if (rn.isStaticCorpse) continue;
       if (rn.entry?.deleted) {
+        if (isMobileTouch) {
+          rn.mobileAccumDt = 0;
+          rn.holder.userData._mobileSkipMatrixWorld = false;
+        }
         restoreNpcGestureBaseQuats(rn);
         continue;
       }
@@ -2387,8 +2535,18 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
       const dx = eyeX - nx;
       const dz = eyeZ - nz;
       const dSq = dx * dx + dz * dz;
-      const effMaxSq = !isElevated && rn.isWatchman ? 1936.0 : maxActiveSq;
+      const effMaxSq = !isElevated
+        ? rn.isWatchman
+          ? 1936.0
+          : isMobileTouch && rn.isAmbient
+            ? mobileAmbientMaxSq
+            : maxActiveSq
+        : maxActiveSq;
       if (dSq > effMaxSq) {
+        if (isMobileTouch) {
+          rn.mobileAccumDt = 0;
+          rn.holder.userData._mobileSkipMatrixWorld = false;
+        }
         restoreNpcGestureBaseQuats(rn);
         continue;
       }
@@ -2400,22 +2558,123 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
         !rn.holder.visible ||
         (hasCamDir && dSq > 25.0 && toNpcDot < 0 && toNpcDot * toNpcDot > 0.09 * dSq);
       if (isBehindCamera) {
+        if (isMobileTouch) {
+          rn.holder.userData._mobileSkipMatrixWorld = false;
+        }
         restoreNpcGestureBaseQuats(rn);
-        if (!isElevated && !cutsceneMode && !captureCutsceneMode && dSq <= 1444.0) {
-          updateNpcBrainAndGestures(
-            rn,
-            idx,
-            elapsed,
-            dt,
-            eyeX,
-            eyeY,
-            eyeZ,
-            dSq,
-            brainContext,
-            false
-          );
+        if (!isElevated && !cutsceneMode && !captureCutsceneMode && dSq <= (isMobileTouch && rn.isAmbient ? mobileAmbientMaxSq : 1444.0)) {
+          if (isMobileTouch) {
+            const behindAccum = (rn.mobileAccumDt || 0) + dt;
+            if (dSq <= mobileBehindNearSq || rn.talkTimer > 0) {
+              rn.mobileAccumDt = 0;
+              updateNpcBrainAndGestures(
+                rn,
+                idx,
+                elapsed,
+                Math.min(behindAccum, MOBILE_NPC_PERF_CONFIG.maxAccumDt),
+                eyeX,
+                eyeY,
+                eyeZ,
+                dSq,
+                brainContext,
+                false,
+                true
+              );
+            } else {
+              const bStride =
+                dSq <= mobileBehindMidSq
+                  ? MOBILE_NPC_PERF_CONFIG.midTierStride
+                  : MOBILE_NPC_PERF_CONFIG.behindFarStride;
+              const bMinDt =
+                dSq <= mobileBehindMidSq
+                  ? MOBILE_NPC_PERF_CONFIG.midTierMinDt
+                  : MOBILE_NPC_PERF_CONFIG.behindFarMinDt;
+              const bMaxDt =
+                dSq <= mobileBehindMidSq
+                  ? MOBILE_NPC_PERF_CONFIG.midTierMaxDt
+                  : MOBILE_NPC_PERF_CONFIG.behindFarMaxDt;
+              const bPhase = (mobileFrameIndex + idx) % bStride === 0;
+              if ((bPhase && behindAccum >= bMinDt) || behindAccum >= bMaxDt) {
+                rn.mobileAccumDt = 0;
+                updateNpcBrainAndGestures(
+                  rn,
+                  idx,
+                  elapsed,
+                  Math.min(behindAccum, MOBILE_NPC_PERF_CONFIG.maxAccumDt),
+                  eyeX,
+                  eyeY,
+                  eyeZ,
+                  dSq,
+                  brainContext,
+                  false,
+                  true
+                );
+              } else {
+                rn.mobileAccumDt = behindAccum;
+              }
+            }
+          } else {
+            updateNpcBrainAndGestures(
+              rn,
+              idx,
+              elapsed,
+              dt,
+              eyeX,
+              eyeY,
+              eyeZ,
+              dSq,
+              brainContext,
+              false
+            );
+          }
         }
         continue;
+      }
+
+      // Mobile distance-tiered, phase-staggered cadence (strictly mobile-gated; Desktop PC remains 100% bit-identical).
+      let stepDt = dt;
+      if (isMobileTouch) {
+        const alertWatchman =
+          rn.isWatchman && (rn.alertMode === 'chase' || rn.alertMode === 'suspicious');
+        const activeAlarm =
+          rn.brain && (rn.brain.state === 'PANIC_ALARM' || rn.brain.state === 'COMPOUND_ALARM');
+        const mobileFullRate =
+          (!isElevated && dSq <= mobileNearSq) ||
+          rn.talkTimer > 0 ||
+          alertWatchman ||
+          activeAlarm ||
+          Boolean(rn.bones && !rn.gestureQuatsCaptured) ||
+          !rn._mobileEverStepped;
+
+        if (mobileFullRate) {
+          stepDt = Math.min((rn.mobileAccumDt || 0) + dt, MOBILE_NPC_PERF_CONFIG.maxAccumDt);
+          rn.mobileAccumDt = 0;
+        } else {
+          const acc = (rn.mobileAccumDt || 0) + dt;
+          const inMidTier = !isElevated && dSq <= mobileMidSq;
+          const stride = inMidTier
+            ? MOBILE_NPC_PERF_CONFIG.midTierStride
+            : MOBILE_NPC_PERF_CONFIG.farTierStride;
+          const minDt = inMidTier
+            ? MOBILE_NPC_PERF_CONFIG.midTierMinDt
+            : MOBILE_NPC_PERF_CONFIG.farTierMinDt;
+          const maxDt = inMidTier
+            ? MOBILE_NPC_PERF_CONFIG.midTierMaxDt
+            : MOBILE_NPC_PERF_CONFIG.farTierMaxDt;
+          const phaseMatch = (mobileFrameIndex + idx) % stride === 0;
+          if (!((phaseMatch && acc >= minDt) || acc >= maxDt)) {
+            rn.mobileAccumDt = acc;
+            if (!rn.isWatchman && rn.holder.visible && rn.holder.userData._mobileMatrixSynced) {
+              rn.holder.userData._mobileSkipMatrixWorld = true;
+            }
+            continue;
+          }
+          stepDt = Math.min(acc, MOBILE_NPC_PERF_CONFIG.maxAccumDt);
+          rn.mobileAccumDt = 0;
+        }
+        rn.holder.userData._mobileTrackMatrix = true;
+        rn.holder.userData._mobileSkipMatrixWorld = false;
+        rn._mobileEverStepped = true;
       }
 
       if (rn.isWatchman) {
@@ -2430,7 +2689,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
           rn.activeLoco.setEffectiveTimeScale(moving ? rn.locoSpeedScale || 1.0 : 1.0);
         }
       } else if (rn.talkTimer > 0) {
-        rn.talkTimer -= dt;
+        rn.talkTimer -= stepDt;
         if (rn.talkTimer <= 0 && rn.idleAction && rn.talkAction) {
           rn.idleAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.42).play();
           rn.talkAction.fadeOut(0.42);
@@ -2454,6 +2713,7 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
       // 25m full 20-joint biomechanical gait + upper-body bone gate (`dSq <= 625.0` ground / `2500.0` aerial); 30Hz mixer tier beyond 25m
       const within25m = isElevated ? dSq <= 2500.0 : dSq <= 625.0;
       const needsFullRate =
+        isMobileTouch ||
         within25m ||
         rn.talkTimer > 0 ||
         Boolean(rn.hasGestureOffset) ||
@@ -2469,10 +2729,10 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
         if (needsFullRate) {
           restoreNpcGestureBaseQuats(rn);
           rn.accumDt = 0;
-          rn.mixer.update(dt);
+          rn.mixer.update(stepDt);
           mixerStepped = true;
         } else {
-          rn.accumDt = (rn.accumDt || 0) + dt;
+          rn.accumDt = (rn.accumDt || 0) + stepDt;
           if (rn.accumDt >= 0.0333) {
             restoreNpcGestureBaseQuats(rn);
             rn.mixer.update(rn.accumDt);
@@ -2501,8 +2761,15 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
           const lampPull = Math.max(0, 1.0 - dist / 13.0);
           const worldOffX = (-dx / dist) * (0.14 * lampPull);
           const worldOffZ = (-dz / dist) * (0.14 * lampPull);
-          const cosR = Math.cos(-rn.holder.rotation.y);
-          const sinR = Math.sin(-rn.holder.rotation.y);
+          // Camera motion changes the shadow offset, but not a stationary actor's basis.
+          const yaw = -rn.holder.rotation.y;
+          if (!Object.is(rn.shadowYaw, yaw)) {
+            rn.shadowYaw = yaw;
+            rn.shadowCos = Math.cos(yaw);
+            rn.shadowSin = Math.sin(yaw);
+          }
+          const cosR = rn.shadowCos;
+          const sinR = rn.shadowSin;
           rn.contactDisc.position.x = worldOffX * cosR + worldOffZ * sinR;
           rn.contactDisc.position.z = -worldOffX * sinR + worldOffZ * cosR;
           const stretch = 1.0 + 0.24 * lampPull;
@@ -2520,13 +2787,14 @@ export function createVillageNpcSystem({ root, assetManager, registry, track, tr
         rn,
         idx,
         elapsed,
-        dt,
+        stepDt,
         eyeX,
         eyeY,
         eyeZ,
         dSq,
         activeBrainCtx,
-        within25m
+        within25m,
+        isMobileTouch
       );
       if (!isElevated && !cutsceneMode && !captureCutsceneMode && !extortCutsceneMode) {
         footIK.consider(rn, dSq);

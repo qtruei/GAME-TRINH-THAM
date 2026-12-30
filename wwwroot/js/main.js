@@ -1,8 +1,9 @@
 import { createInteractionHint, shortHotspot, shortConversation } from './ui/interactionHint.js';
 import { mountCaseDesk } from './ui/caseDesk.js';
 import { createFrameMeter } from './gameplay/frameMeter.js';
+import { createMobileResolution, computeRenderTargetMetrics } from './gameplay/mobileResolution.js';
 import { createMobileWall } from './ui/mobileWall.js';
-import { placeCaseProps, visibleProp } from './world/systems/caseProps.js';
+import { placeCaseProps, preloadCaseProps, visibleProp } from './world/systems/caseProps.js';
 import { createPropViewer } from './ui/propViewer.js';
 import { setupMobilePlate } from './ui/mobilePlate.js';
 import { createPauseMenuController } from './ui/pauseMenuController.js';
@@ -72,6 +73,14 @@ import {
 async function initLangVuDai() {
   const sessionAbort = new AbortController();
   const { signal: sessionSignal } = sessionAbort;
+  // Let the browser fetch the world data while fonts and WebGL initialize.
+  const staticVillage = document.documentElement.hasAttribute('data-static-village');
+  const staticManifest = staticVillage ? fetch('/data/village-manifest.json').catch(() => null) : null;
+  const manifestRequests = staticVillage ? [] : Promise.all([
+    fetch('/api/world/manifest').catch(() => null),
+    fetch('/api/world/save', { cache: 'no-store' }).catch(() => null),
+    fetch('/api/world/layout').catch(() => null),
+  ]);
   // Canvas textures keep the first rasterized glyphs until the scene is rebuilt.
   if (document.fonts) {
     const sample = 'Chí sắp quá chén · Uống thêm · Ổ rơm · Vũ Đại';
@@ -110,6 +119,11 @@ const pillVoice = document.getElementById('pill-voice');
   const inspectorTitle = document.getElementById('inspector-title');
   const inspectorTabsEl = document.getElementById('inspector-tabs');
   const inspectorBody = document.getElementById('inspector-body');
+  let inspectorLine = '';
+  function setInspectorLine(text) {
+    inspectorBody.textContent = text;
+    inspectorLine = inspectorBody.textContent;
+  }
   const inspectorLockNotice = document.getElementById('inspector-lock-notice');
   const inspectorActionsEl = document.getElementById('inspector-actions');
   const inspectorCheckpointToast = document.getElementById('inspector-checkpoint-toast');
@@ -317,10 +331,13 @@ const pillVoice = document.getElementById('pill-voice');
     }
   }
 
+  let lastReticleActive = null;
+
   function hideInteractPromptImmediate() {
     interactionHint.reset();
     lastInteractShown = false;
     lastInteractLabel = '';
+    lastReticleActive = false;
     reticleEl?.classList.remove('active');
     interactPromptEl?.classList.add('hidden');
   }
@@ -412,6 +429,7 @@ const pillVoice = document.getElementById('pill-voice');
     },
     getMasterGain: () => audio.getMasterGain(),
     getListenerPos: () => audio.getListenerPos(),
+    evaluateOcclusion: (x, y, z, out) => audio.evaluateOcclusion?.(x, y, z, out) || null,
     onDuckingChange: (isSpeaking) => audio.setVoiceDucking(isSpeaking),
     manifestUrl: '/data/voice-manifest.json',
   });
@@ -632,7 +650,6 @@ const pillVoice = document.getElementById('pill-voice');
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.88;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -709,7 +726,12 @@ const pillVoice = document.getElementById('pill-voice');
     }
   }
 
-  const usePackedR11G11B10 = probePackedR11G11B10HdrSupport();
+  // Avoid shared depth attachments and packed HDR resolves on iOS, including desktop-mode iPads.
+  const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const mobileStartup = appleTouch || isMobileTouchGpu();
+  renderer.toneMappingExposure = mobileStartup ? 0.95 : 0.88;
+  const usePackedR11G11B10 = !appleTouch && probePackedR11G11B10HdrSupport();
   const hdrColorFormatOpts = usePackedR11G11B10
     ? {
         format: THREE.RGBFormat,
@@ -741,7 +763,7 @@ const pillVoice = document.getElementById('pill-voice');
         stencilBuffer: false,
         resolveDepthBuffer: true,
         depthTexture: dTex,
-        samples: isMobileTouchGpu() ? 2 : 4,
+        samples: appleTouch ? 0 : isMobileTouchGpu() ? 2 : 4,
       });
       renderer.properties.get(probeMsaa).__useRenderToTexture = false;
       renderer.setRenderTarget(probeMsaa);
@@ -761,6 +783,10 @@ const pillVoice = document.getElementById('pill-voice');
         gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE &&
         gl.getError() === gl.NO_ERROR;
 
+      if (appleTouch) {
+        renderer.setRenderTarget(null);
+        return okMsaa && okFog;
+      }
       const transDepthStub = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
       transDepthStub.format = THREE.DepthFormat;
       probeTrans = new THREE.WebGLRenderTarget(4, 4, {
@@ -818,9 +844,18 @@ const pillVoice = document.getElementById('pill-voice');
   let boundTransW = 0;
   let boundTransH = 0;
   let highQualityPost = false;
-  let manualQualityChosen = false;
+  const mobileResolution = createMobileResolution();
   let currentEffectiveDpr = 1;
   let dynamicResScale = 1.0;
+  let lastAppliedMobileRes = null;
+  let warmSpotShadowInitialized = false;
+  let motionUntil = 0;
+  let lastLiveFrameMs = 16.6;
+  let _activeMobilePrefetchCount = 0;
+  let _bgWarmActiveCount = 0;
+  let _bgWarmTimer = 0;
+  let _bgEcoStreamWarmTimer = 0;
+  let _unsubEcoStreamAttach = null;
 
   function ensureTranslucentSharedBindings(targetColorRt) {
     if (!translucentTarget || !msaaSceneRt || !targetColorRt) return;
@@ -886,6 +921,9 @@ const pillVoice = document.getElementById('pill-voice');
           msaaSceneRt.setSize(readBuffer.width, readBuffer.height);
         }
         camera.layers.set(0);
+        // Avoid rebinding a shared depth texture on iOS. Draw both layers
+        // together, then apply fog once instead of in every material.
+        if (appleTouch) camera.layers.enable(TRANSLUCENT_FX_LAYER);
         if (msaaSceneRt.samples > 0) {
           activeRenderer.properties.get(msaaSceneRt).__useRenderToTexture = false;
         }
@@ -927,6 +965,35 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   let retainedSheet = null;
+  function validateAppleTargets() {
+    if (!appleTouch || !composer) return;
+    const gl = renderer.getContext();
+    if (gl.isContextLost()) return;
+    const previous = renderer.getRenderTarget();
+    try {
+      for (const target of [msaaSceneRt, composer.readBuffer]) {
+        if (!target) continue;
+        renderer.setRenderTarget(target);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          throw new Error('iOS framebuffer unavailable at game resolution');
+        }
+      }
+    } catch (error) {
+      if (gl.isContextLost()) return;
+      renderer.setRenderTarget(previous);
+      bloomPass?.dispose();
+      patinaPass?.dispose();
+      composer.dispose();
+      msaaSceneRt?.dispose();
+      msaaSceneRt = null;
+      fallbackToDirectRender(error);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+  if (appleTouch) {
+    canvas.addEventListener('webglcontextrestored', validateAppleTargets, {signal:sessionSignal});
+  }
   let lastSceneCalls = 0;
   let lastSceneTriangles = 0;
   function applyRenderResolution() {
@@ -935,33 +1002,60 @@ const pillVoice = document.getElementById('pill-voice');
     retainedSheet = null;
     const cssW = Math.max(1, window.innerWidth);
     const cssH = Math.max(1, window.innerHeight);
-    const mobileGpu = isMobileTouchGpu();
-    const dprCap = highQualityPost && composer ? 1.25 : 1.0;
-    // Calibrated pixel ceilings: eliminates 2400x1350 supersample on 1080p@150% PCs (locking 144-180Hz)
-    // and keeps Retina phones/tablets at crisp 260-310 PPI inside mobile TBDR memory budgets.
-    const maxPixels = mobileGpu
-      ? highQualityPost
-        ? 1250000
-        : 920000
-      : highQualityPost
-        ? 2350000
-        : 2100000;
-    const pixelSafeCap = Math.sqrt(maxPixels / Math.max(1, cssW * cssH));
-    const baseDpr = Math.min(window.devicePixelRatio || 1, dprCap, pixelSafeCap);
-    const activeScale = PERF_LOD_CONFIG.dynamicResScaler !== false ? dynamicResScale : 1.0;
-    const dpr = Math.max(0.5, +(baseDpr * activeScale).toFixed(3));
+    const mobileGpu = appleTouch || isMobileTouchGpu();
+    const metrics = computeRenderTargetMetrics({
+      cssW,
+      cssH,
+      devicePixelRatio: window.devicePixelRatio || 1,
+      mobileGpu,
+      highQualityPost,
+      hasComposer: Boolean(composer),
+      dynamicResScale,
+      dynamicResEnabled: PERF_LOD_CONFIG.dynamicResScaler !== false,
+    });
+    const { dpr } = metrics;
+    let { rtW, rtH } = metrics;
     currentEffectiveDpr = dpr;
-    let rtW = Math.max(1, Math.floor(cssW * dpr));
-    let rtH = Math.max(1, Math.floor(cssH * dpr));
+    const targetSamples = highQualityPost && !appleTouch ? (mobileGpu ? 2 : 4) : 0;
 
     camera.aspect = cssW / cssH;
     camera.updateProjectionMatrix();
 
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(cssW, cssH);
+    // On mobile, skip redundant FBO reallocations and gl.checkFramebufferStatus()
+    // flushes when dimensions, quality tier, and composer state are unchanged.
+    if (
+      mobileGpu &&
+      lastAppliedMobileRes &&
+      lastAppliedMobileRes.cssW === cssW &&
+      lastAppliedMobileRes.cssH === cssH &&
+      lastAppliedMobileRes.rtW === rtW &&
+      lastAppliedMobileRes.rtH === rtH &&
+      lastAppliedMobileRes.dpr === dpr &&
+      lastAppliedMobileRes.targetSamples === targetSamples &&
+      lastAppliedMobileRes.highQualityPost === highQualityPost &&
+      lastAppliedMobileRes.hasComposer === Boolean(composer) &&
+      canvas.style.width === cssW + 'px' &&
+      canvas.style.height === cssH + 'px'
+    ) {
+      if (patinaPass) {
+        patinaPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
+        patinaPass.uniforms.uExposure.value = renderer.toneMappingExposure;
+        patinaPass.uniforms.uQualityTier.value = highQualityPost ? 1.0 : 0.0;
+      }
+      return;
+    }
+
+    if (mobileGpu) {
+      // setPixelRatio already calls setSize. Resize the drawing buffer just once.
+      renderer.setDrawingBufferSize(cssW, cssH, dpr);
+      canvas.style.width = cssW + 'px';
+      canvas.style.height = cssH + 'px';
+    } else {
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(cssW, cssH);
+    }
 
     if (composer) {
-      const targetSamples = highQualityPost ? (mobileGpu ? 2 : 4) : 0;
       if (translucentTarget && (boundTransColorGlTex || boundTransDepthGlTex)) {
         renderer.setRenderTargetTextures(translucentTarget, undefined, undefined);
         boundTransColorGlTex = null;
@@ -978,9 +1072,14 @@ const pillVoice = document.getElementById('pill-voice');
         composer.renderTarget2.samples = targetSamples;
       }
 
-      // Size composer FIRST so composer.renderTarget2's exact Math.floor dimensions are authoritative
-      composer.setPixelRatio(dpr);
-      composer.setSize(cssW, cssH);
+      // All passes use needsSwap=false. On mobile only the read buffer and
+      // active post targets need resizing. Keep depth and color pixel aligned.
+      if (mobileGpu) {
+        composer.renderTarget2.setSize(rtW, rtH);
+      } else {
+        composer.setPixelRatio(dpr);
+        composer.setSize(cssW, cssH);
+      }
       rtW = Math.max(1, composer.renderTarget2.width);
       rtH = Math.max(1, composer.renderTarget2.height);
 
@@ -1002,8 +1101,29 @@ const pillVoice = document.getElementById('pill-voice');
         composer.renderTarget1.setSize(1, 1);
       }
       if (bloomPass) {
-        bloomPass.setSize(Math.max(2, rtW >> 1), Math.max(2, rtH >> 1));
+        // Keep disabled mobile bloom mip targets at 2x2 instead of allocating
+        // and churning 11 HalfFloat FBOs on every dynamic-resolution resize.
+        if (mobileGpu && !highQualityPost) {
+          if (bloomPass.renderTargetBright?.width !== 2 || bloomPass.renderTargetBright?.height !== 2) {
+            bloomPass.setSize(2, 2);
+          }
+        } else {
+          bloomPass.setSize(Math.max(2, rtW >> 1), Math.max(2, rtH >> 1));
+        }
       }
+    }
+    validateAppleTargets();
+    if (mobileGpu) {
+      lastAppliedMobileRes = {
+        cssW,
+        cssH,
+        rtW,
+        rtH,
+        dpr,
+        targetSamples,
+        highQualityPost,
+        hasComposer: Boolean(composer),
+      };
     }
     if (patinaPass) {
       patinaPass.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
@@ -1013,7 +1133,11 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   try {
-    const initialSamples = isMobileTouchGpu() ? 2 : 4;
+    if (appleTouch && !renderer.extensions.has('EXT_color_buffer_float') &&
+        !renderer.extensions.has('EXT_color_buffer_half_float')) {
+      throw new Error('HDR color attachments unavailable');
+    }
+    const initialSamples = appleTouch ? 0 : isMobileTouchGpu() ? 2 : 4;
     if (screenSpaceFogActive) {
       sceneDepthTex = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
       sceneDepthTex.format = THREE.DepthFormat;
@@ -1027,15 +1151,17 @@ const pillVoice = document.getElementById('pill-voice');
       });
       renderer.properties.get(msaaSceneRt).__useRenderToTexture = false;
 
-      const transDepthStub = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
-      transDepthStub.format = THREE.DepthFormat;
-      translucentTarget = new THREE.WebGLRenderTarget(1, 1, {
-        ...hdrColorFormatOpts,
-        depthBuffer: true,
-        stencilBuffer: false,
-        depthTexture: transDepthStub,
-        samples: 0,
-      });
+      if (!appleTouch) {
+        const transDepthStub = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+        transDepthStub.format = THREE.DepthFormat;
+        translucentTarget = new THREE.WebGLRenderTarget(1, 1, {
+          ...hdrColorFormatOpts,
+          depthBuffer: true,
+          stencilBuffer: false,
+          depthTexture: transDepthStub,
+          samples: 0,
+        });
+      }
 
       ssFogMat = createScreenSpaceVolumetricFogMaterial();
       ssFogQuad = new FullScreenQuad(ssFogMat);
@@ -1116,9 +1242,17 @@ const pillVoice = document.getElementById('pill-voice');
     patinaPass = new ShaderPass(createFilmicPatinaMaterial());
     patinaPass.needsSwap = false;
     composer.addPass(patinaPass);
-    highQualityPost = true;
+    highQualityPost = !isMobileTouchGpu() && !appleTouch;
   } catch (postErr) {
+    fallbackToDirectRender(postErr);
+  }
+
+  function fallbackToDirectRender(postErr) {
     console.warn('[PostProcessing] Falling back to standard WebGL rendering:', postErr);
+    lastAppliedMobileRes = null;
+    composer = null;
+    bloomPass = null;
+    patinaPass = null;
     screenSpaceFogActive = false;
     camera.layers.enable(TRANSLUCENT_FX_LAYER);
     highQualityPost = false;
@@ -1126,17 +1260,142 @@ const pillVoice = document.getElementById('pill-voice');
   }
 
   applyRenderResolution();
-  const assetManager = new VillageAssetManager(renderer);
+  const assetManager = new VillageAssetManager(renderer, { retainTextureSources: mobileStartup });
+  let gpuLost = false, contextLossCount = 0;
+  const phoneProbe = new URLSearchParams(location.search).get('test') === 'iphone'
+    ? startPhoneProbe() : null;
+  function startPhoneProbe() {
+    const id = Math.random().toString(36).slice(2, 8);
+    let prev = 0, phase = 'load', frames = [], stopped = false;
+    let ecoMax = 0, renderMax = 0;
+    const options = {signal: sessionSignal};
+    const badge = document.createElement('div');
+    badge.style.cssText = 'position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;background:#151515de;color:white;padding:3px 8px;border-radius:6px;font:12px sans-serif';
+    badge.textContent = 'Đang kết nối log…';
+    document.body.append(badge);
+    let connected = false;
+    function showStatus(ok, reason) {
+      if (ok && connected) return;
+      connected = ok;
+      badge.hidden = false;
+      badge.textContent = ok ? 'Đã gửi log · '+id : 'Lỗi gửi log · '+reason;
+      if (ok) setTimeout(()=>{if (connected) badge.hidden = true;}, 7000);
+    }
+    function report(event) {
+      if (stopped) return;
+      const sorted = frames.sort((a,b) => a-b);
+      frames = [];
+      const total = sorted.reduce((s,x) => s+x, 0);
+      const query = new URLSearchParams({
+        id, event, phase, t: Math.round(performance.now()), n: sorted.length,
+        fps: total ? (1000*sorted.length/total).toFixed(1) : 0,
+        p95: Math.round(sorted[Math.ceil(sorted.length*.95)-1] || 0),
+        max: Math.round(sorted.at(-1) || 0), slow50: sorted.filter(x=>x>50).length,
+        freeze100: sorted.filter(x=>x>100).length, lost: contextLossCount, gpu: +gpuLost,
+        size: canvas.width+'x'+canvas.height,
+        bg: +isBackgroundStreamComplete, ecoMax: ecoMax.toFixed(1), renderMax: renderMax.toFixed(1),
+        tex: renderer.info.memory.textures, shaders: renderer.info.programs?.length || 0,
+        pct: parseInt(document.querySelector('#loading-percent')?.textContent) || 0,
+        zone: (zoneNameEl?.textContent || '').normalize('NFD').replace(/[^a-zA-Z0-9 ]/g,'').slice(0,35)
+      });
+      ecoMax = renderMax = 0;
+      fetch('/_playtest/phone?'+query, {method:'POST', headers:{'X-Playtest':'phone'},
+        credentials:'omit',mode:'same-origin',keepalive:true,referrerPolicy:'same-origin'}).then(r=>{
+          showStatus(r.status===204, r.status);
+          if (r.status===429 || r.status===404) stopped = true;
+        }).catch(()=>showStatus(false,'mạng'));
+    }
+    const timer = setInterval(()=>{if (!document.hidden) report('tick');},4000);
+    sessionSignal.addEventListener('abort',()=>{clearInterval(timer);badge.remove();}, {once:true});
+    document.addEventListener('visibilitychange',()=>{prev=0;report(document.hidden?'hide':'show')},options);
+    window.addEventListener('error',()=>report('jsError'),options);
+    window.addEventListener('unhandledrejection',()=>report('promiseError'),options);
+    report('start');
+    return {report,
+      eco(start) { ecoMax = Math.max(ecoMax, performance.now()-start); },
+      render(start) { renderMax = Math.max(renderMax, performance.now()-start); },
+      tick(now, playing) {
+      if (stopped) return;
+      phase = playing ? 'play' : 'menu';
+      if (!playing || document.hidden) {prev=0;return;}
+      if (prev && now>prev) frames.push(now-prev);
+      prev=now;
+    }};
+  }
+  // Loading and background warmup run independently from the animation loop.
+  // Keep them behind the same recovery barrier, including repeated losses.
+  let gpuReady, releaseGpu;
+  // The GL flag can change one task before webglcontextlost is delivered.
+  // In that gap shader diagnostics can return null even for valid shaders.
+  const gpuUnavailable = () => gpuLost || (mobileStartup && renderer.getContext().isContextLost());
+  async function waitForGpu() {
+    while (!isSessionDisposed && gpuUnavailable()) {
+      await (gpuLost ? gpuReady : new Promise(resolve => setTimeout(resolve, 16)));
+    }
+  }
+  let recoveryNote, resumeAfterRestore, refreshWarmEnvironment;
+  if (mobileStartup) {
+    recoveryNote = document.createElement('div');
+    recoveryNote.setAttribute('role', 'status');
+    recoveryNote.hidden = true;
+    recoveryNote.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#100e0c;color:#f3dfbd;text-align:center;padding-top:42vh';
+    document.body.append(recoveryNote);
+    sessionSignal.addEventListener('abort', () => {
+      releaseGpu?.();
+      recoveryNote.remove();
+    }, {once:true});
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      if (!gpuLost) gpuReady = new Promise(resolve => { releaseGpu = resolve; });
+      gpuLost = true;
+      lastAppliedMobileRes = null;
+      warmSpotShadowInitialized = false;
+      contextLossCount++;
+      phoneProbe?.report('lost');
+      recoveryNote.textContent = 'Đang khôi phục hình ảnh…';
+      recoveryNote.hidden = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+      frameMeter.tick(0, false);
+    }, {signal: sessionSignal});
+    canvas.addEventListener('webglcontextrestored', async () => {
+      const generation = contextLossCount;
+      try {
+        await assetManager.restoreMobileTextures();
+        if (isSessionDisposed || generation !== contextLossCount) return;
+        // PMREM exists only on the GPU. A complete framebuffer alone cannot
+        // restore the lighting on physically based materials.
+        const oldEnv = scene.environment;
+        scene.environment = buildVietnameseEnvironmentMap(renderer);
+        refreshWarmEnvironment?.();
+        oldEnv?.dispose();
+        frameMeter.markRestored();
+        gpuLost = false;
+        phoneProbe?.report('restored');
+        releaseGpu?.();
+        releaseGpu = null;
+        recoveryNote.hidden = true;
+        resumeAfterRestore?.();
+      } catch (error) {
+        if (isSessionDisposed || generation !== contextLossCount) return;
+        console.error('WebGL recovery failed', error);
+        phoneProbe?.report('failed');
+        recoveryNote.textContent = 'Không thể khôi phục hình ảnh. Hãy tải lại trang để tiếp tục từ lần lưu gần nhất.';
+      }
+    }, {signal: sessionSignal});
+  }
   // Let KTX2 initialize its worker alongside the manifest, before either GLB parses.
   assetManager.ktx2Loader.init().catch(error => console.warn('KTX2 startup', error));
 
   let highestLoadingPct = 0;
   function setLoadingProgress(pct, message) {
     const clamped = Math.max(0, Math.min(100, Math.round(pct)));
-    if (clamped > highestLoadingPct) highestLoadingPct = clamped;
-    if (loadingPercent) loadingPercent.textContent = `${highestLoadingPct}%`;
-    if (loadingBar) loadingBar.style.width = `${highestLoadingPct}%`;
-    if (message && loadingLabel && !queuedEntryAction) {
+    if (clamped > highestLoadingPct) {
+      highestLoadingPct = clamped;
+      if (loadingPercent) loadingPercent.textContent = `${highestLoadingPct}%`;
+      if (loadingBar) loadingBar.style.width = `${highestLoadingPct}%`;
+    }
+    if (message && loadingLabel && !queuedEntryAction && loadingLabel.textContent !== message) {
       loadingLabel.textContent = message;
     }
   }
@@ -1149,13 +1408,6 @@ const pillVoice = document.getElementById('pill-voice');
   let saveRecord = null;
   let savedMapLayout = null;
   let isStandaloneStaticMode = false;
-
-  const manifestRequests = document.documentElement.hasAttribute('data-static-village')
-    ? [] : Promise.all([
-    fetch('/api/world/manifest').catch(() => null),
-    fetch('/api/world/save', { cache: 'no-store' }).catch(() => null),
-    fetch('/api/world/layout').catch(() => null),
-  ]);
 
   const mats = createVietnameseMaterials();
   const [manifestRes, stateRes, layoutRes] = await manifestRequests;
@@ -1177,7 +1429,7 @@ const pillVoice = document.getElementById('pill-voice');
         else localStorage.removeItem('lang_vu_dai_saved_layout_v1');
       }
     } catch {}
-    const localRes = await fetch('/data/village-manifest.json');
+    const localRes = (await staticManifest) ?? await fetch('/data/village-manifest.json');
     if (!localRes.ok) {
       throw new Error(`Không thể tải cấu hình cảnh cục bộ (/data/village-manifest.json: HTTP ${localRes.status})`);
     }
@@ -1244,6 +1496,7 @@ const pillVoice = document.getElementById('pill-voice');
   // Stream core terrain & architectural KTX2 PBR scans concurrently in P0 priority lane during Stage-1 build!
   const ktxPromise = terrainSystem.startTerrainKtxStream?.() || Promise.resolve();
   const pbrPromise = upgradeMaterialsWithScannedPBR(mats, renderer, scene, assetManager);
+  const surfacesReady = Promise.allSettled([ktxPromise, pbrPromise]);
 
   setLoadingProgress(10, 'Đang nạp quần thể kiến trúc cổ truyền Bắc Bộ...');
   await yieldToPaint();
@@ -1263,7 +1516,7 @@ const pillVoice = document.getElementById('pill-voice');
   );
   setLoadingProgress(45, 'Đang đồng bộ bề mặt gạch cổ, vôi rêu & đá xanh KTX2...');
   await yieldToPaint();
-  await Promise.allSettled([ktxPromise, pbrPromise]);
+  if (!mobileStartup) await surfacesReady;
   if (isSessionDisposed) return;
   setLoadingProgress(48, 'Đang nạp hệ sinh thái, Lò Gạch Cũ & nhân vật Tháng Mười 1941...');
 
@@ -1278,7 +1531,7 @@ const pillVoice = document.getElementById('pill-voice');
 
   function applyQualityTier(enableHigh, isManual = false) {
     if (isManual) {
-      manualQualityChosen = true;
+      mobileResolution.reset();
       dynamicResScale = 1.0;
     }
     highQualityPost = Boolean(enableHigh && composer && bloomPass);
@@ -1286,8 +1539,11 @@ const pillVoice = document.getElementById('pill-voice');
     if (patinaPass) patinaPass.uniforms.uQualityTier.value = highQualityPost ? 1.0 : 0.0;
     atmosphere.setQualityTier(highQualityPost ? 'cinematic' : 'light');
     lantern.setShadowEnabled(highQualityPost);
+    if (mobileStartup) {
+      archSystem?.setShadowCastingEnabled?.(highQualityPost);
+    }
     applyRenderResolution();
-    if (pillQuality) {
+    if (pillQuality && composer) {
       pillQuality.innerHTML = `Đồ họa: ${
         highQualityPost ? 'Điện ảnh Kinh dị' : 'Nhẹ'
       } <kbd>G</kbd>`;
@@ -1479,6 +1735,14 @@ const pillVoice = document.getElementById('pill-voice');
 
   function speakAmbientNpcWhisper(rawText, tone = 'neutral', cooldownKey = '', worldPos = null) {
     if (!voice || isInspectorOpen()) return;
+    if (
+      !worldPos ||
+      !Number.isFinite(worldPos.x) ||
+      !Number.isFinite(worldPos.y) ||
+      !Number.isFinite(worldPos.z)
+    ) {
+      return;
+    }
     const parsed = inferAmbientSpeakerAndText(rawText, cooldownKey);
     if (!parsed) return;
     if (parsed.dogBark) {
@@ -1492,6 +1756,7 @@ const pillVoice = document.getElementById('pill-voice');
     voice.speakText(parsed.speakerId, parsed.spokenText, {
       category: cat,
       worldPos,
+      worldPosYOffset: 0,
       refDistance: refDist,
       maxDistance: maxDist,
       priority: pri,
@@ -1506,7 +1771,8 @@ const pillVoice = document.getElementById('pill-voice');
     whisperText = '',
     tone = 'danger',
     cooldownKey = '',
-    cooldownSec = 8.0
+    cooldownSec = 8.0,
+    speakerPos = null
   ) {
     if (cooldownKey) {
       const nextAlarmOk = soundAlarmCooldownMap.get(cooldownKey) || 0;
@@ -1525,8 +1791,16 @@ const pillVoice = document.getElementById('pill-voice');
         cooldownSec
       );
       if (shown) {
-        const sy = getTerrainElevation(sx, sz) + 1.45;
-        speakAmbientNpcWhisper(whisperText, tone || 'danger', cooldownKey, { x: sx, y: sy, z: sz });
+        const hasSpeakerPos = Boolean(
+          speakerPos &&
+            Number.isFinite(speakerPos.x) &&
+            Number.isFinite(speakerPos.y) &&
+            Number.isFinite(speakerPos.z)
+        );
+        const voicePos = hasSpeakerPos
+          ? speakerPos
+          : { x: sx, y: getTerrainElevation(sx, sz) + 1.45, z: sz };
+        speakAmbientNpcWhisper(whisperText, tone || 'danger', cooldownKey, voicePos);
       }
     }
     return true;
@@ -1856,6 +2130,8 @@ const pillVoice = document.getElementById('pill-voice');
   let wheezeSoundAccumSec = 0;
   let brickWallGlideRemainSec = 0;
   const _brickWallLookTarget = new THREE.Vector3();
+  const wallStartRotation = new THREE.Quaternion();
+  const wallEndRotation = new THREE.Quaternion();
 
   // Fallback local survival state synced 1:1 with mysteryCtrl.getState().survival when present
   const localSurvivalFallback = {
@@ -2450,6 +2726,8 @@ const pillVoice = document.getElementById('pill-voice');
   let prevStaminaExhausted = null;
   let prevShardCdTenths = -1;
   let prevWatchText = '';
+  let lastWatchHoursTenths, lastWatchDay, lastWatchName;
+  const lanternLabels = ['Đèn tắt', 'Đèn che', 'Đèn sáng'];
   let prevWatchUrgent = null;
   let prevBananaHidden = null;
   let prevSobrietyInt = -1;
@@ -2460,7 +2738,7 @@ const pillVoice = document.getElementById('pill-voice');
   let prevBaitCount = -1;
   let prevCoinCount = -1;
 
-  function syncStealthHudDirty(uiState, snapshot) {
+  function syncStealthHudDirty(uiState, snapshot, cachedInBanana = null) {
     const ui = uiState || stealthSystem?.getUiState?.() || {};
     const st = snapshot || getMysteryStateSnapshot();
     const surv = st.survival;
@@ -2473,17 +2751,24 @@ const pillVoice = document.getElementById('pill-voice');
           : 0;
 
     // 1. 72-Hour Countdown & Night Watch Pill
-    const hrsStr = surv.hoursRemaining.toFixed(1);
-    const watchTxt = `Còn ${hrsStr.replace('.', ',')} giờ · Ngày ${surv.dayNumber} · ${surv.watchName}`;
     const isUrgent = surv.hoursRemaining <= 16 || surv.suspicion >= 75;
     if (survivalWatchPill) {
-      if (watchTxt !== prevWatchText) {
-        prevWatchText = watchTxt;
-        const period = document.createElement('span');
-        period.className = 'watch-period';
-        period.textContent = watchTxt.slice(watchTxt.indexOf(' ·'));
-        survivalWatchPill.replaceChildren(watchTxt.split(' ·')[0].replace(',0 giờ', ' giờ'), period);
-        survivalWatchPill.title = watchTxt;
+      const hrsTenths = Math.round(surv.hoursRemaining * 10);
+      if (hrsTenths !== lastWatchHoursTenths || surv.dayNumber !== lastWatchDay ||
+          surv.watchName !== lastWatchName) {
+        lastWatchHoursTenths = hrsTenths;
+        lastWatchDay = surv.dayNumber;
+        lastWatchName = surv.watchName;
+        const hrsStr = (hrsTenths / 10).toFixed(1);
+        const watchTxt = `Còn ${hrsStr.replace('.', ',')} giờ · Ngày ${surv.dayNumber} · ${surv.watchName}`;
+        if (watchTxt !== prevWatchText) {
+          prevWatchText = watchTxt;
+          const period = document.createElement('span');
+          period.className = 'watch-period';
+          period.textContent = watchTxt.slice(watchTxt.indexOf(' ·'));
+          survivalWatchPill.replaceChildren(watchTxt.split(' ·')[0].replace(',0 giờ', ' giờ'), period);
+          survivalWatchPill.title = watchTxt;
+        }
       }
       if (isUrgent !== prevWatchUrgent) {
         prevWatchUrgent = isUrgent;
@@ -2492,7 +2777,7 @@ const pillVoice = document.getElementById('pill-voice');
     }
 
     // 2. Banana-Bush Concealment Badge
-    const inBanana = isPlayerInBananaBushZone();
+    const inBanana = cachedInBanana !== null ? cachedInBanana : isPlayerInBananaBushZone();
     if (bananaStealthBadge && inBanana !== prevBananaHidden) {
       const enteredBanana = prevBananaHidden === false && inBanana;
       prevBananaHidden = inBanana;
@@ -2530,7 +2815,7 @@ const pillVoice = document.getElementById('pill-voice');
       else if (alertLevel === 'suspicious') alertText = 'Bị để ý';
       else if (inBanana) alertText = 'Đang ẩn nấp';
       else if (dogBaitCalmRemainSec > 0) alertText = 'Mồi dụ chó · ' + Math.ceil(dogBaitCalmRemainSec) + 's';
-      else alertText = ['Đèn tắt', 'Đèn che', 'Đèn sáng'][currentLanternMode];
+      else alertText = lanternLabels[currentLanternMode];
     }
 
     if (stealthAlertPill) {
@@ -2538,21 +2823,28 @@ const pillVoice = document.getElementById('pill-voice');
         const prevAlert = prevStealthAlert;
         prevStealthAlert = alertLevel;
         stealthAlertPill.dataset.alert = alertLevel;
-        const watchPos = ui.nearestWatchmanPos || null;
-        if (alertLevel === 'chase') {
-          voice.speakLine('npc-truong-tuan-pursuit', {
-            speakerId: 'npc-truong-tuan',
-            category: 'pursuit',
-            worldPos: watchPos,
-            priority: 2,
-          });
-        } else if (alertLevel === 'suspicious' && prevAlert === 'calm') {
-          voice.speakLine('npc-truong-tuan-alert', {
-            speakerId: 'npc-truong-tuan',
-            category: 'alert',
-            worldPos: watchPos,
-            priority: 1,
-          });
+        const watchPos =
+          ui.hasNearestWatchman && ui.nearestWatchmanPos ? ui.nearestWatchmanPos : null;
+        if (watchPos) {
+          if (alertLevel === 'chase') {
+            voice.speakLine('npc-truong-tuan-pursuit', {
+              speakerId: 'npc-truong-tuan',
+              category: 'pursuit',
+              worldPos: watchPos,
+              refDistance: 3.0,
+              maxDistance: 22.0,
+              priority: 2,
+            });
+          } else if (alertLevel === 'suspicious' && prevAlert === 'calm') {
+            voice.speakLine('npc-truong-tuan-alert', {
+              speakerId: 'npc-truong-tuan',
+              category: 'alert',
+              worldPos: watchPos,
+              refDistance: 3.0,
+              maxDistance: 22.0,
+              priority: 1,
+            });
+          }
         }
       }
       if (alertText !== prevStealthAlertText) {
@@ -2658,6 +2950,7 @@ const pillVoice = document.getElementById('pill-voice');
 
   function openEndingVictoryModal(endingId, customPayload = null, replay = false) {
     if (endingDirector.active || !endingId) return;
+    if (!replay) globalThis.villageMonitor?.event('ending', endingId);
     cancelPendingNpcVoice();
     voice.stop();
     if (!replay) saveProgress();
@@ -4495,6 +4788,24 @@ const pillVoice = document.getElementById('pill-voice');
       }
     });
 
+  // On mobile during live exploration, give the active render loop breathing room
+  // around touch swipes and slow frames so background GPU work never fights input
+  // or triggers iOS WebGL context loss. Capped so continuous motion cannot starve warmup.
+  async function yieldForMobileBackgroundWork() {
+    await yieldToNextRaf();
+    if (isSessionDisposed || !isExploringVillage) return;
+    const deferStart = performance.now();
+    let extraYields = 0;
+    while (!isSessionDisposed && isExploringVillage && extraYields < 3) {
+      const now = performance.now();
+      const inMotion = now < motionUntil;
+      const frameStrained = lastLiveFrameMs > 20.0;
+      if ((!inMotion && !frameStrained) || now - deferStart >= 320) break;
+      extraYields++;
+      await yieldToNextRaf();
+    }
+  }
+
   // Dedicated 64x64 HalfFloat offscreen pre-warm target & matching light-signature scene:
   // Compiles both exact `composer.readBuffer` (NoToneMapping HDR + volumetric fog) AND `SpotLight`
   // shadow-depth (`MeshDepthMaterial` for Mesh/InstancedMesh/SkinnedMesh/alphaTest) programs in
@@ -4509,6 +4820,7 @@ const pillVoice = document.getElementById('pill-voice');
   warmCam.lookAt(0, 1.4, -4);
 
   const warmScene = new THREE.Scene();
+  refreshWarmEnvironment = () => { warmScene.environment = scene.environment; };
   warmScene.fog = scene.fog;
   warmScene.environment = scene.environment;
   warmScene.environmentIntensity = scene.environmentIntensity;
@@ -4562,17 +4874,17 @@ const pillVoice = document.getElementById('pill-voice');
     return `${mat.uuid}|${kind}|${obj.receiveShadow ? 1 : 0}|${colItems}|${hasUv1}|${hasTan}|${morphLen}`;
   }
 
-  function createWarmProxy(obj) {
+  function createWarmProxy(obj, allowCastShadow = true) {
     if (obj.isSkinnedMesh) {
       const sk = new THREE.SkinnedMesh(obj.geometry, obj.material);
       if (obj.skeleton) {
         obj.skeleton.update?.();
         sk.bind(obj.skeleton, obj.bindMatrix);
       }
-      sk.castShadow = true;
+      sk.castShadow = allowCastShadow;
       sk.receiveShadow = Boolean(obj.receiveShadow);
       sk.frustumCulled = false;
-      if (obj.customDepthMaterial) sk.customDepthMaterial = obj.customDepthMaterial;
+      if (allowCastShadow && obj.customDepthMaterial) sk.customDepthMaterial = obj.customDepthMaterial;
       return sk;
     }
     if (obj.isInstancedMesh) {
@@ -4580,10 +4892,10 @@ const pillVoice = document.getElementById('pill-voice');
       im.instanceMatrix = obj.instanceMatrix;
       if (obj.instanceColor) im.instanceColor = obj.instanceColor;
       im.count = Math.min(1, Math.max(1, obj.count || 1));
-      im.castShadow = true;
+      im.castShadow = allowCastShadow;
       im.receiveShadow = Boolean(obj.receiveShadow);
       im.frustumCulled = false;
-      if (obj.customDepthMaterial) im.customDepthMaterial = obj.customDepthMaterial;
+      if (allowCastShadow && obj.customDepthMaterial) im.customDepthMaterial = obj.customDepthMaterial;
       return im;
     }
     if (obj.isPoints) {
@@ -4603,16 +4915,17 @@ const pillVoice = document.getElementById('pill-voice');
     }
     if (obj.isMesh) {
       const m = new THREE.Mesh(obj.geometry, obj.material);
-      m.castShadow = true;
+      m.castShadow = allowCastShadow;
       m.receiveShadow = Boolean(obj.receiveShadow);
       m.frustumCulled = false;
-      if (obj.customDepthMaterial) m.customDepthMaterial = obj.customDepthMaterial;
+      if (allowCastShadow && obj.customDepthMaterial) m.customDepthMaterial = obj.customDepthMaterial;
       return m;
     }
     return null;
   }
 
-  async function timeSliceInitTextures(onlyVisible, isStage1) {
+  async function timeSliceInitTextures(onlyVisible, isStage1, targetRoot = scene) {
+    const scanRoot = targetRoot || scene;
     const pendingTex = [];
     const seenMaterials = new WeakSet();
     const visit = (obj) => {
@@ -4631,23 +4944,37 @@ const pillVoice = document.getElementById('pill-voice');
         }
       }
     };
-    if (onlyVisible) scene.traverseVisible(visit);
-    else scene.traverse(visit);
+    if (onlyVisible) scanRoot.traverseVisible(visit);
+    else scanRoot.traverse(visit);
 
-    const budgetMs = PERF_LOD_CONFIG.timeSlicedTexUpload !== false ? (onlyVisible ? 3.5 : 2.2) : 9999;
+    const isMobileBg = !isStage1 && mobileStartup;
+    const baseBudgetMs = PERF_LOD_CONFIG.timeSlicedTexUpload !== false
+      ? (onlyVisible ? 3.5 : isMobileBg ? 1.3 : 2.2)
+      : 9999;
     let sliceStart = performance.now();
+    let texInSlice = 0;
     for (let i = 0; i < pendingTex.length; i++) {
+      if (gpuUnavailable()) await waitForGpu();
       if (isSessionDisposed) return;
       renderer.initTexture(pendingTex[i]);
-      if (performance.now() - sliceStart >= budgetMs) {
+      texInSlice++;
+      const activeBudgetMs = isMobileBg && isExploringVillage && lastLiveFrameMs > 18.5
+        ? 0.8
+        : baseBudgetMs;
+      const hitMobileCap = isMobileBg && isExploringVillage && texInSlice >= 1 &&
+        (lastLiveFrameMs > 22.0 || performance.now() < motionUntil);
+      if (hitMobileCap || performance.now() - sliceStart >= activeBudgetMs) {
         if (isStage1) {
           const pct = 85 + Math.round(((i + 1) / Math.max(1, pendingTex.length)) * 3);
           setLoadingProgress(pct, 'Đang đồng bộ kết cấu 3D toàn bản đồ Làng Vũ Đại...');
           await yieldToPaint();
+        } else if (isMobileBg) {
+          await yieldForMobileBackgroundWork();
         } else {
           await yieldToNextRaf();
         }
         sliceStart = performance.now();
+        texInSlice = 0;
       }
     }
   }
@@ -4704,6 +5031,7 @@ const pillVoice = document.getElementById('pill-voice');
     maxWaitMs = 2400,
     usePaintYield = false
   ) {
+    if (gpuUnavailable()) await waitForGpu();
     if (isSessionDisposed || !targetObj) return;
     let compiledMats = null;
     try {
@@ -4717,6 +5045,7 @@ const pillVoice = document.getElementById('pill-voice');
     const pending = [...compiledMats];
     const t0 = performance.now();
     while (!isSessionDisposed && performance.now() - t0 < maxWaitMs) {
+      if (gpuUnavailable()) return;
       let allReady = true;
       for (let i = 0; i < pending.length; i++) {
         const prog = renderer.properties.get(pending[i])?.currentProgram;
@@ -4759,10 +5088,15 @@ const pillVoice = document.getElementById('pill-voice');
     postGeo.dispose();
   }
 
-  async function warmUpFullWorldMicroBatched(isBlockingMode = false) {
+  const shouldWarmShadowDepth = () => !(mobileStartup && !highQualityPost);
+
+  async function warmUpFullWorldMicroBatched(isBlockingMode = false, targetRoot = scene) {
     if (isSessionDisposed) return;
-    bindVolumetricFogToScene(scene);
-    await timeSliceInitTextures(isBlockingMode, isBlockingMode);
+    const scanRoot = targetRoot || scene;
+    const isMobileBg = !isBlockingMode && mobileStartup;
+    const warmShadowDepth = shouldWarmShadowDepth();
+    bindVolumetricFogToScene(scanRoot);
+    await timeSliceInitTextures(isBlockingMode, isBlockingMode, scanRoot);
     if (isSessionDisposed) return;
 
     if (isBlockingMode) {
@@ -4775,7 +5109,7 @@ const pillVoice = document.getElementById('pill-voice');
     // with the same shader signatures, materials and full-resolution buffers.
     const shaderJobs = [];
     const geoOnlyJobs = [];
-    scene[isBlockingMode ? 'traverseVisible' : 'traverse']((obj) => {
+    const queueMesh = (obj, shadersOnly = false) => {
       if (!obj.material) return;
       if (!(obj.isMesh || obj.isPoints || obj.isSprite || obj.isLine)) return;
       const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -4792,40 +5126,84 @@ const pillVoice = document.getElementById('pill-voice');
       if (needsShader) {
         if (obj.geometry) warmedGeos.add(obj.geometry);
         shaderJobs.push(obj);
-      } else if (obj.geometry && !warmedGeos.has(obj.geometry)) {
+      } else if (!shadersOnly && obj.geometry && !warmedGeos.has(obj.geometry)) {
         warmedGeos.add(obj.geometry);
         geoOnlyJobs.push(obj);
       }
-    });
+    };
+    if (isBlockingMode) {
+      scanRoot.traverseVisible(queueMesh);
+      // Warm one representative per unseen shader before the first touch turn.
+      // Leave the rest of the hidden geometry in the background queue.
+      if (appleTouch || isMobileTouchGpu()) scanRoot.traverse(obj => queueMesh(obj, true));
+    } else {
+      scanRoot.traverse(queueMesh);
+    }
+
+    if (!isBlockingMode && shaderJobs.length === 0 && geoOnlyJobs.length === 0) return;
 
     // Async parallel shader + shadow-depth compile batches (polls isReady() across rAF ticks -> 0ms link stalls!)
     warmScene.fog = scene.fog;
     warmScene.environment = scene.environment;
+    // On mobile with lantern shadows disabled (!highQualityPost), warmSpot.castShadow stays
+    // true so NUM_SPOT_LIGHT_SHADOWS matches the main scene, but initialize the 64x64 shadow
+    // map once on an empty batch and skip all per-batch shadow-depth proxy compiles & renders.
+    if (!warmShadowDepth && !warmSpotShadowInitialized && (shaderJobs.length > 0 || geoOnlyJobs.length > 0)) {
+      if (gpuUnavailable()) await waitForGpu();
+      if (isSessionDisposed) return;
+      warmBatchGroup.clear();
+      warmSpot.shadow.needsUpdate = true;
+      renderer.setRenderTarget(warmRt);
+      renderer.clear(true, true, false);
+      renderer.render(warmScene, warmCam);
+      renderer.setRenderTarget(null);
+      warmSpot.shadow.needsUpdate = false;
+      warmSpotShadowInitialized = true;
+    }
     // Submit enough work to keep parallel shader compilers busy before polling.
     // Limit peak memory on phones and keep non-blocking streaming responsive.
     const parallelDesktop = hasParallelCompileExt && !isMobileTouchGpu();
-    const SHADER_BATCH_SIZE = isBlockingMode ? (parallelDesktop ? 64 : 8) : 4;
-    for (let i = 0; i < shaderJobs.length; i += SHADER_BATCH_SIZE) {
-      if (isSessionDisposed) return;
-      warmBatchGroup.clear();
+    const SHADER_BATCH_SIZE = isBlockingMode ? (parallelDesktop ? 64 : hasParallelCompileExt ? 24 : 8) :
+      (appleTouch || isMobileTouchGpu() ? 1 : 4);
+    // Keep at most one extra group in flight on parallel mobile drivers.
+    // The second group stays detached until its own draw, so the first draw
+    // cannot force WebGL to synchronously link programs still compiling.
+    const overlap = isBlockingMode && mobileStartup && hasParallelCompileExt;
+    function submitShaderBatch(i) {
+      const group = overlap ? new THREE.Group() : warmBatchGroup;
+      group.clear();
       const end = Math.min(shaderJobs.length, i + SHADER_BATCH_SIZE);
       for (let k = i; k < end; k++) {
-        const proxy = createWarmProxy(shaderJobs[k]);
-        if (proxy) warmBatchGroup.add(proxy);
-        const depthProxy = createShadowDepthWarmProxy(shaderJobs[k]);
-        if (depthProxy) warmBatchGroup.add(depthProxy);
+        const proxy = createWarmProxy(shaderJobs[k], warmShadowDepth);
+        if (proxy) group.add(proxy);
+        if (warmShadowDepth) {
+          const depthProxy = createShadowDepthWarmProxy(shaderJobs[k]);
+          if (depthProxy) group.add(depthProxy);
+        }
       }
-      if (warmBatchGroup.children.length > 0) {
-        await compileAndPollReadyAsync(
-          warmBatchGroup,
-          warmCam,
-          warmScene,
-          warmRt,
-          2400,
-          isBlockingMode
-        );
+      const ready = group.children.length
+        ? compileAndPollReadyAsync(group, warmCam, warmScene, warmRt, 2400, isBlockingMode)
+        : Promise.resolve();
+      // Observe a queued failure immediately, then propagate it at the draw barrier.
+      if (overlap) ready.catch(() => {});
+      return {group, ready};
+    }
+    let queued = null;
+    for (let i = 0; i < shaderJobs.length; i += SHADER_BATCH_SIZE) {
+      if (gpuUnavailable()) await waitForGpu();
+      if (isSessionDisposed) return;
+      const {group, ready} = queued ?? submitShaderBatch(i);
+      const next = i + SHADER_BATCH_SIZE;
+      queued = overlap && next < shaderJobs.length ? submitShaderBatch(next) : null;
+      if (group.children.length > 0) {
+        await ready;
+        if (gpuUnavailable()) await waitForGpu();
         if (isSessionDisposed) return;
-        warmSpot.shadow.needsUpdate = true;
+        if (overlap) warmBatchGroup.add(group);
+        if (warmShadowDepth) {
+          warmSpot.shadow.needsUpdate = true;
+          warmSpotShadowInitialized = true;
+        }
         renderer.setRenderTarget(warmRt);
         renderer.clear(true, true, false);
         renderer.render(warmScene, warmCam);
@@ -4836,23 +5214,24 @@ const pillVoice = document.getElementById('pill-voice');
         const pct = Math.min(97, 89 + Math.round(((i + SHADER_BATCH_SIZE) / Math.max(1, shaderJobs.length)) * 8));
         setLoadingProgress(pct, 'Đang biên dịch shader đèn bão, sương trăng & nhân vật...');
       }
-      await (isBlockingMode ? yieldToPaint() : yieldToNextRaf());
+      await (isBlockingMode ? yieldToPaint() : isMobileBg ? yieldForMobileBackgroundWork() : yieldToNextRaf());
     }
 
     if (isBlockingMode) {
       setLoadingProgress(98, 'Đang hoàn tất khung cảnh mở đầu Tháng Mười 1941...');
     }
 
-    // Upload remaining unique BufferGeometries (shaders already hot -> ~0.15ms per geometry, 14 per tick)
-    const GEO_BATCH_SIZE = 14;
+    // Upload remaining unique BufferGeometries (shaders already hot -> ~0.15ms per geometry)
+    const GEO_BATCH_SIZE = isMobileBg ? 3 : 14;
     // Keep the same warm-up draws. Yield on a time budget instead of per tiny batch.
     let batchStart = performance.now();
     for (let i = 0; i < geoOnlyJobs.length; i += GEO_BATCH_SIZE) {
+      if (gpuUnavailable()) await waitForGpu();
       if (isSessionDisposed) return;
       warmBatchGroup.clear();
       const end = Math.min(geoOnlyJobs.length, i + GEO_BATCH_SIZE);
       for (let k = i; k < end; k++) {
-        const proxy = createWarmProxy(geoOnlyJobs[k]);
+        const proxy = createWarmProxy(geoOnlyJobs[k], false);
         if (proxy) {
           proxy.castShadow = false;
           warmBatchGroup.add(proxy);
@@ -4865,7 +5244,7 @@ const pillVoice = document.getElementById('pill-voice');
         warmBatchGroup.clear();
       }
       if (!isBlockingMode || performance.now() - batchStart >= 5) {
-        await (isBlockingMode ? yieldToPaint() : yieldToNextRaf());
+        await (isBlockingMode ? yieldToPaint() : isMobileBg ? yieldForMobileBackgroundWork() : yieldToNextRaf());
         batchStart = performance.now();
       }
     }
@@ -4878,6 +5257,7 @@ const pillVoice = document.getElementById('pill-voice');
     warmCam.fov = 95;
     warmCam.updateProjectionMatrix();
     for (let dir = 0; dir < 4; dir++) {
+      if (gpuUnavailable()) await waitForGpu();
       if (isSessionDisposed) return;
       const ang = dir * (Math.PI * 0.5);
       warmCam.position.copy(camera.position);
@@ -4891,8 +5271,8 @@ const pillVoice = document.getElementById('pill-voice');
       renderer.setRenderTarget(null);
       await (isBlockingMode ? yieldToPaint() : yieldToNextRaf());
     }
+    if (gpuUnavailable()) await waitForGpu();
     if (isSessionDisposed) return;
-
 
     if (isBlockingMode) {
       setLoadingProgress(99, 'Đang dựng khung hình khởi đầu...');
@@ -4924,7 +5304,16 @@ const pillVoice = document.getElementById('pill-voice');
       },
       audio, opening
     );
-    await Promise.allSettled([archDeferred, ecoSystem.readyPromise]);
+    if (mobileStartup) void preloadCaseProps(assetManager);
+    // Queue GPU programs while the network and decoders are still busy. All
+    // textures and programs must settle before the first playable frame.
+    const postReady = mobileStartup && hasParallelCompileExt
+      ? precompilePostProcessingShadersAsync().catch(error => {
+          _postShadersWarmed = false;
+          console.warn('Retrying shader preparation during warmup', error);
+        })
+      : null;
+    await Promise.allSettled([archDeferred, ecoSystem.readyPromise, surfacesReady, postReady]);
     if (isSessionDisposed) return;
     // The stream also contains optional props. Never start a case without the victim.
     if (!ecoSystem.npcSystem.isVictimReady()) {
@@ -4982,17 +5371,136 @@ const pillVoice = document.getElementById('pill-voice');
     );
     lantern.requestShadowRefresh?.();
 
-    await warmUpFullWorldMicroBatched(isBlockingMode);
+    await warmUpWithRecovery(isBlockingMode);
+    if (gpuUnavailable()) await waitForGpu();
     if (isSessionDisposed) return;
     setLoadingProgress(100, 'Đã sẵn sàng');
   }
 
+  async function warmUpWithRecovery(blocking, targetRoot = scene) {
+    while (!isSessionDisposed) {
+      const generation = contextLossCount;
+      try {
+        await warmUpFullWorldMicroBatched(blocking, targetRoot);
+        return;
+      } catch (error) {
+        if (!mobileStartup || (generation === contextLossCount && !gpuUnavailable())) throw error;
+        warmBatchGroup.clear();
+        await waitForGpu();
+      }
+    }
+  }
+
+  let _bgWarmChain = Promise.resolve();
+  const _bgWarmPendingRoots = new Set();
+  let _bgWarmFlushPromise = null;
+  let _bgWarmFlushResolve = null;
+
+  function scheduleIncrementalMobileWarmup(targetRoot = scene) {
+    if (!mobileStartup || isSessionDisposed) return Promise.resolve();
+    const nextRoot = targetRoot || scene;
+    if (nextRoot === scene) {
+      _bgWarmPendingRoots.clear();
+      _bgWarmPendingRoots.add(scene);
+    } else if (!_bgWarmPendingRoots.has(scene)) {
+      _bgWarmPendingRoots.add(nextRoot);
+    }
+    if (_bgWarmFlushPromise) return _bgWarmFlushPromise;
+    _bgWarmFlushPromise = new Promise((resolve) => {
+      _bgWarmFlushResolve = resolve;
+      const delayMs = isExploringVillage ? 120 : 0;
+      _bgWarmTimer = setTimeout(() => {
+        _bgWarmTimer = 0;
+        _bgWarmFlushPromise = null;
+        _bgWarmFlushResolve = null;
+        if (isSessionDisposed || _bgWarmPendingRoots.size === 0) {
+          resolve();
+          return;
+        }
+        const rootsToWarm = _bgWarmPendingRoots.has(scene)
+          ? [scene]
+          : [..._bgWarmPendingRoots];
+        _bgWarmPendingRoots.clear();
+        _bgWarmChain = _bgWarmChain
+          .then(async () => {
+            if (isSessionDisposed) return;
+            _bgWarmActiveCount++;
+            try {
+              for (let i = 0; i < rootsToWarm.length; i++) {
+                if (isSessionDisposed) return;
+                await warmUpWithRecovery(false, rootsToWarm[i]);
+              }
+            } finally {
+              _bgWarmActiveCount = Math.max(0, _bgWarmActiveCount - 1);
+            }
+          })
+          .catch((err) => {
+            console.warn('Incremental mobile GPU warmup skipped', err);
+          });
+        _bgWarmChain.then(resolve);
+      }, delayMs);
+    });
+    return _bgWarmFlushPromise;
+  }
+
   function startBackgroundUploads() {
-    backgroundStreamPromise = Promise.allSettled([
-      archSystem.streamDistantHall(), ecoSystem.streamDistantVisuals(false)
-    ]).then(async () => {
+    if (!mobileStartup) {
+      backgroundStreamPromise = Promise.allSettled([
+        archSystem.streamDistantHall(), ecoSystem.streamDistantVisuals(false)
+      ]).then(async () => {
+        if (isSessionDisposed) return;
+        await warmUpWithRecovery(false);
+      }).catch(err => {
+        console.warn('Background GPU warmup skipped', err);
+      }).finally(() => {
+        isBackgroundStreamComplete = true;
+      });
+      return;
+    }
+
+    // Mobile incremental background streaming: switch assetLoader into gentle
+    // live-play pacing (1 fetch / 1 texture per frame), warm Đình Làng right on
+    // arrival, and warm newly attached ecosystem/NPC meshes event-driven via
+    // ecoSystem.onStreamAttach so walking into Phố Chợ early never stalls on
+    // cold shader compiles.
+    assetManager.setMobileLivePacing?.(true);
+    if (typeof ecoSystem?.onStreamAttach === 'function') {
+      _unsubEcoStreamAttach?.();
+      _unsubEcoStreamAttach = ecoSystem.onStreamAttach((ev) => {
+        if (!isSessionDisposed) {
+          scheduleIncrementalMobileWarmup(
+            ev?.object?.isObject3D ? ev.object : (ecoSystem?.root || scene)
+          );
+        }
+      });
+    }
+    const hallPromise = Promise.resolve(archSystem.streamDistantHall?.()).then(() => {
       if (isSessionDisposed) return;
-      await warmUpFullWorldMicroBatched(false);
+      return scheduleIncrementalMobileWarmup(archSystem.getDistantHallGroup?.() || archSystem.root);
+    });
+    let ecoStreamDone = false;
+    const scheduleMidStreamEcoWarm = () => {
+      if (isSessionDisposed || ecoStreamDone || _unsubEcoStreamAttach) return;
+      _bgEcoStreamWarmTimer = setTimeout(() => {
+        _bgEcoStreamWarmTimer = 0;
+        if (isSessionDisposed || ecoStreamDone) return;
+        scheduleIncrementalMobileWarmup(ecoSystem?.root || scene).finally(() => {
+          scheduleMidStreamEcoWarm();
+        });
+      }, 1400);
+    };
+    scheduleMidStreamEcoWarm();
+    const ecoPromise = Promise.resolve(ecoSystem.streamDistantVisuals?.(false)).finally(() => {
+      ecoStreamDone = true;
+      if (_bgEcoStreamWarmTimer) {
+        clearTimeout(_bgEcoStreamWarmTimer);
+        _bgEcoStreamWarmTimer = 0;
+      }
+    });
+    backgroundStreamPromise = Promise.allSettled([hallPromise, ecoPromise]).then(async () => {
+      if (isSessionDisposed) return;
+      await scheduleIncrementalMobileWarmup(scene);
+      await _bgWarmChain;
     }).catch(err => {
       console.warn('Background GPU warmup skipped', err);
     }).finally(() => {
@@ -6019,7 +6527,7 @@ const pillVoice = document.getElementById('pill-voice');
     activeInspectorTabCount = 0;
     inspectorTag.textContent = tag;
     inspectorTitle.textContent = title;
-    inspectorBody.textContent = body;
+    setInspectorLine(body);
     inspectorSpecimenFrame?.classList.add('hidden');
     inspectorSpecimenFrame?.classList.remove('is-zoomed', 'is-washed-silk');
     inspectorPanel?.classList.remove('has-specimen', 'is-specimen-zoomed');
@@ -6114,7 +6622,7 @@ const pillVoice = document.getElementById('pill-voice');
     const activeTab = tabs[Math.min(activeInspectorTabIdx, tabs.length - 1)] || {
       body: clueObj.body || rec.body,
     };
-    inspectorBody.textContent = activeTab.body;
+    setInspectorLine(activeTab.body);
 
     if (inspectorActionsEl) {
       inspectorActionsEl.innerHTML = '';
@@ -6458,7 +6966,6 @@ const pillVoice = document.getElementById('pill-voice');
 
   function openWitnessInspector(npcObj, speaker, role, line) {
     const npcId = String(npcObj?.id || '').replace(/^eco:/, '');
-    const npcWorldPos = npcObj?.pos || npcObj?.mesh?.position || null;
     const st = getMysteryStateSnapshot();
     const surv = st.survival;
     const suspectMeta = mysteryCtrl?.getSuspectById?.(npcId) || null;
@@ -6501,7 +7008,7 @@ const pillVoice = document.getElementById('pill-voice');
       lockMsg
     );
     speakNpcContextLine(npcId, bodyLine, {
-      worldPos: npcWorldPos,
+      worldPos: null,
       context: pursued ? 'pursuit' : lockMsg ? 'warning' : alreadyBusted ? 'reaction' : 'greeting',
       priority: 1,
     });
@@ -6597,9 +7104,9 @@ const pillVoice = document.getElementById('pill-voice');
           syncStealthHudDirty();
           updateCompassAndRadar();
           npcObj?.onTalk?.();
-          inspectorBody.textContent = result.message;
+          setInspectorLine(result.message);
           speakNpcContextLine(npcId, result.message, {
-            worldPos: npcWorldPos,
+            worldPos: null,
             context: result.busted ? 'reaction' : 'warning',
             priority: 2,
             breathGapMs: 220,
@@ -6655,12 +7162,12 @@ const pillVoice = document.getElementById('pill-voice');
           if (typeof mysteryCtrl?.bribeWitness === 'function') {
             const response = mysteryCtrl.bribeWitness('npc-tu-lang');
             if (!response.ok) {
-              inspectorBody.textContent = response.reason;
+              setInspectorLine(response.reason);
               return;
             }
-            inspectorBody.textContent = response.confession;
+            setInspectorLine(response.confession);
             speakNpcContextLine('npc-tu-lang', response.confession, {
-              worldPos: npcWorldPos,
+              worldPos: null,
               context: 'reaction',
               priority: 2,
               breathGapMs: 220,
@@ -6887,14 +7394,12 @@ const pillVoice = document.getElementById('pill-voice');
       const c = registry.clues[i];
       if (c.disabled) continue;
       const known = Object.hasOwn(observations, c.id);
-      const label = known ? (discoveredClues.has(c.id) ? 'Xem lại ' : 'Xem ') + (nearbyObjects[c.id] || 'vật lạ') :
-        isVictoryDrumEntry(c) ? 'Đánh trống' : shortHotspot(c);
-      consider('clue', c, c.pos, known ? Math.min(c.radius, 2.35) : c.radius, label);
+      consider('clue', c, c.pos, known ? Math.min(c.radius, 2.35) : c.radius);
     }
     for (let i = 0; i < registry.npcs.length; i++) {
       const n = registry.npcs[i];
       if (n.disabled) continue;
-      consider('npc', n, n.pos, n.radius, isVictoryDrumEntry(n) ? 'Đánh trống' : shortConversation(n));
+      consider('npc', n, n.pos, n.radius);
     }
     for (let i = 0; i < registry.boats.length; i++) {
       const b = registry.boats[i];
@@ -6910,7 +7415,19 @@ const pillVoice = document.getElementById('pill-voice');
     }
 
     for (const prop of caseProps) consider('prop', prop, prop.pos, prop.reach, prop.label);
-    return hasBest ? _bestInteractCandidate : null;
+    if (!hasBest) return null;
+    // Only format the winning prompt. Re-read discovery state even if the target is unchanged.
+    const best = _bestInteractCandidate;
+    if (best.type === 'clue') {
+      const c = best.item;
+      best.label = Object.hasOwn(observations, c.id)
+        ? (discoveredClues.has(c.id) ? 'Xem lại ' : 'Xem ') + (nearbyObjects[c.id] || 'vật lạ')
+        : isVictoryDrumEntry(c) ? 'Đánh trống' : shortHotspot(c);
+    } else if (best.type === 'npc') {
+      const n = best.item;
+      best.label = isVictoryDrumEntry(n) ? 'Đánh trống' : shortConversation(n);
+    }
+    return best;
   }
 
   async function triggerInteraction() {
@@ -7557,8 +8074,9 @@ const pillVoice = document.getElementById('pill-voice');
 
   // Dirty-checked HUD state (zero redundant DOM writes when values haven't changed)
   let lastZoneId = null;
+  let lastCompassDeg = -1;
   let lastCompassText = '';
-  let lastRadarText = '';
+  let lastRadarCount = -1;
   let lodAccumSec = PERF_LOD_CONFIG.lodTickInterval;
   let cachedOnHardSurface = false;
   function onCeramicImpact(pos, strength, broken) {
@@ -7574,21 +8092,22 @@ const pillVoice = document.getElementById('pill-voice');
   function updateCompassAndRadar() {
     camera.getWorldDirection(forwardVec);
     const deg = (Math.round((Math.atan2(forwardVec.x, -forwardVec.z) * 180) / Math.PI) + 360) % 360;
-    const dirName = COMPASS_DIRS[Math.round(deg / 45) % 8];
-    const nextCompass = `${dirName} · ${String(deg).padStart(3, '0')}°`;
-    if (nextCompass !== lastCompassText) {
-      lastCompassText = nextCompass;
-      compassEl.textContent = nextCompass;
+    if (deg !== lastCompassDeg) {
+      lastCompassDeg = deg;
+      const dirName = COMPASS_DIRS[Math.round(deg / 45) % 8];
+      const nextCompass = `${dirName} · ${String(deg).padStart(3, '0')}°`;
+      if (nextCompass !== lastCompassText) {
+        lastCompassText = nextCompass;
+        compassEl.textContent = nextCompass;
+      }
     }
 
-    const st = getMysteryStateSnapshot();
-    const nextRadar = st.carriedTangibles.length ? 'Trong vạt áo · ' + st.carriedTangibles.length : '';
-    radarEl.hidden = !nextRadar;
-    radarEl.style.display = nextRadar ? '' : 'none';
-
-    if (nextRadar !== lastRadarText) {
-      lastRadarText = nextRadar;
-      radarEl.textContent = nextRadar;
+    const count = mysteryCtrl?.syncRadar?.(discoveredClues) ?? getMysteryStateSnapshot().carriedTangibles.length;
+    if (count !== lastRadarCount) {
+      lastRadarCount = count;
+      radarEl.hidden = count === 0;
+      radarEl.style.display = count ? '' : 'none';
+      radarEl.textContent = count ? 'Trong vạt áo · ' + count : '';
     }
   }
 
@@ -7605,6 +8124,25 @@ const pillVoice = document.getElementById('pill-voice');
       clearTimeout(pbrTimerId);
       pbrTimerId = 0;
     }
+    if (_bgWarmTimer) {
+      clearTimeout(_bgWarmTimer);
+      _bgWarmTimer = 0;
+    }
+    if (_bgWarmFlushResolve) {
+      const done = _bgWarmFlushResolve;
+      _bgWarmFlushResolve = null;
+      _bgWarmFlushPromise = null;
+      done();
+    }
+    if (_bgEcoStreamWarmTimer) {
+      clearTimeout(_bgEcoStreamWarmTimer);
+      _bgEcoStreamWarmTimer = 0;
+    }
+    if (_unsubEcoStreamAttach) {
+      _unsubEcoStreamAttach();
+      _unsubEcoStreamAttach = null;
+    }
+    _bgWarmPendingRoots.clear();
     sessionAbort.abort();
     if (controls.isLocked) controls.unlock();
     controls.dispose?.();
@@ -7695,6 +8233,14 @@ const pillVoice = document.getElementById('pill-voice');
   const rafSortScratch = new Float32Array(RAF_RING_SIZE);
   let rafWriteIdx = 0;
   let rafSampleCount = 0;
+  // Read existing frame samples only when telemetry polls, never start another render loop.
+  globalThis.villageReadFrames = () => {
+    if (!isExploringVillage || !rafSampleCount || performance.now() - lastRafNow > 1500) return 0;
+    let ms = 0;
+    for (let i = 0; i < rafSampleCount; i++) ms += rafDeltaRing[i];
+    return ms > 0 ? 1000 * rafSampleCount / ms : 0;
+  };
+  sessionSignal.addEventListener('abort', () => { delete globalThis.villageReadFrames; }, { once: true });
   let lastRafNow = 0;
   let drsAccumSec = 0;
   let drsLowStreak = 0;
@@ -7803,11 +8349,11 @@ const pillVoice = document.getElementById('pill-voice');
     stealthAlertLevel: 'calm',
     registry,
     audio,
-    onWhisper: (line, tone, key, cooldown) => {
+    onWhisper: (line, tone, key, cooldown, worldPos = null) => {
       if (!/\[|\d+%|hãy |mắt xích|bằng chứng|manh mối|tang vật|độ rượu|phím|điểm nghi ngờ|khêu đèn|Cổng Suy Luận/i.test(line)) {
         const shown = showNpcWhisper(line, tone, key, cooldown);
-        if (shown) {
-          speakAmbientNpcWhisper(line, tone, key, null);
+        if (shown && worldPos) {
+          speakAmbientNpcWhisper(line, tone, key, worldPos);
         }
       }
     },
@@ -7821,15 +8367,24 @@ const pillVoice = document.getElementById('pill-voice');
     target: new THREE.Quaternion(), head: new THREE.Quaternion(),
     face: new THREE.Vector3(), angles: new THREE.Euler(0, 0, 0, 'YXZ'),
     motion: window.matchMedia('(prefers-reduced-motion: reduce)'),
-    active: false, actor: null, line: '', time: 0
+    active: false, actor: null, actorIndex: -1, speakerId: null, line: '', time: 0
   };
 
   function frameMobileSpeaker(dt) {
     const id = mobileControls?.isTouchActive?.() && isInspectorOpen() &&
       inspectorPanel.classList.contains('is-npc-dialogue') && inspectorPanel.dataset.npcId;
-    const actor = id && ecoSystem?.npcSystem?.riggedStoryNpcs?.find(
-      n => n.npcRef?.id === id || n.entityId === id || n.entityId === 'eco:' + id
-    );
+    const actors = id && ecoSystem?.npcSystem?.riggedStoryNpcs;
+    let actor = null;
+    if (actors) {
+      // A streamed model may replace the speaker while the panel is open.
+      if (!shot.actor || shot.speakerId !== id || actors[shot.actorIndex] !== shot.actor) {
+        const entityId = 'eco:' + id;
+        shot.actorIndex = actors.findIndex(n =>
+          n.npcRef?.id === id || n.entityId === id || n.entityId === entityId);
+        shot.speakerId = id;
+      }
+      actor = actors[shot.actorIndex] ?? null;
+    }
     if (!actor && !shot.active) return;
     if (!actor) {
       // Follow fresh look input immediately while the dialogue offset fades.
@@ -7841,7 +8396,7 @@ const pillVoice = document.getElementById('pill-voice');
     shot.target.copy(shot.player);
     if (actor) {
       const asking = inspectorPanel.classList.contains('is-questioning');
-      const line = inspectorBody.textContent;
+      const line = inspectorLine;
       if (actor !== shot.actor || line !== shot.line) {
         shot.time = 0;
         shot.line = line;
@@ -7877,7 +8432,7 @@ const pillVoice = document.getElementById('pill-voice');
   // DOM gestures have their own event loop. Wake the WebGL loop once on
   // dismissal, sheet change, rotation or context restore, even for keyboard exits.
   function wakeVillage() {
-    if (isSessionDisposed || rafId) return;
+    if (isSessionDisposed || gpuLost || rafId) return;
     retainedSheet = null;
     lastRafNow = 0;
     const pausedAt = clock.elapsedTime;
@@ -7892,11 +8447,36 @@ const pillVoice = document.getElementById('pill-voice');
   }
   sessionSignal.addEventListener('abort', () => overlayObserver.disconnect(), {once:true});
   window.addEventListener('pageshow', wakeVillage, {signal:sessionSignal});
-  canvas.addEventListener('webglcontextrestored', wakeVillage, {signal:sessionSignal});
-  let motionUntil = 0;
+  resumeAfterRestore = () => {
+    if (mobileStartup) {
+      propViewer.setEnvironment(scene.environment);
+      lantern.requestShadowRefresh?.();
+      mobileResolution.reset();
+      retainedSheet = null;
+      lastRafNow = 0;
+    }
+    wakeVillage();
+  };
+  if (!mobileStartup) canvas.addEventListener('webglcontextrestored', wakeVillage, {signal:sessionSignal});
+  let lastMobileFastLodTs = 0;
+  const _musicStatePayload = {
+    isMenuOpen: false,
+    isPrologue: false,
+    isTrial: false,
+    endingId: null,
+    alertLevel: 'calm',
+    suspicion: 0,
+    isHiddenOrCrouched: false,
+    nearestWatchmanDist: 999,
+    isInsideBaKien: false,
+    isInspectingEvidence: false,
+    clueProximity: 0,
+  };
 
+  const survivalInput = {};
+  const survivalResult = {};
   function animate(rafTimestamp) {
-    if (isSessionDisposed) return;
+    if (isSessionDisposed || gpuLost) return;
     if (propViewer.active) {
       rafId = 0;
       propViewer.render();
@@ -7926,7 +8506,9 @@ const pillVoice = document.getElementById('pill-voice');
 
     // Mandatory Mobile Landscape Blocker: pause physics/gameplay & throttle background render <= 4Hz in Portrait!
     const portrait = mobileControls?.isPortraitBlocked?.();
-    frameMeter.tick(nowTs, isExploringVillage && !portrait && !anyModalVisible && !isInspectorOpen() && !storyDialog.open);
+    const meterPlaying = isExploringVillage && !portrait && !anyModalVisible && !isInspectorOpen() && !storyDialog.open;
+    frameMeter.tick(nowTs, meterPlaying);
+    phoneProbe?.tick(nowTs, meterPlaying);
     if (portrait) {
       lastRafNow = 0;
       clock.getDelta();
@@ -7979,10 +8561,10 @@ const pillVoice = document.getElementById('pill-voice');
       if (brickWallGlideRemainSec > 0) {
         const gDt = Math.min(clock.getDelta(), 0.05);
         brickWallGlideRemainSec = Math.max(0, brickWallGlideRemainSec - gDt);
-        const curQ = camera.quaternion.clone();
+        wallStartRotation.copy(camera.quaternion);
         camera.lookAt(_brickWallLookTarget);
-        const dstQ = camera.quaternion.clone();
-        camera.quaternion.copy(curQ).slerp(dstQ, Math.min(1, gDt * 12));
+        wallEndRotation.copy(camera.quaternion);
+        camera.quaternion.copy(wallStartRotation).slerp(wallEndRotation, Math.min(1, gDt * 12));
         if (composer) composer.render();
         else renderer.render(scene, camera);
         return;
@@ -8002,6 +8584,7 @@ const pillVoice = document.getElementById('pill-voice');
     if (frameInterval > 0) {
       const gapMs = frameInterval;
       if (gapMs > 0.5) {
+        lastLiveFrameMs = gapMs;
         rafDeltaRing[rafWriteIdx] = gapMs;
         rafWriteIdx = (rafWriteIdx + 1) % RAF_RING_SIZE;
         if (rafSampleCount < RAF_RING_SIZE) rafSampleCount++;
@@ -8013,10 +8596,26 @@ const pillVoice = document.getElementById('pill-voice');
     const elapsed = clock.elapsedTime;
     latestSimTimeSec = elapsed;
 
-    // In Cinematic mode ("Điện ảnh"), NEVER silently reduce resolution, post-processing, or quality tier.
-    // Instead, surface a non-blocking hint recommending [G] -> "Nhẹ" if sustained p50 > 33.3ms (< 30 FPS) for 4s.
-    // In Light mode ("Nhẹ"), keep rolling 2.0s dynamic resolution scaling (0.72..1.0) to protect weak GPUs.
-    if (
+    // React even during background uploads, but wait for streaming & active touch
+    // swipes to settle before raising resolution (preventing mid-swipe FBO hitches).
+    if (appleTouch || isMobileTouchGpu()) {
+      if (measuring && PERF_LOD_CONFIG.dynamicResScaler !== false) {
+        const mobileStreamReady =
+          isBackgroundStreamComplete &&
+          _activeMobilePrefetchCount === 0 &&
+          _bgWarmActiveCount === 0;
+        const next = mobileResolution.sample(
+          frameInterval,
+          dynamicResScale,
+          mobileStreamReady,
+          nowTs < motionUntil
+        );
+        if (next !== dynamicResScale) {
+          dynamicResScale = next;
+          applyRenderResolution();
+        }
+      }
+    } else if (
       PERF_LOD_CONFIG.dynamicResScaler !== false &&
       isBackgroundStreamComplete &&
       measuring && rafSampleCount >= 12
@@ -8047,7 +8646,7 @@ const pillVoice = document.getElementById('pill-voice');
         } else if (p85 > 18.0) {
           drsHighHeadroomStreak = 0;
           if (dynamicResScale > 0.72) {
-            const step = p50 > 33 || (p50 > 25 && isMobileTouchGpu()) ? 0.14 : 0.08;
+            const step = p50 > 33 ? 0.14 : 0.08;
             dynamicResScale = Math.max(0.72, +(dynamicResScale - step).toFixed(2));
             applyRenderResolution();
           }
@@ -8085,6 +8684,7 @@ const pillVoice = document.getElementById('pill-voice');
         if (hasTouchLook) {
           dragEuler.y += touchLook.yawDelta;
           dragEuler.x += touchLook.pitchDelta;
+          if (mobileStartup) motionUntil = nowTs + 160;
         }
         dragEuler.x = Math.max(-Math.PI * 0.47, Math.min(Math.PI * 0.47, dragEuler.x));
         dragEuler.z = 0;
@@ -8188,7 +8788,8 @@ const pillVoice = document.getElementById('pill-voice');
       }
 
       interactAccumSec += dt;
-      if (interactAccumSec >= 0.033 || playerPhysics.rowingBoat !== lastInteractRowing) {
+      const interactInterval = mobileStartup ? 0.066 : 0.033;
+      if (interactAccumSec >= interactInterval || playerPhysics.rowingBoat !== lastInteractRowing) {
         interactAccumSec = 0;
         lastInteractRowing = playerPhysics.rowingBoat;
         activeCandidate = findBestInteraction();
@@ -8207,7 +8808,11 @@ const pillVoice = document.getElementById('pill-voice');
       const sprinting = _playerInputState.sprint && actualSpeed > PLAYER_CONFIG.walkSpeed * 1.08;
       const suppressHint = sprinting || isIntroAlarmBannerVisible() || mobileControls.isTouchActive();
       const showText = interactionHint.visible(suppressHint ? null : focus, performance.now());
-      reticleEl.classList.toggle('active', Boolean(focus));
+      const nextReticleActive = Boolean(focus);
+      if (nextReticleActive !== lastReticleActive) {
+        lastReticleActive = nextReticleActive;
+        reticleEl.classList.toggle('active', nextReticleActive);
+      }
       if (showText !== lastInteractShown) {
         lastInteractShown = showText;
         interactPromptEl.classList.toggle('hidden', !showText);
@@ -8246,15 +8851,27 @@ const pillVoice = document.getElementById('pill-voice');
     const py = camera.position.y;
     const pz = camera.position.z;
     camera.getWorldDirection(forwardVec);
-    const camTurnedFast = py <= 14.0 && forwardVec.dot(_lodCamDirPrev) < 0.994;
+    const camTurnDot = forwardVec.dot(_lodCamDirPrev);
+    const camTurnedFast = mobileStartup
+      ? py <= 14.0 && (camTurnDot < 0.94 || (camTurnDot < 0.985 && nowTs - lastMobileFastLodTs >= 32))
+      : py <= 14.0 && camTurnDot < 0.994;
     if (camTurnedFast) {
-      // Immediate 3D frustum sync on rapid camera turns (> ~6 deg) so edges NEVER pop-in
+      if (mobileStartup) {
+        lastMobileFastLodTs = nowTs;
+        motionUntil = nowTs + 160;
+      }
+      // Immediate 3D frustum sync on rapid camera turns so edges NEVER pop-in
       const frustum = computeLodFrustum();
       archSystem.updateDistanceLOD(px, pz, py, forwardVec.x, forwardVec.z, frustum);
       ecoSystem?.updateDistanceLOD?.(px, pz, py, forwardVec.x, forwardVec.z, frustum);
+      if (runStaggeredLod && (appleTouch || isMobileTouchGpu())) {
+        // A continuous swipe already refreshed both scene groups. Don't starve terrain.
+        if (lodStageIdx === 0) terrainSystem.updateDistanceLOD(px, pz, py, forwardVec.x, forwardVec.z);
+        lodStageIdx = (lodStageIdx + 1) % 3;
+      }
       _lodCamDirPrev.copy(forwardVec);
     } else if (runStaggeredLod) {
-      const frustum = py <= 14.0 ? computeLodFrustum() : null;
+      const frustum = lodStageIdx !== 0 && py <= 14.0 ? computeLodFrustum() : null;
       if (lodStageIdx === 0) {
         terrainSystem.updateDistanceLOD(px, pz, py, forwardVec.x, forwardVec.z);
       } else if (lodStageIdx === 1) {
@@ -8270,7 +8887,26 @@ const pillVoice = document.getElementById('pill-voice');
       if (py > 14.0) {
         ecoSystem?.streamDistantVisuals?.(true);
       } else {
-        ecoSystem?.prefetchNearPosition?.(px, pz, 56.0);
+        const prefetched = ecoSystem?.prefetchNearPosition?.(px, pz, 56.0);
+        if (mobileStartup && Array.isArray(prefetched) && prefetched.length > 0) {
+          _activeMobilePrefetchCount += prefetched.length;
+          for (let i = 0; i < prefetched.length; i++) {
+            Promise.resolve(prefetched[i])
+              .then((res) => {
+                if (!isSessionDisposed && !_unsubEcoStreamAttach) {
+                  scheduleIncrementalMobileWarmup(
+                    res?.isObject3D ? res : (ecoSystem?.root || scene)
+                  );
+                }
+              })
+              .catch((err) => {
+                console.warn('Mobile zone prefetch settled with error', err);
+              })
+              .finally(() => {
+                _activeMobilePrefetchCount = Math.max(0, _activeMobilePrefetchCount - 1);
+              });
+          }
+        }
       }
       // O(1) spatial hash surface lookup per Shared Contract #2 ('wood' | 'brick' | 'dirt', with safe boolean fallback)
       if (typeof registry.getFootstepSurfaceType === 'function') {
@@ -8361,21 +8997,21 @@ const pillVoice = document.getElementById('pill-voice');
     }
 
     let activeSobriety = localSurvivalFallback.sobriety;
+    const insideTrespass = isPlayerInsideBaKienCompound(px, pz);
+    let hiddenInBanana = false;
     if (!isStealthPaused) {
       // Leaving Nhà Ngang before examining it counts as flight. Never move the player.
       if (savingEnabled && Math.hypot(px - NHA_NGANG_WAKE_POSE.x, pz - NHA_NGANG_WAKE_POSE.z) > 9 &&
           mysteryCtrl.leaveScene()) saveProgress();
-      const insideTrespass = isPlayerInsideBaKienCompound(px, pz);
-      const hiddenInBanana = isPlayerInBananaBushZone(px, pz);
+      hiddenInBanana = isPlayerInBananaBushZone(px, pz);
       let tickRes = null;
       if (mysteryCtrl && typeof mysteryCtrl.tickSurvival === 'function') {
-        tickRes = mysteryCtrl.tickSurvival(dt, {
-          isSprinting: playerIsSprintingNow,
-          isInTrespassZone: insideTrespass,
-          isHiddenInBanana: hiddenInBanana,
-          playerStamina01: playerPhysics.stamina,
-          lanternMode: currentLanternMode,
-        });
+        survivalInput.isSprinting = playerIsSprintingNow;
+        survivalInput.isInTrespassZone = insideTrespass;
+        survivalInput.isHiddenInBanana = hiddenInBanana;
+        survivalInput.playerStamina01 = playerPhysics.stamina;
+        survivalInput.lanternMode = currentLanternMode;
+        tickRes = mysteryCtrl.tickSurvival(dt, survivalInput, survivalResult);
       } else {
         localSurvivalFallback.hoursRemaining = Math.max(
           0,
@@ -8422,7 +9058,7 @@ const pillVoice = document.getElementById('pill-voice');
       _npcBrainContext.lightningVal =
         atmosphere?.getLightningIntensity?.() ?? fogUniforms.uFogLightning?.value ?? 0;
       _npcBrainContext.watchmenAgents = ecoSystem?.npcSystem?.getWatchmenAgents?.() || null;
-      _npcBrainContext.stealthAlertLevel = stealthSystem?.getUiState?.()?.alertLevel || 'calm';
+      _npcBrainContext.stealthAlertLevel = stealthSystem?.getAlertLevel() || 'calm';
       _npcBrainContext.solvedGates = mSnap.solvedGatesSet;
       _npcBrainContext.mysteryState = mSnap;
     }
@@ -8433,6 +9069,7 @@ const pillVoice = document.getElementById('pill-voice');
       patinaPass.uniforms.uDrunkAwaken.value = drunkSway;
     }
 
+    const ecoStart = phoneProbe ? performance.now() : 0;
     ecoSystem?.update?.(
       elapsed,
       dt,
@@ -8441,6 +9078,7 @@ const pillVoice = document.getElementById('pill-voice');
         ? _npcBrainContext : null
     );
 
+    phoneProbe?.eco(ecoStart);
     _stealthPlayerState.x = px;
     _stealthPlayerState.y = py;
     _stealthPlayerState.footY = playerPhysics.footY;
@@ -8455,7 +9093,7 @@ const pillVoice = document.getElementById('pill-voice');
     _stealthPlayerState.lanternMode = currentLanternMode;
     _stealthPlayerState.lanternOn = currentLanternMode > 0;
     _stealthPlayerState.sobriety = activeSobriety;
-    _stealthPlayerState.isInsideWalledCompound = isPlayerInsideBaKienCompound(px, pz);
+    _stealthPlayerState.isInsideWalledCompound = insideTrespass;
     _stealthPlayerState.surfaceType =
       typeof cachedOnHardSurface === 'string'
         ? cachedOnHardSurface
@@ -8467,9 +9105,10 @@ const pillVoice = document.getElementById('pill-voice');
         ? registry.getPlayerShelterFactor(px, pz)
         : 0) > 0.45;
     _stealthPlayerState.isPaused = isStealthPaused;
-    stealthSystem?.update?.(dt, _stealthPlayerState);
+    // Borrow this tick's state for synchronous consumers only. Keep getUiState for snapshots.
+    const stealthFrame = stealthSystem?.update?.(dt, _stealthPlayerState);
     if (!isStealthPaused) {
-      syncStealthHudDirty(null, _npcBrainContext.mysteryState);
+      syncStealthHudDirty(stealthFrame, _npcBrainContext.mysteryState, hiddenInBanana);
     }
 
     atmosphere.update(elapsed, dt, camera.position);
@@ -8509,22 +9148,21 @@ const pillVoice = document.getElementById('pill-voice');
       const isDaytimeVillage = hourOfDay >= 6 && hourOfDay < 17;
       audio.setZoneContext?.(lastZoneId || 'cho-que', isDaytimeVillage);
 
-      const stealthUiNow = stealthSystem?.getUiState?.();
+      const stealthUiNow = stealthFrame ?? stealthSystem?.getUiState?.();
       const endingActiveId =
         isVictoryOpen() && mSnapAudio?.trial?.endingId ? mSnapAudio.trial.endingId : null;
-      audio.setMusicState?.({
-        isMenuOpen: startOverlay.classList.contains('is-boot-mode') && !startOverlay.classList.contains('hidden'),
-        isPrologue: Boolean(isPrologueActive),
-        isTrial: Boolean(isTrialOpen()),
-        endingId: endingActiveId,
-        alertLevel: stealthUiNow?.alertLevel || 'calm',
-        suspicion: Number(stealthUiNow?.maxSuspicion ?? 0),
-        isHiddenOrCrouched: Boolean(playerPhysics.isCrouched || isPlayerInBananaBushZone()),
-        nearestWatchmanDist: Number(stealthUiNow?.nearestWatchmanDist ?? 999),
-        isInsideBaKien: Boolean(isPlayerInsideBaKienCompound(px, pz)),
-        isInspectingEvidence: Boolean(reading),
-        clueProximity: clueProximityDread,
-      });
+      _musicStatePayload.isMenuOpen = startOverlay.classList.contains('is-boot-mode') && !startOverlay.classList.contains('hidden');
+      _musicStatePayload.isPrologue = Boolean(isPrologueActive);
+      _musicStatePayload.isTrial = Boolean(isTrialOpen());
+      _musicStatePayload.endingId = endingActiveId;
+      _musicStatePayload.alertLevel = stealthUiNow?.alertLevel || 'calm';
+      _musicStatePayload.suspicion = Number(stealthUiNow?.maxSuspicion ?? 0);
+      _musicStatePayload.isHiddenOrCrouched = Boolean(playerPhysics.isCrouched || (isStealthPaused ? isPlayerInBananaBushZone(px, pz) : hiddenInBanana));
+      _musicStatePayload.nearestWatchmanDist = Number(stealthUiNow?.nearestWatchmanDist ?? 999);
+      _musicStatePayload.isInsideBaKien = insideTrespass;
+      _musicStatePayload.isInspectingEvidence = Boolean(reading);
+      _musicStatePayload.clueProximity = clueProximityDread;
+      audio.setMusicState?.(_musicStatePayload);
     }
     // Swimming and rowing already have dedicated stroke timers in hybridPhysics.
     const grounded = playerPhysics.onGround && latestLocomotionMode !== 'swim' && latestLocomotionMode !== 'boat';
@@ -8532,7 +9170,7 @@ const pillVoice = document.getElementById('pill-voice');
     windUniforms.updateContact(dt, playerPhysics.x, playerPhysics.footY, playerPhysics.z,
       !isStealthPaused && grounded && !playerPhysics.standingBoat, isMobileTouchGpu());
     const isRicePaddyZone = lastZoneId === 'lo-gach-dong-lua';
-    const isLeavesZone = lastZoneId === 'xom-bac' || lastZoneId === 'xom-ngheo' || isPlayerInBananaBushZone();
+    const isLeavesZone = lastZoneId === 'xom-bac' || lastZoneId === 'xom-ngheo' || (isStealthPaused ? isPlayerInBananaBushZone(px, pz) : hiddenInBanana);
     const isGravelZone = lastZoneId === 'lo-gach';
     const stepSurface = playerPhysics.standingBoat
       ? 'wood'
@@ -8560,6 +9198,7 @@ const pillVoice = document.getElementById('pill-voice');
     );
 
     frameMobileSpeaker(dt);
+    const drawStart = phoneProbe ? performance.now() : 0;
     // Always route both `cinematic` and `light` tiers through `composer.render()` so scene materials
     // never toggle `TONE_MAPPING` #defines (eliminating the 11.65s [G] shader-recompile freeze!).
     try {
@@ -8570,6 +9209,7 @@ const pillVoice = document.getElementById('pill-voice');
         lastSceneTriangles = renderer.info.render.triangles;
       }
     } finally {
+      phoneProbe?.render(drawStart);
       if (shot.active) {
         camera.quaternion.copy(shot.player);
         camera.updateMatrixWorld();
@@ -8629,6 +9269,15 @@ const pillVoice = document.getElementById('pill-voice');
       cutsceneDread: +cutsceneDread.toFixed(3),
     }),
     stealthSystem,
+    audio,
+    voice,
+    getSpatialAudioState: () => ({
+      listenerPos: audio.getListenerPos?.() || null,
+      isVoiceSpeaking: Boolean(voice.isSpeaking?.()),
+      isVoiceMuted: Boolean(voice.isMuted?.()),
+      nearestWatchmanPos: stealthSystem?.getUiState?.()?.nearestWatchmanPos || null,
+      hasNearestWatchman: Boolean(stealthSystem?.getUiState?.()?.hasNearestWatchman),
+    }),
     getStealthState: () => ({
       ...(stealthSystem?.getUiState?.() || {}),
       stamina: +(playerPhysics.stamina ?? 1).toFixed(3),
@@ -9036,6 +9685,8 @@ const pillVoice = document.getElementById('pill-voice');
         _npcBrainContext.solvedGates = mStepSnap.solvedGatesSet;
         _npcBrainContext.mysteryState = mStepSnap;
 
+        camera.getWorldDirection(forwardVec);
+        audio.syncListener?.(camera.position, forwardVec, camera.up);
         ecoSystem?.update?.(latestSimTimeSec, dtStep, camera.position, _npcBrainContext);
 
         _stealthPlayerState.x = camera.position.x;
@@ -9067,6 +9718,7 @@ const pillVoice = document.getElementById('pill-voice');
         _stealthPlayerState.isPaused = false;
         stealthSystem?.update?.(dtStep, _stealthPlayerState);
         syncStealthHudDirty();
+        voice.updateSpatialListener?.(camera.position);
       }
       if (composer) composer.render();
       else renderer.render(scene, camera);
@@ -9084,6 +9736,8 @@ const pillVoice = document.getElementById('pill-voice');
       camera.lookAt(lookX, lookY, lookZ);
       playerPhysics.syncFromCamera(camera);
       camera.getWorldDirection(forwardVec);
+      audio.syncListener?.(camera.position, forwardVec, camera.up);
+      voice.updateSpatialListener?.(camera.position);
       const eyeFrustum = y <= 14.0 ? computeLodFrustum() : null;
       terrainSystem.updateDistanceLOD(x, z, y, forwardVec.x, forwardVec.z);
       archSystem.updateDistanceLOD(x, z, y, forwardVec.x, forwardVec.z, eyeFrustum);
@@ -9534,6 +10188,7 @@ const pillVoice = document.getElementById('pill-voice');
       };
     },
     getFrameStats: () => ({
+      gpuLost, contextLossCount,
       fps: frameMeter.fps, ...getRealRafPercentiles(), samples: rafSampleCount,
       tier: highQualityPost ? 'cinematic' : 'light', scale: dynamicResScale,
       width: canvas.width, height: canvas.height,
@@ -9757,6 +10412,14 @@ const pillVoice = document.getElementById('pill-voice');
         endX: +camera.position.x.toFixed(2),
         endZ: +camera.position.z.toFixed(2),
       };
+    },
+    setNpcPinsVisible(v) {
+      const list = ecoSystem?.npcSystem?.riggedStoryNpcs || [];
+      const vis = Boolean(v);
+      for (let i = 0; i < list.length; i++) {
+        if (list[i]?.talkPin) list[i].talkPin.visible = vis;
+      }
+      return list.length;
     },
   };
 

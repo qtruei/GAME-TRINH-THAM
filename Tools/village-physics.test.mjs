@@ -14,7 +14,22 @@ const {createWaterWake} = await import('../wwwroot/js/world/waterWake.js');
 const {createBreakableProps} = await import('../wwwroot/js/world/breakableProps.js');
 const {createPropGrip} = await import('../wwwroot/js/gameplay/propGrip.js');
 const {createSampanBoat} = await import('../wwwroot/js/world/systems/archMaterialEnhancers.js');
+const {getSampanSpawn, WATER_LEVEL_RIVER} = await import('../wwwroot/js/config/villageConfig.js');
+const {KHUNG_MAP_SKELETON} = await import('../wwwroot/js/config/khungMapSkeletonData.js');
+const {getWaterSurfaceAt} = await import('../wwwroot/js/gameplay/hybridPhysics.js');
 hooks.deregister();
+
+test('Every sampan starts with river water under the hull in all headings', () => {
+  KHUNG_MAP_SKELETON.boats.forEach((_, i) => {
+    const {x, z} = getSampanSpawn(i);
+    for (let j = 0; j < 16; j++) {
+      const angle = j * Math.PI / 8;
+      for (const r of [0, 2.1]) {
+        assert.equal(getWaterSurfaceAt(x + r*Math.sin(angle), z + r*Math.cos(angle)), WATER_LEVEL_RIVER, 'boat ' + i);
+      }
+    }
+  });
+});
 
 test('VD30: procedural and imported hulls follow the rowing axis',()=>{
   const mat=new THREE.MeshBasicMaterial();

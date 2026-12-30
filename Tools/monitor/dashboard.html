@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vũ Đại Kỳ Án · Quản trị</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1517;color:#f6f1de;font:15px/1.55 system-ui,sans-serif;--muted:#abb9b9;--gold:#eab76d;--line:#304042;--mint:#80d9b1}
+main{max-width:1220px;margin:auto;padding:36px 5%}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:26px;border-bottom:1px solid var(--line)}h1,h2,p{margin:0}h1{font:normal 38px Georgia,serif}h2{font-size:17px;font-weight:600}small,.note,label{color:var(--muted);font-size:13px}
+.brand{color:var(--gold);font-weight:700;font-size:12px;letter-spacing:.18em;margin-bottom:6px}
+button,select,input{color:inherit;background:#1f2c2f;border:1px solid #405154;border-radius:7px;padding:9px 12px;font:inherit;max-width:100%}
+button,select{cursor:pointer}button:hover,button:focus{border-color:var(--gold)}button:disabled{opacity:.55}
+nav{margin:22px 0 14px}section,article{border-radius:12px;border:1px solid var(--line);background:#152023;padding:20px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.pair{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin:14px 0}
+strong{display:block;font-size:34px;font-weight:550;line-height:1.45;font-variant-numeric:tabular-nums}
+#online,.ok{color:var(--mint)}#faults,.warn{color:#ffa18b}#banner{color:#ffb297}
+#bars{display:flex;align-items:end;height:146px;gap:4px;margin-top:18px;border-bottom:1px solid var(--line)}
+#bars div{background:var(--gold);min-width:1px;flex:1;border-radius:3px 3px 0 0}#bars div:hover{background:#ffdf9c}
+#tasks{max-height:188px;overflow:auto;margin-top:9px}#tasks div{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#tasks b{color:var(--gold);float:right;margin-left:10px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}input{flex:1;min-width:150px}.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:13px 9px;vertical-align:top;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500;white-space:nowrap}
+td:nth-child(2){min-width:210px;overflow-wrap:anywhere;max-width:420px}td:first-child,td:last-child{white-space:nowrap}
+td button{font-size:12px;padding:5px 9px}#empty{padding:32px 0;text-align:center;color:var(--muted)}
+footer{padding:16px 0;color:var(--muted);font-size:13px}#more{margin-top:16px}
+@media(max-width:800px){.grid{grid-template-columns:1fr 1fr}.pair{grid-template-columns:1fr}main{padding:22px 4%}article,section{padding:14px}h1{font-size:31px}strong{font-size:28px}}
+</style></head><body><main>
+<header><div><div class="brand">VŨ ĐẠI KỲ ÁN &nbsp; / &nbsp; QUẢN TRỊ</div><h1>Tình hình trò chơi</h1></div>
+<div class="row"><span id="last" class="note" role="status">Đang kết nối…</span><button id="refresh">↻ Làm mới</button></div></header>
+<p id="banner" role="alert"></p>
+<nav><h2>Tổng quan</h2><select id="range" aria-label="Khoảng thống kê"><option value="24">24 giờ gần đây</option><option value="168">7 ngày gần đây</option><option value="720">30 ngày gần đây</option></select></nav>
+<div class="grid">
+<article><label>Đang chơi</label><strong id="online">—</strong><small>Phiên trong 5 phút qua</small></article>
+<article><label>Lượt bắt đầu</label><strong id="starts">—</strong><small id="ends">—</small></article>
+<article><label>FPS trung bình</label><strong id="fps">—</strong><small id="low">—</small></article>
+<article><label>Lỗi ghi nhận</label><strong id="faults">—</strong><small id="packets">—</small></article>
+</div>
+<div class="pair"><section><div class="row"><h2>Lượt bắt đầu chơi</h2><small id="peak"></small></div>
+<div id="bars"></div><div class="row note"><span id="from"></span><span id="to"></span></div>
+<p class="note" id="devices"></p></section>
+<section><h2>Tiến độ và kết thúc</h2><div id="tasks"></div></section></div>
+<section><div class="row"><h2>Nhật ký lỗi</h2><small id="logCount"></small></div>
+<div class="actions"><input type="search" id="search" placeholder="Tìm thông báo hoặc mã bản dựng…" aria-label="Tìm lỗi">
+<select id="kind" aria-label="Loại lỗi"><option value="">Mọi loại lỗi</option><option value="webgl">WebGL</option><option value="js">JavaScript</option><option value="asset">Tài nguyên</option><option value="promise">Promise</option></select>
+<select id="state" aria-label="Trạng thái"><option value="">Mọi trạng thái</option><option value="open">Chưa xử lý</option><option value="done">Đã xử lý</option></select></div>
+<div class="scroll"><table><thead><tr><th>Gần nhất</th><th>Thông báo</th><th>Thiết bị</th><th>Số lần</th><th>Trạng thái</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="empty" hidden>Chưa có lỗi phù hợp.</p><button id="more" hidden>Xem thêm</button></section>
+<footer>Giờ Việt Nam · Phiên đang chơi cập nhật mỗi 30 giây. Báo cáo theo giờ, làm mới mỗi 15 phút. Lỗi được gộp theo bản dựng và thiết bị trong các bản ghi đã tải. Lỗi tái diễn sẽ mở lại.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), put=(id,t)=>$(id).textContent=t;
+const fmt=n=>n.toLocaleString('vi-VN'), stamp=t=>new Date(t).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+let report, logs=[], done={}, loading=false, lastFull=0, failed=false;
+async function api(path,body){
+  const res=await fetch('/admin/'+path,{cache:'no-store',signal:AbortSignal.timeout(10000),
+    ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  if (!res.ok) throw Error();
+  return res.status===204?null:res.json();
+}
+function unavailable(){
+  failed=true;
+  put('online','—');
+  put('banner','Không tải được dữ liệu mới. Hãy kiểm tra đăng nhập hoặc hạn mức rồi bấm Làm mới.');
+}
+function render(){
+  if(!report)return;
+  const hours=+$('range').value, width=hours===24?1:24, size=3600000*width;
+  const end=Math.floor(report.now/3600000)*3600000+3600000, start=end-hours*3600000;
+  const bins=Array(hours/width).fill(0), tasks=new Map();
+  let frames=0,samples=0,low=0,touch=0,touchFrames=0,errors=0,packets=0,starts=0,ends=0;
+  for(const h of report.history){
+    if(h.at<start||h.at>=end)continue;
+    frames+=h.frames||0;samples+=h.samples||0;low+=h.low||0;touch+=h.touch||0;touchFrames+=h.touchFrames||0;
+    errors+=h.faults||0;packets+=h.packets;
+    for(const [key,n] of Object.entries(h.events)){
+      if(key==='play/start'){starts+=n;bins[Math.floor((h.at-start)/size)]+=n;continue}
+      if(key.startsWith('ending/'))ends+=n;
+      tasks.set(key,(tasks.get(key)||0)+n);
+    }
+  }
+  const avg=(f,n)=>n?(f/n).toFixed(1):'—';
+  put('starts',fmt(starts));put('ends',fmt(ends)+' lượt kết thúc');put('fps',avg(frames,samples));
+  put('low',samples?(100*low/samples).toFixed(1)+'% mẫu dưới 25 FPS':'Chưa có mẫu');
+  put('faults',fmt(errors));put('packets',fmt(packets)+' gói thống kê');
+  put('devices','FPS trung bình · Cảm ứng '+avg(touchFrames,touch)+'  /  Chuột '+avg(frames-touchFrames,samples-touch));
+  const peak=Math.max(...bins);put('peak','Cao nhất '+peak+' / '+(width===1?'giờ':'24 giờ'));
+  put('from',stamp(start));put('to',stamp(report.now));$('bars').replaceChildren();
+  bins.forEach((n,i)=>{
+    const bar=document.createElement('div');bar.style.height=n?Math.max(2,n/peak*100)+'%':'1px';
+    bar.title=stamp(start+i*size)+' · '+n+' lượt';$('bars').append(bar);
+  });
+  $('tasks').replaceChildren();
+  for(const [key,n] of [...tasks].sort((a,b)=>b[1]-a[1])){
+    const line=document.createElement('div'),count=document.createElement('b');
+    count.textContent=fmt(n);line.append(count,key.replace('gate/','Nút thắt · ').replace('ending/','Kết thúc · ').replace('experiment/','Thí nghiệm · '));
+    $('tasks').append(line);
+  }
+  if(!tasks.size)put('tasks','Chưa có nhiệm vụ hoàn thành.');
+  renderLogs();
+}
+function renderLogs(){
+  const groups=new Map(), query=$('search').value.trim().toLowerCase();
+  for(const row of logs){
+    if(report && row.at< (Math.floor(report.now/3600000)+1-+$('range').value)*3600000)continue;
+    for(const e of row.errors){
+      const signature=[row.build,row.mobile,e.kind,e.message].join('|');
+      if(!groups.has(signature))groups.set(signature,{...row,...e,count:0});
+      groups.get(signature).count+=e.count;
+    }
+  }
+  $('rows').replaceChildren();
+  for(const [signature,g] of groups){
+    const closed=done[signature]>=g.at;
+    if(!signature.toLowerCase().includes(query)||($('kind').value&&$('kind').value!==g.kind)||
+      ($('state').value&&$('state').value!==(closed?'done':'open')))continue;
+    const tr=$('rows').insertRow();
+    tr.insertCell().textContent=stamp(g.at);
+    const info=tr.insertCell(),tag=document.createElement('small');
+    tag.textContent=g.kind.toUpperCase()+' · '+g.build;
+    info.append(tag,document.createElement('br'),g.message);
+    tr.insertCell().textContent=g.mobile?'Cảm ứng':'Chuột';tr.insertCell().textContent=fmt(g.count);
+    const action=tr.insertCell();
+    if(closed){action.textContent='Đã xử lý';action.className='ok'}
+    else{
+      const button=document.createElement('button');button.textContent='Đánh dấu đã xử lý';
+      button.onclick=async()=>{
+        button.disabled=true;
+        try{await api('resolve',{signature});done[signature]=g.at;renderLogs()}catch{button.disabled=false;unavailable()}
+      };action.append(button);
+    }
+  }
+  $('empty').hidden=!!$('rows').children.length;
+  put('logCount',$('rows').children.length+' nhóm · '+logs.length+' bản ghi đã tải');
+}
+async function loadLogs(more){
+  const data=await api('logs'+(more?'?before='+logs.at(-1).id:''));
+  logs=more?logs.concat(data.logs):data.logs;done=data.done;
+  $('more').hidden=data.logs.length<100;renderLogs();
+}
+async function refresh(full){
+  if(loading)return;
+  loading=true;$('refresh').disabled=true;
+  try{
+    const live=await api('live');
+    if(full||Date.now()-lastFull>=900000){
+      report=await api('report');await loadLogs(false);render();lastFull=Date.now();
+    }
+    put('online',fmt(live.online));put('last','Cập nhật '+stamp(Date.now()));
+    const percent=Math.floor(100*live.used/live.budget);
+    put('banner',live.used+6>live.budget?'Đã ngừng nhận log đến 07:00 giờ Việt Nam để bảo toàn hạn mức.':
+      percent>=75?'Cảnh báo lượng log cao · Đã dùng '+percent+'% ngân sách thống kê hôm nay.':'');
+    failed=false;
+  }catch{unavailable()}finally{loading=false;$('refresh').disabled=false}
+}
+$('more').onclick=async()=>{ $('more').disabled=true;try{await loadLogs(true)}catch{unavailable()}finally{$('more').disabled=false} };
+$('refresh').onclick=()=>refresh(true);$('range').onchange=render;
+for(const key of ['search','kind','state'])$(key).oninput=renderLogs;
+refresh(true);setInterval(()=>{if(!document.hidden&&!failed)refresh(false)},30000);
+</script></body></html>

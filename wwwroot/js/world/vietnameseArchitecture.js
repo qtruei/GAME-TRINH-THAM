@@ -7,6 +7,7 @@ import { createBreakableProps } from './breakableProps.js';
 import {
   ZONES,
   RIVER_SAMPLES,
+  getSampanSpawn,
   VILLAGE_PONDS,
   WATER_LEVEL_RIVER,
   WATER_LEVEL_POND,
@@ -624,6 +625,10 @@ export async function buildVietnameseArchitecture(
   const _archLodBox = new THREE.Box3();
   const _archMeshBox = new THREE.Box3();
   const _archLodSize = new THREE.Vector3();
+  const isCoarseMobileArch = Boolean(assetManager?.isCoarseMobile);
+  let shadowCastingEnabled = true;
+  let distantHallGroup = null;
+  let distantHallLodEntry = null;
   let deferredPromise = null;
   let startDeferredStreamFn = null;
   let streamDistantHall = null;
@@ -670,7 +675,9 @@ export async function buildVietnameseArchitecture(
     installVisibilityGatedMatrixWorld(grp);
     const effGroundVis = Math.min(maxVisDist, 44.0);
     const isMicro = maxVisDist <= 28.0;
-    shadowLodGroups.push({
+    const initRadius = isMicro ? 1.5 : 9.5;
+    const initNearSafe = 3.0 + initRadius;
+    const entryRec = {
       grp,
       x,
       z,
@@ -680,8 +687,10 @@ export async function buildVietnameseArchitecture(
       maxVisDistSq: effGroundVis * effGroundVis,
       isMicroProp: isMicro,
       isSubHorizon: null,
-      horizRadius: isMicro ? 1.5 : 9.5,
+      horizRadius: initRadius,
       horizon25mVisSq: effGroundVis * effGroundVis,
+      frustumNearSq: initNearSafe * initNearSafe,
+      frustumRadius: initRadius + 2.6,
       hasExplicitAerial: aerialMaxDist !== null,
       aerialMaxDistSq:
         aerialMaxDist === null
@@ -694,7 +703,9 @@ export async function buildVietnameseArchitecture(
       entry,
       meshes: null,
       trackedChildren: -1,
-    });
+    };
+    shadowLodGroups.push(entryRec);
+    return entryRec;
   }
 
   function ensureShadowGroupBounds(s) {
@@ -758,6 +769,11 @@ export async function buildVietnameseArchitecture(
       const h25Dist = Math.min(s.maxVisDist, 25.0 + s.horizRadius);
       s.horizon25mVisSq = h25Dist * h25Dist;
     }
+    // Reuse the same margins across camera turns until the group bounds change.
+    const radius = s.boundRadius ?? s.horizRadius;
+    const nearSafe = 3.0 + radius;
+    s.frustumNearSq = nearSafe * nearSafe;
+    s.frustumRadius = radius + 2.6;
   }
 
   function getShadowGroupAerialLimitSq(s) {
@@ -966,7 +982,7 @@ export async function buildVietnameseArchitecture(
     startDeferredStreamFn = (deferHall) => {
       if (deferredPromise) return deferredPromise;
       deferredPromise = (async () => {
-        async function loadHero([key, url]) {
+        async function loadHero([key, url], late = false) {
           try {
             const gltf = await assetManager.loadCustomModel(url);
             if (gltf?.scene) {
@@ -977,7 +993,23 @@ export async function buildVietnameseArchitecture(
               for (const [k, cb] of pendingHeroCallbacks) {
                 if (k === key) cb(gltf.scene);
               }
-              freezeStaticArchTree(root);
+              // Late-streamed distant hall on mobile: bind fog, freeze ONLY the hall subtree
+              // (avoiding two full-map root.updateMatrixWorld(true) traversals mid-gameplay),
+              // and precompute its LOD bounds off the hot camera-turn path.
+              if (late && key === 'dinhLang' && distantHallGroup) {
+                bindVolumetricFogToScene(distantHallGroup);
+                freezeStaticArchTree(distantHallGroup);
+                if (distantHallLodEntry) {
+                  ensureShadowGroupBounds(distantHallLodEntry);
+                  if (!shadowCastingEnabled) {
+                    distantHallLodEntry.lastShadow = false;
+                    syncShadowGroupCast(distantHallLodEntry, false);
+                  }
+                }
+              } else if (late || !assetManager.isCoarseMobile) {
+                // Blocking buildings share the final traversal after prop placement.
+                freezeStaticArchTree(root);
+              }
             }
           } catch (err) {
             console.warn(`[VietnameseArchitecture] Deferred landmark warning (${url}):`, err);
@@ -985,15 +1017,22 @@ export async function buildVietnameseArchitecture(
         }
         // The hall is 81 m from the opening. Its physical walls are registered
         // synchronously. Keep walkable meshes and the two nearby buildings blocking.
-        await Promise.all(deferredHeroSpecs.map(spec => {
+        const buildingsReady = Promise.all(deferredHeroSpecs.map(spec => {
           if (deferHall && spec[0] === 'dinhLang') {
             let distantHallPromise = null;
-            streamDistantHall = () => (distantHallPromise ||= loadHero(spec));
+            streamDistantHall = () => (distantHallPromise ||= loadHero(spec, true));
             return;
           }
           return loadHero(spec);
         }));
 
+        if (assetManager.isCoarseMobile) {
+          // Decode into the shared cache behind priority-1 actors. Attach only
+          // after the buildings have registered their anchors.
+          void Promise.allSettled(protoSpecs.map(([, file]) =>
+            assetManager.loadGLTF(file, { priority: 2 })));
+        }
+        await buildingsReady;
         await Promise.allSettled(
           protoSpecs.map(async ([key, file, h]) => {
             try {
@@ -2513,12 +2552,9 @@ export async function buildVietnameseArchitecture(
     }
 
     // 14 Đò Nan Neo Dọc Lòng Sông Châu Giang (Cách Mép Bến Đá Mới Thông Thoáng & Nằm Gọn Trong Biên Thung Lũng)!
-    KHUNG_MAP_SKELETON.boats.forEach((bSpec, idx) => {
+    KHUNG_MAP_SKELETON.boats.forEach((_, idx) => {
       const boatId = `arch:do-nan-${idx}`;
-      let bx = idx === 4 ? -48.2 : idx === 8 ? -9.8 : bSpec.x;
-      let bz = idx === 4 ? 46.5 : idx === 8 ? 66.8 : bSpec.z;
-      bx = Math.max(-92.0, Math.min(88.0, bx));
-      bz = Math.max(-72.0, Math.min(75.5, bz));
+      const { x: bx, z: bz } = getSampanSpawn(idx);
       const { flowYaw } = getNearestRiverTangentYaw(bx, bz);
       const boatY = WATER_LEVEL_RIVER + 0.05;
       const b = createSampanBoat(
@@ -5507,10 +5543,11 @@ export async function buildVietnameseArchitecture(
     dinh.scale.setScalar(dinhScale);
     root.add(dinh);
 
+    distantHallGroup = dinh;
     whenHeroReady('dinhLang', (proto) => {
       dinh.add(proto.clone(true));
     });
-    registerShadowLodGroup(dinh, dinhWX, dinhWZ, 68, 84, null, Infinity);
+    distantHallLodEntry = registerShadowLodGroup(dinh, dinhWX, dinhWZ, 68, 84, null, Infinity);
     addContactAoDecal(dinh, 16.8, 16.2, 0.015, 0.52);
 
     whenProtoReady('palaceLantern', (pLantern) => {
@@ -7773,9 +7810,11 @@ export async function buildVietnameseArchitecture(
     // Ground 1:1 mode (`camY <= 14`): squared-distance checks + horizon-safe 25m sub-horizon cull + 2D behind-camera frustum cull
     const useHorizon25m = camY <= 9.5 && PERF_LOD_CONFIG.horizonSafe25mCull !== false;
     const hasFrustumDir = useHorizon25m && camDirX * camDirX + camDirZ * camDirZ > 0.5;
-    const waresLimit = PERF_LOD_CONFIG.marketWaresMaxDist;
+    const waresLimit = isCoarseMobileArch
+      ? Math.min(PERF_LOD_CONFIG.marketWaresMaxDist, 12.0)
+      : PERF_LOD_CONFIG.marketWaresMaxDist;
     const waresLimitSq = waresLimit * waresLimit;
-    const waresHorizonCapSq = 26.8 * 26.8;
+    const waresHorizonCapSq = isCoarseMobileArch ? 18.5 * 18.5 : 26.8 * 26.8;
     for (let i = 0; i < marketWaresGroups.length; i++) {
       const m = marketWaresGroups[i];
       const px = m.parent ? m.parent.position.x : m.x;
@@ -7813,7 +7852,9 @@ export async function buildVietnameseArchitecture(
       if (r.visible !== vis) r.visible = vis;
     }
 
-    const lampMeshLimSq = useHorizon25m ? 655.36 : 784.0; // 25.6m vs 28.0m
+    const lampMeshLimSq = isCoarseMobileArch
+      ? (useHorizon25m ? 324.0 : 484.0) // 18.0m vs 22.0m on mobile (glow halo stays unaffected)
+      : (useHorizon25m ? 655.36 : 784.0); // 25.6m vs 28.0m on desktop
     for (let i = 0; i < lampBodyLodList.length; i++) {
       const lb = lampBodyLodList[i];
       const dx = camX - lb.x;
@@ -7830,6 +7871,9 @@ export async function buildVietnameseArchitecture(
       if (lb.body.visible !== vis) lb.body.visible = vis;
     }
 
+    // On mobile, cap lazy bounding-box computation per LOD tick so first approach
+    // into Phố Chợ never spikes with 20+ simultaneous updateMatrixWorld(true) traversals.
+    let boundsBudget = isCoarseMobileArch ? 4 : Infinity;
     for (let i = 0; i < shadowLodGroups.length; i++) {
       const s = shadowLodGroups[i];
       if (s.entry?.deleted) {
@@ -7842,19 +7886,22 @@ export async function buildVietnameseArchitecture(
       const dz = camZ - ez;
       const dSq = dx * dx + dz * dz;
       // No horizon or behind-camera check can exceed the hard range.
-      if (dSq <= s.maxVisDistSq) ensureShadowGroupBounds(s);
+      if (dSq <= s.maxVisDistSq && (s.isSubHorizon === null || s.extentChildren !== s.grp.children.length)) {
+        if (boundsBudget > 0) {
+          ensureShadowGroupBounds(s);
+          boundsBudget--;
+        }
+      }
       const visLimSq = useHorizon25m && s.isSubHorizon ? s.horizon25mVisSq : s.maxVisDistSq;
       let vis = dSq <= visLimSq;
       if (vis && frustum) {
-        const bRad = s.boundRadius ?? s.horizRadius;
-        const nearSafe = 3.0 + bRad;
-        if (dSq > nearSafe * nearSafe) {
+        if (dSq > s.frustumNearSq) {
           _archCullSphere.center.set(
             ex + (s.centerOffX || 0),
             s.centerY ?? 2.2,
             ez + (s.centerOffZ || 0)
           );
-          _archCullSphere.radius = bRad + 2.6;
+          _archCullSphere.radius = s.frustumRadius;
           if (!frustum.intersectsSphere(_archCullSphere)) {
             vis = false;
           }
@@ -7867,10 +7914,29 @@ export async function buildVietnameseArchitecture(
         }
       }
       if (s.grp.visible !== vis) s.grp.visible = vis;
-      const shd = vis && s.maxShadowDistSq > 0 && dSq <= s.maxShadowDistSq;
-      if (s.lastShadow !== shd) {
-        s.lastShadow = shd;
-        syncShadowGroupCast(s, shd);
+      if (shadowCastingEnabled) {
+        const shd = vis && s.maxShadowDistSq > 0 && dSq <= s.maxShadowDistSq;
+        if (s.lastShadow !== shd) {
+          s.lastShadow = shd;
+          syncShadowGroupCast(s, shd);
+        }
+      }
+    }
+  }
+
+  function setShadowCastingEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (next === shadowCastingEnabled) return;
+    shadowCastingEnabled = next;
+    for (let i = 0; i < shadowLodGroups.length; i++) {
+      const s = shadowLodGroups[i];
+      if (!next) {
+        if (s.lastShadow !== false) {
+          s.lastShadow = false;
+          syncShadowGroupCast(s, false);
+        }
+      } else {
+        s.lastShadow = null;
       }
     }
   }
@@ -7880,6 +7946,8 @@ export async function buildVietnameseArchitecture(
     breakables,
     startDeferredStream: (deferHall = false) => startDeferredStreamFn?.(deferHall) ?? Promise.resolve(),
     streamDistantHall: () => streamDistantHall?.(),
+    getDistantHallGroup: () => distantHallGroup,
+    setShadowCastingEnabled,
     updateDistanceLOD,
     spawnArchitecturePrefab: wrappedSpawnArchitecturePrefab,
     syncKilnCrimeWall: (pinnedIds, solvedGateIds) => syncKilnCrimeWall(pinnedIds, solvedGateIds),

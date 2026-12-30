@@ -1,0 +1,19 @@
+-- Milliseconds plus a random suffix form the time-range key, with no secondary index.
+CREATE TABLE IF NOT EXISTS pulses (
+  id INTEGER PRIMARY KEY, sid TEXT NOT NULL, mobile INTEGER NOT NULL,
+  fps INTEGER NOT NULL, samples INTEGER NOT NULL, low INTEGER NOT NULL,
+  events TEXT NOT NULL, faults INTEGER NOT NULL, build TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS incidents (
+  id INTEGER PRIMARY KEY, mobile INTEGER NOT NULL, build TEXT NOT NULL, errors TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resolved (signature TEXT PRIMARY KEY, until_ms INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS hours (
+  id INTEGER PRIMARY KEY, summary TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stream_state (
+  sid TEXT PRIMARY KEY, seq INTEGER NOT NULL, seen INTEGER NOT NULL, receipt TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS write_budget (
+  utc_day INTEGER PRIMARY KEY, used INTEGER NOT NULL
+);

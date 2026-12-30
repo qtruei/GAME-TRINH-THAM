@@ -147,6 +147,488 @@ function getShorePoint(sampleIdx, sideSign, bankMargin = 3.8) {
   };
 }
 
+export function createVisualStreamScheduler({
+  touchStream = false,
+  opening = null,
+  nearX = 15,
+  nearZ = 58,
+  assetManager = null,
+  onProgress = null,
+  onAttachResult = null,
+  maxConcurrentDesktop = 6,
+  streamFrameBudgetMs = 6.0,
+  mobileInterJobFrames = 2,
+  mobilePrefetchHysteresisM = 3.0,
+  mobileFrameDropThresholdMs = 28.0,
+} = {}) {
+  const tasks = [];
+  let paceVisuals = false;
+  const distantActors = [];
+  const zoneDeferredVisuals = [];
+  const loadQueue = [];
+  const streamAttachListeners = new Set();
+
+  let initialVisualStream = null;
+  let allVisualStream = null;
+  let completed = 0;
+  let activeLoads = 0;
+  let disposed = false;
+  let sliceWindowStart = 0;
+  let streamFocusX = nearX;
+  let streamFocusZ = nearZ;
+  let ensureZoneLoadedInFlight = 0;
+  let streamAttachVersion = 0;
+
+  let lastPrefetchX;
+  let lastPrefetchZ;
+  let lastPrefetchRadius;
+
+  // Separate deferred factory starts and scene attachments across frames. Independent
+  // timers can resume several cached GLBs together and stall a touch camera turn.
+  const visualSteps = [];
+  let visualStepRafId = 0;
+  let lastVisualRafTime = 0;
+  let visualStepSkipCount = 0;
+  let pumpCooldownRafId = 0;
+  let pumpTimerId = 0;
+
+  function setFocusPosition(px, pz) {
+    if (Number.isFinite(px) && Number.isFinite(pz)) {
+      streamFocusX = px;
+      streamFocusZ = pz;
+    }
+  }
+
+  function enableMobilePacing() {
+    if (!touchStream) return;
+    if (!paceVisuals) {
+      paceVisuals = true;
+    }
+    assetManager?.setMobileLivePacing?.(true);
+  }
+
+  function computeEntryFocusDistSq(entry, fx, fz) {
+    const pts = entry.pts;
+    if (pts && pts.length >= 2) {
+      let minDSq = Infinity;
+      for (let p = 0; p < pts.length; p += 2) {
+        const dx = pts[p] - fx;
+        const dz = pts[p + 1] - fz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDSq) minDSq = dSq;
+      }
+      return minDSq;
+    }
+    if (Number.isFinite(entry.x) && Number.isFinite(entry.z)) {
+      const dx = entry.x - fx;
+      const dz = entry.z - fz;
+      return dx * dx + dz * dz;
+    }
+    return entry.sortDistSq;
+  }
+
+  function dequeueNextJob() {
+    if (!paceVisuals || loadQueue.length <= 1) {
+      return loadQueue.shift();
+    }
+    let bestIdx = 0;
+    let bestPriority = loadQueue[0].priority;
+    let bestDistSq = computeEntryFocusDistSq(loadQueue[0], streamFocusX, streamFocusZ);
+    for (let i = 1; i < loadQueue.length; i++) {
+      const cand = loadQueue[i];
+      if (cand.priority && !bestPriority) {
+        bestIdx = i;
+        bestPriority = true;
+        bestDistSq = computeEntryFocusDistSq(cand, streamFocusX, streamFocusZ);
+      } else if (cand.priority === bestPriority) {
+        const dSq = computeEntryFocusDistSq(cand, streamFocusX, streamFocusZ);
+        if (dSq < bestDistSq) {
+          bestIdx = i;
+          bestDistSq = dSq;
+        }
+      }
+    }
+    return loadQueue.splice(bestIdx, 1)[0];
+  }
+
+  function releaseVisualStep(now) {
+    visualStepRafId = 0;
+    if (disposed) return;
+    const ts = typeof now === 'number' ? now : typeof performance !== 'undefined' ? performance.now() : 0;
+    if (
+      paceVisuals &&
+      ensureZoneLoadedInFlight === 0 &&
+      lastVisualRafTime > 0 &&
+      ts - lastVisualRafTime > mobileFrameDropThresholdMs &&
+      ts - lastVisualRafTime < 250 &&
+      visualStepSkipCount < 2
+    ) {
+      visualStepSkipCount++;
+      lastVisualRafTime = ts;
+      visualStepRafId = requestAnimationFrame(releaseVisualStep);
+      return;
+    }
+    visualStepSkipCount = 0;
+    const resume = visualSteps.shift();
+    if (visualSteps.length > 0 && !disposed) {
+      lastVisualRafTime = ts;
+      visualStepRafId = requestAnimationFrame(releaseVisualStep);
+    } else {
+      lastVisualRafTime = 0;
+    }
+    if (resume) resume();
+  }
+
+  function yieldToFrameBudget() {
+    if (disposed) return Promise.resolve();
+    if (paceVisuals && typeof requestAnimationFrame === 'function') {
+      return new Promise((resolve) => {
+        if (visualSteps.push(resolve) === 1 && !visualStepRafId) {
+          visualStepRafId = requestAnimationFrame(releaseVisualStep);
+        }
+      });
+    }
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (now - sliceWindowStart <= streamFrameBudgetMs) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        sliceWindowStart = typeof performance !== 'undefined' ? performance.now() : 0;
+        resolve();
+      }, 8);
+    });
+  }
+
+  function scheduleNextPump() {
+    if (disposed || loadQueue.length === 0) return;
+    if (paceVisuals && typeof requestAnimationFrame === 'function') {
+      if (pumpCooldownRafId) return;
+      let remainingFrames = ensureZoneLoadedInFlight > 0 ? 1 : Math.max(1, mobileInterJobFrames);
+      const tick = (now) => {
+        pumpCooldownRafId = 0;
+        if (disposed) return;
+        if (typeof now === 'number') lastVisualRafTime = now;
+        remainingFrames--;
+        if (remainingFrames > 0) {
+          pumpCooldownRafId = requestAnimationFrame(tick);
+        } else {
+          pumpStreamQueue();
+        }
+      };
+      pumpCooldownRafId = requestAnimationFrame(tick);
+      return;
+    }
+    if (pumpTimerId) return;
+    pumpTimerId = setTimeout(() => {
+      pumpTimerId = 0;
+      pumpStreamQueue();
+    }, 4);
+  }
+
+  function pumpStreamQueue() {
+    if (disposed) return;
+    // Strictly 1 active deferred GLB at a time during live mobile gameplay to prevent
+    // concurrent decode/attach bursts & peak RAM spikes while Desktop PC keeps 6.
+    const limit = paceVisuals ? 1 : maxConcurrentDesktop;
+    while (activeLoads < limit && loadQueue.length > 0) {
+      const job = dequeueNextJob();
+      if (!job) break;
+      activeLoads++;
+      yieldToFrameBudget()
+        .then(() => (disposed ? null : job.factory()))
+        .then(async (res) => {
+          if (disposed) {
+            job.resolve(null);
+            return;
+          }
+          // Wait for mobile time-sliced texture uploads (1/frame) before attaching so
+          // newly visible Phố Chợ meshes never trigger synchronous multi-texture stalls in render().
+          if (paceVisuals && assetManager && typeof assetManager.waitForTextureUploads === 'function') {
+            await assetManager.waitForTextureUploads();
+          }
+          await yieldToFrameBudget();
+          if (disposed) {
+            job.resolve(null);
+            return;
+          }
+          if (onAttachResult) {
+            onAttachResult(res, { paceVisuals, job });
+          }
+          const attachedObj = res?.isObject3D
+            ? res
+            : job.holder?.isObject3D
+              ? job.holder
+              : job.holder || null;
+          if (paceVisuals && attachedObj && res !== undefined) {
+            streamAttachVersion++;
+            if (streamAttachListeners.size > 0) {
+              const payload = {
+                object: attachedObj,
+                bundleKey: res?.userData?.instancedBundle?.bundleKey || null,
+                entityId: job.entityId || null,
+                version: streamAttachVersion,
+              };
+              for (const fn of streamAttachListeners) {
+                try {
+                  fn(payload);
+                } catch (err) {
+                  console.warn('[EcosystemBuilder] onStreamAttach listener error:', err);
+                }
+              }
+            }
+          }
+          job.resolve(res);
+        })
+        .catch((err) => {
+          console.warn('[EcosystemBuilder] Non-fatal asset load warning:', err);
+          job.resolve(null);
+        })
+        .finally(() => {
+          completed++;
+          activeLoads--;
+          if (onProgress && !initialVisualStream) onProgress(completed, tasks.length);
+          scheduleNextPump();
+        });
+    }
+  }
+
+  const track = (promiseOrFactory, priority = false, sortDistSq = 1e9, spatialMeta = null, deferPump = false) => {
+    const factory = typeof promiseOrFactory === 'function' ? promiseOrFactory : () => promiseOrFactory;
+    const wrapped = new Promise((resolve) => {
+      const entry = {
+        factory,
+        resolve,
+        priority: Boolean(priority),
+        sortDistSq,
+        x: spatialMeta?.x,
+        z: spatialMeta?.z,
+        pts: spatialMeta?.pts || null,
+        holder: spatialMeta?.holder || null,
+        entityId: spatialMeta?.entityId || null,
+      };
+      if (priority) loadQueue.unshift(entry);
+      else loadQueue.push(entry);
+    });
+    tasks.push(wrapped);
+    if (!deferPump) pumpStreamQueue();
+    return wrapped;
+  };
+
+  // Only postpone visual factories. Physics, interactive props, overrides,
+  // cutscene actors and the complete opening neighbourhood stay on the critical path.
+  function trackVisual(factory, priority, distanceSq, optional = false, zoneMeta = null, worldPos = null) {
+    if (opening && optional && (zoneMeta?.aerialOnly || distanceSq > 48 ** 2)) {
+      if (zoneMeta) {
+        zoneDeferredVisuals.push({
+          key: zoneMeta.key || '',
+          factory,
+          distanceSq,
+          pts: zoneMeta.pts || null,
+          aerialOnly: Boolean(zoneMeta.aerialOnly),
+          started: false,
+          promise: null,
+        });
+      } else {
+        distantActors.push({
+          factory,
+          priority,
+          distanceSq,
+          x: worldPos?.x,
+          z: worldPos?.z,
+          holder: worldPos?.holder || null,
+          entityId: worldPos?.entityId || null,
+        });
+      }
+    } else {
+      track(factory, priority, distanceSq, worldPos);
+    }
+  }
+
+  function trackActor(factory, priority, holder, entityId) {
+    const dist = (holder.position.x - nearX) ** 2 + (holder.position.z - nearZ) ** 2;
+    trackVisual(factory, priority, dist, !opening?.overrides?.[entityId], null, {
+      x: holder.position.x,
+      z: holder.position.z,
+      holder,
+      entityId,
+    });
+  }
+
+  function startDeferredZoneJob(job, sortDistSq = 0, deferPump = false) {
+    if (job.started) return job.promise;
+    enableMobilePacing();
+    job.started = true;
+    job.promise = track(job.factory, false, sortDistSq, { pts: job.pts }, deferPump);
+    return job.promise;
+  }
+
+  function prefetchNearPosition(px, pz, radius = 56.0, pendingOnly = false) {
+    setFocusPosition(px, pz);
+    if (zoneDeferredVisuals.length === 0) return [];
+    const rSq = radius * radius;
+    const candidates = [];
+    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
+      const job = zoneDeferredVisuals[i];
+      if (job.aerialOnly || (pendingOnly && job.started)) continue;
+      const pts = job.pts;
+      if (!pts || pts.length < 2) continue;
+      let minDSq = Infinity;
+      for (let p = 0; p < pts.length; p += 2) {
+        const dx = pts[p] - px;
+        const dz = pts[p + 1] - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDSq) {
+          minDSq = dSq;
+        }
+      }
+      if (minDSq <= rSq) {
+        candidates.push({ job, minDSq });
+      }
+    }
+    if (candidates.length > 1) {
+      candidates.sort((a, b) => a.minDSq - b.minDSq);
+    }
+    const matched = [];
+    for (let i = 0; i < candidates.length; i++) {
+      matched.push(startDeferredZoneJob(candidates[i].job, candidates[i].minDSq, true));
+    }
+    if (matched.length > 0) pumpStreamQueue();
+    return matched;
+  }
+
+  // All zones are registered before gameplay and started jobs never reset.
+  // Explicit ensureZoneLoaded calls still need the promises of in-flight jobs.
+  const hysteresisSq = mobilePrefetchHysteresisM * mobilePrefetchHysteresisM;
+  function prefetchMobilePosition(px, pz, radius = 56.0) {
+    setFocusPosition(px, pz);
+    if (lastPrefetchX !== undefined && radius === lastPrefetchRadius) {
+      const dx = px - lastPrefetchX;
+      const dz = pz - lastPrefetchZ;
+      if (dx * dx + dz * dz < hysteresisSq) return [];
+    }
+    lastPrefetchX = px;
+    lastPrefetchZ = pz;
+    lastPrefetchRadius = radius;
+    return prefetchNearPosition(px, pz, radius, true);
+  }
+
+  function ensureZoneLoaded(px, pz, radius = 58.0) {
+    const matched = prefetchNearPosition(px, pz, radius, false);
+    if (matched.length === 0) return Promise.resolve();
+    ensureZoneLoadedInFlight++;
+    return Promise.allSettled(matched).finally(() => {
+      ensureZoneLoadedInFlight = Math.max(0, ensureZoneLoadedInFlight - 1);
+    });
+  }
+
+  function streamDistantVisuals(includeAllZones = false) {
+    if (!initialVisualStream) {
+      enableMobilePacing();
+      const offset = tasks.length;
+      distantActors.sort((a, b) => a.distanceSq - b.distanceSq);
+      for (const job of distantActors) {
+        track(
+          job.factory,
+          false,
+          job.distanceSq,
+          { x: job.x, z: job.z, holder: job.holder, entityId: job.entityId },
+          true
+        );
+      }
+      distantActors.length = 0;
+      const initialZonePromises = prefetchNearPosition(nearX, nearZ, 58.0);
+      pumpStreamQueue();
+      initialVisualStream = Promise.allSettled([
+        ...tasks.slice(offset),
+        ...initialZonePromises,
+      ]);
+    }
+    if (!includeAllZones) return initialVisualStream;
+    if (allVisualStream) return allVisualStream;
+    const pending = [initialVisualStream];
+    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
+      const job = zoneDeferredVisuals[i];
+      pending.push(startDeferredZoneJob(job, job.distanceSq));
+    }
+    return (allVisualStream = Promise.allSettled(pending));
+  }
+
+  function getStreamStats() {
+    let loadedDeferred = 0;
+    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
+      if (zoneDeferredVisuals[i].started) loadedDeferred++;
+    }
+    return {
+      totalDeferredBundles: zoneDeferredVisuals.length,
+      startedDeferredBundles: loadedDeferred,
+      pendingDeferredBundles: zoneDeferredVisuals.length - loadedDeferred,
+      activeLoads,
+      queuedLoads: loadQueue.length,
+      completedLoads: completed,
+      totalTasks: tasks.length,
+      isStreaming: activeLoads > 0 || loadQueue.length > 0,
+      streamAttachVersion,
+    };
+  }
+
+  function onStreamAttach(listener) {
+    if (typeof listener !== 'function') return () => {};
+    streamAttachListeners.add(listener);
+    return () => {
+      streamAttachListeners.delete(listener);
+    };
+  }
+
+  function sortInitialQueue() {
+    loadQueue.sort((a, b) => {
+      if (a.priority !== b.priority) return a.priority ? -1 : 1;
+      return a.sortDistSq - b.sortDistSq;
+    });
+  }
+
+  function dispose() {
+    disposed = true;
+    if (visualStepRafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(visualStepRafId);
+      visualStepRafId = 0;
+    }
+    if (pumpCooldownRafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pumpCooldownRafId);
+      pumpCooldownRafId = 0;
+    }
+    if (pumpTimerId) {
+      clearTimeout(pumpTimerId);
+      pumpTimerId = 0;
+    }
+    while (visualSteps.length > 0) {
+      const fn = visualSteps.shift();
+      fn();
+    }
+    while (loadQueue.length > 0) {
+      const entry = loadQueue.shift();
+      entry.resolve(null);
+    }
+    streamAttachListeners.clear();
+  }
+
+  return {
+    tasks,
+    track,
+    trackVisual,
+    trackActor,
+    streamDistantVisuals,
+    prefetchNearPosition: touchStream ? prefetchMobilePosition : prefetchNearPosition,
+    prefetchMobilePosition,
+    ensureZoneLoaded,
+    getStreamStats,
+    onStreamAttach,
+    setFocusPosition,
+    sortInitialQueue,
+    dispose,
+  };
+}
+
 /**
  * Applies all 52 `.glb` landscape & ecological assets from `/asset/` onto the exact 1:1
  * `Lang_Vu_Dai_Reality` structural skeleton (`khung map/Lang_Vu_Dai_Reality.blend1` & `khung map/image.png`).
@@ -206,228 +688,283 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
   const groundcoverWindHook = (mat, geometry) => enableWindSway(mat, 0.028, 0.20, geometry);
   const shrubWindHook = (mat, geometry) => enableWindSway(mat, 0.028, 0.20, geometry, .48);
 
-  const tasks = [];
-  const distantActors = [];
-  const zoneDeferredVisuals = [];
+  const touchStream = Boolean(globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
   const nearX = opening?.x ?? 15;
   const nearZ = opening?.z ?? 58;
-  // Only postpone visual factories. Physics, interactive props, overrides,
-  // cutscene actors and the complete opening neighbourhood stay on the critical path.
-  function trackVisual(factory, priority, distanceSq, optional = false, zoneMeta = null) {
-    if (opening && optional && (zoneMeta?.aerialOnly || distanceSq > 48 ** 2)) {
-      if (zoneMeta) {
-        zoneDeferredVisuals.push({
-          key: zoneMeta.key || '',
-          factory,
-          distanceSq,
-          pts: zoneMeta.pts || null,
-          aerialOnly: Boolean(zoneMeta.aerialOnly),
-          started: false,
-          promise: null,
-        });
-      } else {
-        distantActors.push({ factory, priority, distanceSq });
-      }
-    } else {
-      track(factory, priority, distanceSq);
-    }
-  }
-  function trackActor(factory, priority, holder, entityId) {
-    const dist = (holder.position.x - nearX) ** 2 + (holder.position.z - nearZ) ** 2;
-    trackVisual(factory, priority, dist, !opening?.overrides?.[entityId]);
-  }
-  function startDeferredZoneJob(job, sortDistSq = 0) {
-    if (job.started) return job.promise;
-    job.started = true;
-    const idx = tasks.length;
-    track(job.factory, false, sortDistSq);
-    job.promise = tasks[idx] || Promise.resolve();
-    return job.promise;
-  }
-  function prefetchNearPosition(px, pz, radius = 56.0) {
-    if (zoneDeferredVisuals.length === 0) return [];
-    const rSq = radius * radius;
-    const matched = [];
-    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
-      const job = zoneDeferredVisuals[i];
-      if (job.aerialOnly) continue;
-      const pts = job.pts;
-      if (!pts || pts.length < 2) continue;
-      let minDSq = Infinity;
-      for (let p = 0; p < pts.length; p += 2) {
-        const dx = pts[p] - px;
-        const dz = pts[p + 1] - pz;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < minDSq) {
-          minDSq = dSq;
-          if (dSq <= rSq) break;
-        }
-      }
-      if (minDSq <= rSq) {
-        matched.push(startDeferredZoneJob(job, minDSq));
-      }
-    }
-    return matched;
-  }
-  function ensureZoneLoaded(px, pz, radius = 58.0) {
-    const matched = prefetchNearPosition(px, pz, radius);
-    return matched.length > 0 ? Promise.allSettled(matched) : Promise.resolve();
-  }
-  let initialVisualStream;
-  let allVisualStream;
-  function streamDistantVisuals(includeAllZones = false) {
-    if (!initialVisualStream) {
-      const offset = tasks.length;
-      distantActors.sort((a, b) => a.distanceSq - b.distanceSq);
-      for (const job of distantActors) track(job.factory, false, job.distanceSq);
-      distantActors.length = 0;
-      const initialZonePromises = prefetchNearPosition(nearX, nearZ, 58.0);
-      initialVisualStream = Promise.allSettled([
-        ...tasks.slice(offset),
-        ...initialZonePromises,
-      ]);
-    }
-    if (!includeAllZones) return initialVisualStream;
-    if (allVisualStream) return allVisualStream;
-    const pending = [initialVisualStream];
-    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
-      const job = zoneDeferredVisuals[i];
-      pending.push(startDeferredZoneJob(job, job.distanceSq));
-    }
-    return (allVisualStream = Promise.allSettled(pending));
-  }
-  function getStreamStats() {
-    let loadedDeferred = 0;
-    for (let i = 0; i < zoneDeferredVisuals.length; i++) {
-      if (zoneDeferredVisuals[i].started) loadedDeferred++;
-    }
-    return {
-      totalDeferredBundles: zoneDeferredVisuals.length,
-      startedDeferredBundles: loadedDeferred,
-      pendingDeferredBundles: zoneDeferredVisuals.length - loadedDeferred,
-    };
-  }
-  let completed = 0;
-  let activeLoads = 0;
-  const loadQueue = [];
-  const MAX_CONCURRENT_STREAM = 6;
-  const STREAM_FRAME_BUDGET_MS = 6.0;
-  let sliceWindowStart = 0;
-
-  function yieldToFrameBudget() {
-    const now = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (now - sliceWindowStart <= STREAM_FRAME_BUDGET_MS) {
-      return Promise.resolve();
-    }
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        sliceWindowStart = typeof performance !== 'undefined' ? performance.now() : 0;
-        resolve();
-      }, 8);
-    });
-  }
 
   const soloEcoLodList = [];
   const _lodBox = new THREE.Box3();
   const _lodSize = new THREE.Vector3();
   const _lodCenter = new THREE.Vector3();
+  let lastCamX = 20.6;
+  let lastCamY = 1.65;
+  let lastCamZ = 65.0;
+  const _ecoCullSphere = new THREE.Sphere();
 
-  function pumpStreamQueue() {
-    while (activeLoads < MAX_CONCURRENT_STREAM && loadQueue.length > 0) {
-      const job = loadQueue.shift();
-      activeLoads++;
-      yieldToFrameBudget()
-        .then(job.factory)
-        .then(async (res) => {
-          await yieldToFrameBudget();
-          if (res && res.isObject3D) {
-            if (res.userData?.instancedBundle) {
-              instancedStaticRoot.add(res);
-              res.traverse((n) => {
-                n.updateMatrix();
-                n.matrixAutoUpdate = false;
-              });
-              instancedStaticDirty = true;
-            } else {
-              if (res.parent !== root) {
-                root.add(res);
-              }
-              installVisibilityGatedMatrixWorld(res);
-              if (!res.userData?.hasExplicitLod) {
-                res.updateMatrixWorld(true);
-                _lodBox.setFromObject(res);
-                if (!_lodBox.isEmpty()) {
-                  _lodBox.getSize(_lodSize);
-                  _lodBox.getCenter(_lodCenter);
-                  const maxDim = Math.max(_lodSize.x, _lodSize.y, _lodSize.z);
-                  if (maxDim < 18.0) {
-                    const maxD =
-                      _lodSize.y < 1.55
-                        ? PERF_LOD_CONFIG.smallPropMaxDist || 23.0
-                        : _lodSize.y < 3.5
-                          ? PERF_LOD_CONFIG.mediumArchMaxDist || 30.0
-                          : 44.0;
-                    const aerialMaxDistSq =
-                      maxDim < 1.6
-                        ? 2500.0
-                        : maxDim < 3.4
-                          ? 8100.0
-                          : maxDim < 4.2
-                            ? 16900.0
-                            : Infinity;
-                    const horizRadius = Math.min(
-                      9.0,
-                      Math.max(0.5, 0.5 * Math.hypot(_lodSize.x, _lodSize.z))
-                    );
-                    soloEcoLodList.push({
-                      obj: res,
-                      cx: _lodCenter.x,
-                      cy: _lodCenter.y,
-                      cz: _lodCenter.z,
-                      maxDistSq: maxD * maxD,
-                      aerialMaxDistSq,
-                      isMicroLod: maxDim < 1.6,
-                      isSubHorizon: _lodSize.y <= 3.6,
-                      horizRadius,
-                    });
-                  }
-                }
-              }
-              if (!res.userData?.isDynamicEco) {
-                res.updateMatrixWorld(true);
-                res.traverse((n) => {
-                  n.updateMatrix();
-                  n.matrixAutoUpdate = false;
-                });
-                res.updateMatrixWorld(true);
-              }
+  function applyBundleDistanceLod(
+    meta,
+    camX,
+    camZ,
+    camY,
+    camDirX,
+    camDirZ,
+    frustum,
+    forceRevealAll,
+    isElevated,
+    useHorizon25m,
+    hasFrustumDir
+  ) {
+    const b = meta.bundle;
+    if (!b) return;
+
+    if (forceRevealAll) {
+      if (b.root) b.root.visible = true;
+      for (let i = 0; i < b.instancedParts.length; i++) {
+        b.instancedParts[i].instMesh.visible = true;
+      }
+      return;
+    }
+
+    // Hide 100m perimeter karst mountains during dense near-only ground fog (`!isElevated`), keep visible in Aerial [V] / Sa Bàn [B]!
+    if (meta.isMountainRidge) {
+      if (b.root) b.root.visible = isElevated;
+      for (let i = 0; i < b.instancedParts.length; i++) {
+        b.instancedParts[i].instMesh.visible = isElevated;
+      }
+      return;
+    }
+
+    if (isElevated) {
+      // Aerial [V] / Sa Bàn [B] (`14 < camY <= 500`): tiered 3D Euclidean sector culling (50m / 90m / 130m / Infinity)!
+      const aMax = meta.aerialMaxDist ?? (meta.isMicroLod ? 50.0 : Infinity);
+      for (let s = 0; s < b.sectors.length; s++) {
+        const sec = b.sectors[s];
+        let vis = true;
+        if (aMax < Infinity) {
+          const dx = camX - sec.cx;
+          const dy = camY - (sec.cy ?? 0.5);
+          const dz = camZ - sec.cz;
+          const lim = aMax + sec.radius;
+          vis = dx * dx + dy * dy + dz * dz <= lim * lim;
+        }
+        for (let m = 0; m < sec.meshes.length; m++) {
+          const im = sec.meshes[m].instMesh;
+          if (im.visible !== vis) im.visible = vis;
+          if (im.castShadow) im.castShadow = false;
+        }
+      }
+    } else {
+      // Ground 1:1 mode (`camY <= 14`): fast squared-distance sector culling + horizon-safe 25m sub-horizon cap + 2D behind-camera frustum cull
+      const effMaxVis =
+        useHorizon25m && meta.isSubHorizonBundle ? Math.min(b.maxVisibleDist, 25.0) : b.maxVisibleDist;
+      const effShdDist = b.shadowMaxDist;
+      const halfH = meta.halfH;
+      for (let s = 0; s < b.sectors.length; s++) {
+        const sec = b.sectors[s];
+        const dx = camX - sec.cx;
+        const dz = camZ - sec.cz;
+        const dSq = dx * dx + dz * dz;
+        const visLim = effMaxVis + sec.radius;
+        let vis = effMaxVis === Infinity || dSq <= visLim * visLim;
+        if (vis && frustum) {
+          const nearSafe = 3.0 + sec.radius;
+          if (dSq > nearSafe * nearSafe) {
+            _ecoCullSphere.center.set(sec.cx, (sec.cy ?? 0.5) + halfH, sec.cz);
+            // Camera turns do not change sector dimensions. Recompute only on resize.
+            if (sec.cullHalfH !== halfH || sec.cullBaseRadius !== sec.radius) {
+              sec.cullHalfH = halfH;
+              sec.cullBaseRadius = sec.radius;
+              sec.cullSphereRadius = Math.hypot(sec.radius, halfH) + 2.6;
+            }
+            _ecoCullSphere.radius = sec.cullSphereRadius;
+            if (!frustum.intersectsSphere(_ecoCullSphere)) {
+              vis = false;
             }
           }
-          job.resolve(res);
-        })
-        .catch((err) => {
-          console.warn('[EcosystemBuilder] Non-fatal asset load warning:', err);
-          job.resolve(null);
-        })
-        .finally(() => {
-          completed++;
-          activeLoads--;
-          if (onProgress && !initialVisualStream) onProgress(completed, tasks.length);
-          setTimeout(pumpStreamQueue, 4);
-        });
+        } else if (vis && hasFrustumDir) {
+          const nearSafe = 15.5 + sec.radius;
+          if (dSq > nearSafe * nearSafe && -(dx * camDirX + dz * camDirZ) < -(sec.radius + 3.5)) {
+            vis = false;
+          }
+        }
+        const shdLim = effShdDist + sec.radius;
+        const shd = vis && sec.baseCastShadow && dSq <= shdLim * shdLim;
+        for (let m = 0; m < sec.meshes.length; m++) {
+          const im = sec.meshes[m].instMesh;
+          if (im.visible !== vis) im.visible = vis;
+          if (im.castShadow !== shd) im.castShadow = shd;
+        }
+      }
     }
   }
 
-  const track = (promiseOrFactory, priority = false, sortDistSq = 1e9) => {
-    const factory = typeof promiseOrFactory === 'function' ? promiseOrFactory : () => promiseOrFactory;
-    const wrapped = new Promise((resolve) => {
-      const entry = { factory, resolve, priority: Boolean(priority), sortDistSq };
-      if (priority) loadQueue.unshift(entry);
-      else loadQueue.push(entry);
-    });
-    tasks.push(wrapped);
-    pumpStreamQueue();
-  };
+  function applySoloItemDistanceLod(
+    item,
+    camX,
+    camZ,
+    camY,
+    camDirX,
+    camDirZ,
+    frustum,
+    forceRevealAll,
+    isElevated,
+    useHorizon25m,
+    hasFrustumDir
+  ) {
+    if (!item.obj || item.obj.userData?.editorDeleted || item.entry?.deleted) {
+      if (item.obj && item.obj.visible) item.obj.visible = false;
+      return;
+    }
+    const isDyn = item.isDynamicEco !== undefined ? item.isDynamicEco : Boolean(item.obj.userData?.isDynamicEco);
+    const cx = isDyn ? item.obj.position.x : item.entry ? item.entry.x : item.cx;
+    const cz = isDyn ? item.obj.position.z : item.entry ? item.entry.z : item.cz;
+    if (forceRevealAll) {
+      if (!item.obj.visible) item.obj.visible = true;
+    } else if (isElevated) {
+      const aSq = item.aerialMaxDistSq ?? (item.isMicroLod ? 2500.0 : 8100.0);
+      if (aSq < Infinity) {
+        const dx = camX - cx;
+        const dy = camY - (item.cy || 0.5);
+        const dz = camZ - cz;
+        const vis = dx * dx + dy * dy + dz * dz <= aSq;
+        if (item.obj.visible !== vis) item.obj.visible = vis;
+      } else if (!item.obj.visible) {
+        item.obj.visible = true;
+      }
+    } else {
+      const dx = camX - cx;
+      const dz = camZ - cz;
+      const dSq = dx * dx + dz * dz;
+      const rad = item.horizRadius || 1.0;
+      let limSq = item.maxDistSq;
+      if (useHorizon25m && item.isSubHorizon !== false) {
+        const h25 = 25.0 + rad;
+        const h25Sq = h25 * h25;
+        if (h25Sq < limSq) limSq = h25Sq;
+      }
+      let vis = dSq <= limSq;
+      if (vis && frustum) {
+        const nearSafe = 3.0 + rad;
+        if (dSq > nearSafe * nearSafe) {
+          _ecoCullSphere.center.set(cx, item.cy ?? 1.5, cz);
+          _ecoCullSphere.radius = rad + 2.4;
+          if (!frustum.intersectsSphere(_ecoCullSphere)) {
+            vis = false;
+          }
+        }
+      } else if (vis && hasFrustumDir) {
+        const nearSafe = 15.5 + rad;
+        if (dSq > nearSafe * nearSafe && -(dx * camDirX + dz * camDirZ) < -(rad + 3.5)) {
+          vis = false;
+        }
+      }
+      if (item.obj.visible !== vis) item.obj.visible = vis;
+    }
+  }
+
+  function handleStreamedVisualAttach(res, { paceVisuals: isMobileLive } = {}) {
+    if (!res || !res.isObject3D) return;
+    if (res.userData?.instancedBundle) {
+      instancedStaticRoot.add(res);
+      res.traverse((n) => {
+        n.updateMatrix();
+        n.matrixAutoUpdate = false;
+      });
+      instancedStaticDirty = true;
+      if (isMobileLive && lastCamY <= 500.0) {
+        const bKey = res.userData.instancedBundle.bundleKey;
+        const meta = bKey ? instancedBundles.get(bKey) : null;
+        if (meta) {
+          const isElevated = lastCamY > 14.0;
+          const useHorizon25m = !isElevated && lastCamY <= 9.5 && PERF_LOD_CONFIG.horizonSafe25mCull !== false;
+          applyBundleDistanceLod(meta, lastCamX, lastCamZ, lastCamY, 0, 0, null, false, isElevated, useHorizon25m, false);
+        }
+      }
+      return;
+    }
+
+    if (res.parent !== root) {
+      root.add(res);
+    }
+    installVisibilityGatedMatrixWorld(res);
+    const isDynamic = Boolean(res.userData?.isDynamicEco);
+    if (!isDynamic) {
+      res.traverse((n) => {
+        n.updateMatrix();
+        n.matrixAutoUpdate = false;
+      });
+      res.updateMatrixWorld(true);
+    } else if (!res.userData?.hasExplicitLod) {
+      res.updateMatrixWorld(true);
+    }
+    if (!res.userData?.hasExplicitLod) {
+      _lodBox.setFromObject(res);
+      if (!_lodBox.isEmpty()) {
+        _lodBox.getSize(_lodSize);
+        _lodBox.getCenter(_lodCenter);
+        const maxDim = Math.max(_lodSize.x, _lodSize.y, _lodSize.z);
+        if (maxDim < 18.0) {
+          const maxD =
+            _lodSize.y < 1.55
+              ? PERF_LOD_CONFIG.smallPropMaxDist || 23.0
+              : _lodSize.y < 3.5
+                ? PERF_LOD_CONFIG.mediumArchMaxDist || 30.0
+                : 44.0;
+          const aerialMaxDistSq =
+            maxDim < 1.6
+              ? 2500.0
+              : maxDim < 3.4
+                ? 8100.0
+                : maxDim < 4.2
+                  ? 16900.0
+                  : Infinity;
+          const horizRadius = Math.min(
+            9.0,
+            Math.max(0.5, 0.5 * Math.hypot(_lodSize.x, _lodSize.z))
+          );
+          const item = {
+            obj: res,
+            cx: _lodCenter.x,
+            cy: _lodCenter.y,
+            cz: _lodCenter.z,
+            maxDistSq: maxD * maxD,
+            aerialMaxDistSq,
+            isMicroLod: maxDim < 1.6,
+            isSubHorizon: _lodSize.y <= 3.6,
+            isDynamicEco: isDynamic,
+            horizRadius,
+          };
+          soloEcoLodList.push(item);
+          if (isMobileLive && lastCamY <= 500.0) {
+            const isElevated = lastCamY > 14.0;
+            const useHorizon25m = !isElevated && lastCamY <= 9.5 && PERF_LOD_CONFIG.horizonSafe25mCull !== false;
+            applySoloItemDistanceLod(item, lastCamX, lastCamZ, lastCamY, 0, 0, null, false, isElevated, useHorizon25m, false);
+          }
+        }
+      }
+    }
+  }
+
+  const streamScheduler = createVisualStreamScheduler({
+    touchStream,
+    opening,
+    nearX,
+    nearZ,
+    assetManager,
+    onProgress,
+    onAttachResult: handleStreamedVisualAttach,
+  });
+  const {
+    tasks,
+    track,
+    trackVisual,
+    trackActor,
+    streamDistantVisuals,
+    prefetchNearPosition: activePrefetchNearPosition,
+    ensureZoneLoaded,
+    getStreamStats,
+    onStreamAttach,
+  } = streamScheduler;
 
   const GROUNDCOVER_BUNDLE_SET = new Set([
     'meadow-grass',
@@ -526,6 +1063,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
 
   /** @type {Map<string, any>} */
   const instancedBundles = new Map();
+  /** @type {Array<any>} */
+  const instancedBundleEntries = [];
 
   function ensureInstancedProxy(bundleKey, index) {
     const entityId = `inst:${bundleKey}:${index}`;
@@ -768,7 +1307,15 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
             for (const { instMesh } of bundle.instancedParts) {
               instMesh.userData.bundleKey = bundleKey;
             }
-            instancedBundles.set(bundleKey, {
+            const unitH = bundle.unitSize ? bundle.unitSize.y : mergedOpts?.targetHeight || 0;
+            const isSubHorizonBundle =
+              bundleKey !== 'paddy-rice' &&
+              !AERIAL_ALWAYS_VISIBLE_BUNDLES.has(bundleKey) &&
+              unitH > 0 &&
+              unitH <= 3.6;
+            const halfH = Math.max(0.6, (unitH || 2.0) * 0.5);
+            const meta = {
+              bundleKey,
               bundle,
               fileName,
               opts: mergedOpts,
@@ -780,7 +1327,19 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
               isMicroLod,
               aerialMaxDist,
               eagerRegister,
-            });
+              isMountainRidge: bundleKey === 'mountain-ridge',
+              isSubHorizonBundle,
+              halfH,
+            };
+            const hadPrev = instancedBundles.has(bundleKey);
+            instancedBundles.set(bundleKey, meta);
+            if (hadPrev) {
+              const prevIdx = instancedBundleEntries.findIndex((m) => m.bundleKey === bundleKey);
+              if (prevIdx >= 0) instancedBundleEntries[prevIdx] = meta;
+              else instancedBundleEntries.push(meta);
+            } else {
+              instancedBundleEntries.push(meta);
+            }
           }
           if (afterLoad) afterLoad(grp, bundle);
           return grp;
@@ -2718,6 +3277,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     baseY: 0,
     baseZ: 31.8,
     baseRotY: -32.0 * DEG2RAD,
+    voicePos: { x: 49.2, y: 0.45, z: 31.8 },
     nextRadarWarnAt: 0,
     lastState: 'ally_idle',
     radarTriggeredCount: 0,
@@ -2731,6 +3291,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     const cauVangHolder = new THREE.Group();
     cauVangBrainState.holder = cauVangHolder;
     cauVangBrainState.baseY = cvBaseY;
+    cauVangBrainState.voicePos.y = cvBaseY + 0.45;
     cauVangHolder.name = 'Cau_Vang_Cheems_Hut_Sting_Dau_Do';
     cauVangHolder.userData.hasExplicitLod = true;
     cauVangHolder.userData.isDynamicEco = true;
@@ -4143,160 +4704,50 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
   });
 
   // Prioritize essential actors, then proximity to the opening camera.
-  loadQueue.sort((a, b) => {
-    if (a.priority !== b.priority) return a.priority ? -1 : 1;
-    return a.sortDistSq - b.sortDistSq;
-  });
-
-  let lastCamX = 20.6;
-  let lastCamZ = 65.0;
-
-  const _ecoCullSphere = new THREE.Sphere();
+  streamScheduler.sortInitialQueue();
 
   function updateDistanceLOD(camX, camZ, camY = 1.65, camDirX = 0, camDirZ = 0, frustum = null) {
     lastCamX = camX;
+    lastCamY = camY;
     lastCamZ = camZ;
+    if (camY <= 500.0) {
+      streamScheduler.setFocusPosition(camX, camZ);
+    }
     const forceRevealAll = camY > 500.0;
     const isElevated = camY > 14.0 && !forceRevealAll;
     const useHorizon25m = !forceRevealAll && !isElevated && camY <= 9.5 && PERF_LOD_CONFIG.horizonSafe25mCull !== false;
     const hasFrustumDir = useHorizon25m && camDirX * camDirX + camDirZ * camDirZ > 0.5;
 
-    for (const [bKey, meta] of instancedBundles.entries()) {
-      const b = meta.bundle;
-      if (!b) continue;
-
-      if (forceRevealAll) {
-        if (b.root) b.root.visible = true;
-        for (let i = 0; i < b.instancedParts.length; i++) {
-          b.instancedParts[i].instMesh.visible = true;
-        }
-        continue;
-      }
-
-      // Hide 100m perimeter karst mountains during dense near-only ground fog (`!isElevated`), keep visible in Aerial [V] / Sa Bàn [B]!
-      if (bKey === 'mountain-ridge') {
-        if (b.root) b.root.visible = isElevated;
-        for (let i = 0; i < b.instancedParts.length; i++) {
-          b.instancedParts[i].instMesh.visible = isElevated;
-        }
-        continue;
-      }
-
-      if (isElevated) {
-        // Aerial [V] / Sa Bàn [B] (`14 < camY <= 500`): tiered 3D Euclidean sector culling (50m / 90m / 130m / Infinity)!
-        const aMax = meta.aerialMaxDist ?? (meta.isMicroLod ? 50.0 : Infinity);
-        for (let s = 0; s < b.sectors.length; s++) {
-          const sec = b.sectors[s];
-          let vis = true;
-          if (aMax < Infinity) {
-            const dx = camX - sec.cx;
-            const dy = camY - (sec.cy ?? 0.5);
-            const dz = camZ - sec.cz;
-            const lim = aMax + sec.radius;
-            vis = dx * dx + dy * dy + dz * dz <= lim * lim;
-          }
-          for (let m = 0; m < sec.meshes.length; m++) {
-            const im = sec.meshes[m].instMesh;
-            if (im.visible !== vis) im.visible = vis;
-            if (im.castShadow) im.castShadow = false;
-          }
-        }
-      } else {
-        // Ground 1:1 mode (`camY <= 14`): fast squared-distance sector culling + horizon-safe 25m sub-horizon cap + 2D behind-camera frustum cull
-        const unitH = b.unitSize ? b.unitSize.y : meta.opts?.targetHeight || 0;
-        const isSubHorizonBundle =
-          bKey !== 'paddy-rice' &&
-          !AERIAL_ALWAYS_VISIBLE_BUNDLES.has(bKey) &&
-          unitH > 0 &&
-          unitH <= 3.6;
-        const effMaxVis =
-          useHorizon25m && isSubHorizonBundle ? Math.min(b.maxVisibleDist, 25.0) : b.maxVisibleDist;
-        const effShdDist = b.shadowMaxDist;
-        for (let s = 0; s < b.sectors.length; s++) {
-          const sec = b.sectors[s];
-          const dx = camX - sec.cx;
-          const dz = camZ - sec.cz;
-          const dSq = dx * dx + dz * dz;
-          const visLim = effMaxVis + sec.radius;
-          let vis = effMaxVis === Infinity || dSq <= visLim * visLim;
-          if (vis && frustum && bKey !== 'mountain-ridge') {
-            const halfH = Math.max(0.6, (unitH || 2.0) * 0.5);
-            const nearSafe = 3.0 + sec.radius;
-            if (dSq > nearSafe * nearSafe) {
-              _ecoCullSphere.center.set(sec.cx, (sec.cy ?? 0.5) + halfH, sec.cz);
-              _ecoCullSphere.radius = Math.hypot(sec.radius, halfH) + 2.6;
-              if (!frustum.intersectsSphere(_ecoCullSphere)) {
-                vis = false;
-              }
-            }
-          } else if (vis && hasFrustumDir) {
-            const nearSafe = 15.5 + sec.radius;
-            if (dSq > nearSafe * nearSafe && -(dx * camDirX + dz * camDirZ) < -(sec.radius + 3.5)) {
-              vis = false;
-            }
-          }
-          const shdLim = effShdDist + sec.radius;
-          const shd = vis && sec.baseCastShadow && dSq <= shdLim * shdLim;
-          for (let m = 0; m < sec.meshes.length; m++) {
-            const im = sec.meshes[m].instMesh;
-            if (im.visible !== vis) im.visible = vis;
-            if (im.castShadow !== shd) im.castShadow = shd;
-          }
-        }
-      }
+    for (let bi = 0; bi < instancedBundleEntries.length; bi++) {
+      applyBundleDistanceLod(
+        instancedBundleEntries[bi],
+        camX,
+        camZ,
+        camY,
+        camDirX,
+        camDirZ,
+        frustum,
+        forceRevealAll,
+        isElevated,
+        useHorizon25m,
+        hasFrustumDir
+      );
     }
 
     for (let i = 0; i < soloEcoLodList.length; i++) {
-      const item = soloEcoLodList[i];
-      if (!item.obj || item.obj.userData?.editorDeleted || item.entry?.deleted) {
-        if (item.obj && item.obj.visible) item.obj.visible = false;
-        continue;
-      }
-      const isDyn = Boolean(item.obj.userData?.isDynamicEco);
-      const cx = isDyn ? item.obj.position.x : item.entry ? item.entry.x : item.cx;
-      const cz = isDyn ? item.obj.position.z : item.entry ? item.entry.z : item.cz;
-      if (forceRevealAll) {
-        if (!item.obj.visible) item.obj.visible = true;
-      } else if (isElevated) {
-        const aSq = item.aerialMaxDistSq ?? (item.isMicroLod ? 2500.0 : 8100.0);
-        if (aSq < Infinity) {
-          const dx = camX - cx;
-          const dy = camY - (item.cy || 0.5);
-          const dz = camZ - cz;
-          const vis = dx * dx + dy * dy + dz * dz <= aSq;
-          if (item.obj.visible !== vis) item.obj.visible = vis;
-        } else if (!item.obj.visible) {
-          item.obj.visible = true;
-        }
-      } else {
-        const dx = camX - cx;
-        const dz = camZ - cz;
-        const dSq = dx * dx + dz * dz;
-        const rad = item.horizRadius || 1.0;
-        let limSq = item.maxDistSq;
-        if (useHorizon25m && item.isSubHorizon !== false) {
-          const h25 = 25.0 + rad;
-          const h25Sq = h25 * h25;
-          if (h25Sq < limSq) limSq = h25Sq;
-        }
-        let vis = dSq <= limSq;
-        if (vis && frustum) {
-          const nearSafe = 3.0 + rad;
-          if (dSq > nearSafe * nearSafe) {
-            _ecoCullSphere.center.set(cx, item.cy ?? 1.5, cz);
-            _ecoCullSphere.radius = rad + 2.4;
-            if (!frustum.intersectsSphere(_ecoCullSphere)) {
-              vis = false;
-            }
-          }
-        } else if (vis && hasFrustumDir) {
-          const nearSafe = 15.5 + rad;
-          if (dSq > nearSafe * nearSafe && -(dx * camDirX + dz * camDirZ) < -(rad + 3.5)) {
-            vis = false;
-          }
-        }
-        if (item.obj.visible !== vis) item.obj.visible = vis;
-      }
+      applySoloItemDistanceLod(
+        soloEcoLodList[i],
+        camX,
+        camZ,
+        camY,
+        camDirX,
+        camDirZ,
+        frustum,
+        forceRevealAll,
+        isElevated,
+        useHorizon25m,
+        hasFrustumDir
+      );
     }
 
     // Distance-cull flying white egrets beyond 72m in ground fog (updating orbit analytically at 10Hz even while culled)
@@ -4334,14 +4785,18 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
     npcSystem.updateDistanceLOD(camX, camZ, isElevated, camY, camDirX, camDirZ);
   }
 
+  const _pigOinkPos = { x: 0, y: 0, z: 0 };
+  let mobileEgretOrbitAccum = 0;
+
   return {
     root,
     npcSystem,
     readyPromise: Promise.allSettled(tasks),
     streamDistantVisuals,
-    prefetchNearPosition,
+    prefetchNearPosition: activePrefetchNearPosition,
     ensureZoneLoaded,
     getStreamStats,
+    onStreamAttach,
     instancedBundles,
     ensureInstancedProxy,
     spawnEcosystemPrefab,
@@ -4470,7 +4925,10 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
           const dx = holder.position.x - eyeX;
           const dz = holder.position.z - eyeZ;
           dSq = dx * dx + dz * dz;
-          const maxSq = isElevated ? 5625.0 : isRec ? entry.maxDistSq : 1764.0;
+          let maxSq = isElevated ? 5625.0 : isRec ? entry.maxDistSq : 1764.0;
+          if (touchStream && !isElevated) {
+            maxSq = Math.min(maxSq, maxSq > 2500.0 ? 3136.0 : 1024.0);
+          }
           if (dSq > maxSq) continue;
 
           if (hasCamDir && dSq > 25.0) {
@@ -4482,8 +4940,23 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         }
 
         const midSq = isRec ? entry.midDistSq : 256.0;
-        if (!isRec || dSq <= midSq) {
-          if (isRec) entry.accumDt = 0;
+        if (!isRec) {
+          mixer.update(dt);
+        } else if (touchStream) {
+          // Mobile-only tiered creature animation cadence: <10m full rate, 10m..mid 30Hz, >mid 15Hz
+          if (dSq <= 100.0) {
+            entry.accumDt = 0;
+            mixer.update(dt);
+          } else {
+            const stepInterval = dSq <= midSq ? 0.0333 : 0.0667;
+            entry.accumDt += dt;
+            if (entry.accumDt >= stepInterval) {
+              mixer.update(entry.accumDt);
+              entry.accumDt = 0;
+            }
+          }
+        } else if (dSq <= midSq) {
+          entry.accumDt = 0;
           mixer.update(dt);
         } else {
           entry.accumDt += dt;
@@ -4508,7 +4981,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         let nearWm = null;
         let minWmCvSq = Infinity;
         const wmList = brainContext?.watchmenAgents;
-        if (wmList && dCvPlayerSq < 17.5 * 17.5) {
+        if (wmList && dCvPlayerSq < 15.5 * 15.5) {
           for (let wi = 0; wi < wmList.length; wi++) {
             const wm = wmList[wi];
             if (!wm || wm.isPinned?.() || !wm.holder) continue;
@@ -4523,7 +4996,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         }
 
         let targetOffsetYaw = 0;
-        if (brainContext && nearWm && minWmCvSq < 19.5 * 19.5 && dCvPlayerSq < 17.5 * 17.5) {
+        if (brainContext && nearWm && minWmCvSq < 19.5 * 19.5 && dCvPlayerSq < 15.5 * 15.5) {
           cauVangBrainState.lastState = 'ally_watchman_radar';
           const toWmYaw = Math.atan2(
             nearWm.holder.position.x - cvLiveX,
@@ -4540,12 +5013,16 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
             _dogBarkPos.x = cvLiveX;
             _dogBarkPos.y = cvLiveY + 0.45;
             _dogBarkPos.z = cvLiveZ;
+            cauVangBrainState.voicePos.x = cvLiveX;
+            cauVangBrainState.voicePos.y = cvLiveY + 0.45;
+            cauVangBrainState.voicePos.z = cvLiveZ;
             audio?.playDogBark?.(_dogBarkPos, false);
             brainContext.onWhisper?.(
               'Cậu Vàng gừ sủa báo hiệu ra đầu ngõ — Tuần đinh đang đi tuần tới gần!',
               'ally',
               'cau-vang-radar',
-              9.5
+              9.5,
+              cauVangBrainState.voicePos
             );
           }
         } else if (dCvPlayerSq < 6.5 * 6.5 && dCvPlayerSq > 0.04) {
@@ -4575,6 +5052,15 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         if (dg.entry?.deleted || dg.holder.userData?.editorDeleted) continue;
         const dPlayerSq = (eyeX - dg.x) * (eyeX - dg.x) + (eyeZ - dg.z) * (eyeZ - dg.z);
         if (!dg.holder.visible && dPlayerSq > 4900.0 && !(dg.baitEatTimer > 0)) continue;
+        let dogDt = dt;
+        if (touchStream && !dg.holder.visible && dPlayerSq > 900.0 && !(dg.baitEatTimer > 0)) {
+          dg._mobileFarAccum = (dg._mobileFarAccum || 0) + dt;
+          if (dg._mobileFarAccum < 0.2) continue;
+          dogDt = Math.min(0.25, dg._mobileFarAccum);
+          dg._mobileFarAccum = 0;
+        } else if (dg._mobileFarAccum) {
+          dg._mobileFarAccum = 0;
+        }
 
         if (dg.baitEatTimer > 0) {
           dg.lastBrainState = 'eating_bait';
@@ -4618,8 +5104,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
 
         if (dg.waypoints && !dg.pinned && dPlayerSq <= 4900.0) {
           if (dg.sniffPauseTimer > 0) {
-            dg.sniffPauseTimer = Math.max(0, dg.sniffPauseTimer - dt);
-            dg.curSpeed = Math.max(0, dg.curSpeed - 3.6 * dt);
+            dg.sniffPauseTimer = Math.max(0, dg.sniffPauseTimer - dogDt);
+            dg.curSpeed = Math.max(0, dg.curSpeed - 3.6 * dogDt);
           } else {
             const targetWp = dg.waypoints[dg.wpIdx];
             const dxw = targetWp[0] - dg.x;
@@ -4639,7 +5125,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
               let dYaw = desiredYaw - dg.holder.rotation.y;
               while (dYaw > Math.PI) dYaw -= Math.PI * 2;
               while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-              dg.holder.rotation.y += dYaw * (1.0 - Math.exp(-6.2 * dt));
+              dg.holder.rotation.y += dYaw * (1.0 - Math.exp(-6.2 * dogDt));
 
               let dYawNow = desiredYaw - dg.holder.rotation.y;
               while (dYawNow > Math.PI) dYawNow -= Math.PI * 2;
@@ -4658,8 +5144,8 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
               const accel = targetSpd < dg.curSpeed ? 3.4 : 2.3;
               dg.curSpeed =
                 dg.curSpeed < targetSpd
-                  ? Math.min(targetSpd, dg.curSpeed + accel * dt)
-                  : Math.max(targetSpd, dg.curSpeed - accel * dt);
+                  ? Math.min(targetSpd, dg.curSpeed + accel * dogDt)
+                  : Math.max(targetSpd, dg.curSpeed - accel * dogDt);
 
               if (cosDog >= 0.1) {
                 const bodyFwdX = Math.sin(dg.holder.rotation.y);
@@ -4672,7 +5158,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
                   stepDirX /= sLen;
                   stepDirZ /= sLen;
                 }
-                const step = Math.min(distW, dg.curSpeed * dt);
+                const step = Math.min(distW, dg.curSpeed * dogDt);
                 dg.x += stepDirX * step;
                 dg.z += stepDirZ * step;
                 const terrY = getTerrainElevation(dg.x, dg.z);
@@ -4799,13 +5285,14 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         }
       }
 
+      const pigMaxDistSq = touchStream && !isElevated ? 1024.0 : 1764.0;
       for (let pi = 0; pi < walkingPigs.length; pi++) {
         const wp = walkingPigs[pi];
         if (wp.deleted || !wp.mesh.visible) continue;
         const dxp = wp.cx - eyeX;
         const dzp = wp.cz - eyeZ;
         const distSq = dxp * dxp + dzp * dzp;
-        if (distSq > 1764.0) continue; // Skip pig path updates > 42m away
+        if (distSq > pigMaxDistSq) continue; // Skip distant pig path updates
         wp.angle += dt * 0.45;
         const cosA = Math.cos(wp.angle);
         const sinA = Math.sin(wp.angle);
@@ -4816,7 +5303,10 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         wp.mesh.rotation.set(0, Math.atan2(-sinA, cosA), 0);
         if (distSq < 81.0 && elapsed >= (wp.nextOinkAt || 0)) {
           wp.nextOinkAt = elapsed + 10.0 + Math.random() * 7.5;
-          audio?.playPigOink?.({ x: px, y: py + 0.42, z: pz });
+          _pigOinkPos.x = px;
+          _pigOinkPos.y = py + 0.42;
+          _pigOinkPos.z = pz;
+          audio?.playPigOink?.(_pigOinkPos);
         }
       }
 
@@ -4833,13 +5323,25 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
         }
       }
 
-      for (let ei = 0; ei < egrets.length; ei++) {
-        const eg = egrets[ei];
-        if (!eg.mesh.visible) continue;
-        syncEgretOrbit(eg, elapsed, true);
+      let runEgretOrbits = true;
+      if (touchStream && !isElevated) {
+        mobileEgretOrbitAccum += dt;
+        if (mobileEgretOrbitAccum >= 0.0333) {
+          mobileEgretOrbitAccum = 0;
+        } else {
+          runEgretOrbits = false;
+        }
+      }
+      if (runEgretOrbits) {
+        for (let ei = 0; ei < egrets.length; ei++) {
+          const eg = egrets[ei];
+          if (!eg.mesh.visible) continue;
+          syncEgretOrbit(eg, elapsed, true);
+        }
       }
     },
     dispose() {
+      streamScheduler.dispose();
       for (const entry of mixers) {
         const m = entry?.isEcoMixerRec ? entry.mixer : entry;
         m?.stopAllAction?.();
@@ -4847,6 +5349,7 @@ export function buildVillageEcosystem(scene, assetManager, registry, onProgress 
       mixers.length = 0;
       npcSystem.dispose();
       instancedBundles.clear();
+      instancedBundleEntries.length = 0;
     },
   };
 }

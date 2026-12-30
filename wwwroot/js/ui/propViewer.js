@@ -40,11 +40,17 @@ export function createPropViewer({ renderer, environment, requestFrame, resume, 
   const zoomOut = panel.querySelector('[data-view=out]');
   let target, pitch, yaw, zoom, drag;
   function adjust(turn, tilt, size) {
+    const nextPitch = THREE.MathUtils.clamp(tilt, -Math.PI / 2, Math.PI / 2);
+    const nextZoom = THREE.MathUtils.clamp(size,.75,2.6);
+    // Repeated wheel or drag events at the limits need no extra WebGL frame.
+    if (turn === yaw && nextPitch === pitch && nextZoom === zoom) return;
     yaw = turn;
-    pitch = THREE.MathUtils.clamp(tilt, -Math.PI / 2, Math.PI / 2);
-    zoom = THREE.MathUtils.clamp(size,.75,2.6);
-    zoomIn.disabled = zoom >= 2.6;
-    zoomOut.disabled = zoom <= .75;
+    pitch = nextPitch;
+    if (nextZoom !== zoom) {
+      zoom = nextZoom;
+      zoomIn.disabled = zoom >= 2.6;
+      zoomOut.disabled = zoom <= .75;
+    }
     pivot.rotation.set(pitch,yaw,0,'XYZ');
     requestFrame();
   }
@@ -106,6 +112,7 @@ export function createPropViewer({ renderer, environment, requestFrame, resume, 
 
   return {
     get active() { return panel.open; },
+    setEnvironment(texture) { scene.environment = texture; },
     show(item) {
       target = item;
       panel.dataset.object = item.id;
@@ -116,6 +123,7 @@ export function createPropViewer({ renderer, environment, requestFrame, resume, 
       object.position.y = -item.height / 2;
       pivot.add(object);
       panel.showModal();
+      zoom = undefined; // Always draw a newly opened model, even at the same pose.
       reset();
     },
     render() {

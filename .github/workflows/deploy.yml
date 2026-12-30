@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CF_SEND_TELEMETRY: "false"
+      VILLAGE_MONITOR: ${{ vars.VILLAGE_MONITOR }}
+      WRANGLER_SEND_METRICS: "false"
 
     steps:
       - name: Checkout source code
@@ -31,6 +33,7 @@ jobs:
         run: |
           node Tools/story.test.mjs
           node Tools/voice-engine.test.mjs
+          node Tools/monitor/collector.test.mjs
 
       - name: Build Cloudflare static deployment bundle (dist-cf)
         run: node Tools/build-cloudflare-dist.mjs
@@ -39,15 +42,30 @@ jobs:
         run: node Tools/ci-verify.mjs
 
       - name: Install Cloudflare CLI (cf)
+        if: env.VILLAGE_MONITOR != '1'
         run: npm install --global cf
 
       - name: Prepare Cloudflare Build Output & Dry-Run Check
+        if: env.VILLAGE_MONITOR != '1'
         run: |
           cf deploy dist-cf --dry-run
           cat > .cloudflare/output/v1/workers/default/worker.config.json <<'EOF'
           {"name":"kyanvudai","compatibilityDate":"2026-12-26","observability":{"enabled":true,"traces":{"enabled":true}}}
           EOF
           cf deploy --prebuilt --dry-run
+
+      - name: Verify optional monitoring Worker
+        if: env.VILLAGE_MONITOR == '1'
+        working-directory: Tools/monitor
+        env:
+          D1_ID: ${{ vars.D1_ID }}
+          ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER }}
+          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+        run: |
+          npm ci --ignore-scripts
+          node worker.test.mjs
+          node configure.mjs
+          npx --no-install wrangler deploy --config production.json --dry-run
 
       - name: Deploy to Cloudflare Workers (kyanvudai.online)
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -61,7 +79,13 @@ jobs:
             echo "::error::Chưa cấu hình CLOUDFLARE_API_TOKEN hoặc CLOUDFLARE_ACCOUNT_ID trong GitHub Repository Secrets!"
             exit 1
           fi
-          cf deploy --prebuilt --force
+          if [ "$VILLAGE_MONITOR" = "1" ]; then
+            cd Tools/monitor
+            npx --no-install wrangler d1 execute DB --config production.json --remote --file schema.sql --yes
+            npx --no-install wrangler deploy --config production.json
+          else
+            cf deploy --prebuilt --force
+          fi
 
       - name: Publish deployment summary
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && success()

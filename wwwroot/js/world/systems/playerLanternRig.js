@@ -560,6 +560,7 @@ export function createPlayerLanternRig(camera, mats, assetManager = null, regist
   function syncShadowFrustumState(activeShadow) {
     if (lastEffectiveShadowState === activeShadow) return;
     lastEffectiveShadowState = activeShadow;
+    spotLight.shadow.intensity = activeShadow ? 1.0 : 0.0;
     if (activeShadow) {
       spotLight.shadow.camera.near = 0.20;
       spotLight.shadow.camera.far = 8.0;

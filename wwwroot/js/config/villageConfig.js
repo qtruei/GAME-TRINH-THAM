@@ -325,6 +325,18 @@ export function hydrateFromMvcManifest(manifest) {
   }
 }
 
+export function getSampanSpawn(idx) {
+  const spec = KHUNG_MAP_SKELETON.boats[idx];
+  if (idx === 4) return { x: -48.2, z: 46.5 };
+  if (idx === 8) return { x: -9.8, z: 66.8 };
+  // The northern river bends west. Clamping (12, -102) to z=-72 strands this boat on land.
+  if (idx === 13) return { x: -24, z: -72 };
+  return {
+    x: Math.max(-92, Math.min(88, spec.x)),
+    z: Math.max(-72, Math.min(75.5, spec.z)),
+  };
+}
+
 export function getRiverDistanceInfo(x, z) {
   let minDistSq = Infinity;
   let nearest = RIVER_SAMPLES[0] || { x: 0, z: 75, t: 0, halfWidth: 15.5 };

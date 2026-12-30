@@ -230,11 +230,13 @@ export function getWaterSurfaceAt(x, z, terrainY = getTerrainElevation(x, z)) {
   for (let i = 0; i < VILLAGE_PONDS.length; i++) {
     const p = VILLAGE_PONDS[i];
     if (p.cx <= -500) continue;
-    const norm = Math.hypot((x - p.cx) / p.rx, (z - p.cz) / p.rz);
-    if (norm < 1.03) {
-      const wy = p.waterY ?? WATER_LEVEL_POND;
-      if (terrainY < wy - 0.04) return wy;
-    }
+    // Dry ground and points outside either axis cannot be inside the pond.
+    const wy = p.waterY ?? WATER_LEVEL_POND;
+    if (!(terrainY < wy - 0.04)) continue;
+    const nx = (x - p.cx) / p.rx;
+    if (Math.abs(nx) >= 1.03) continue;
+    const nz = (z - p.cz) / p.rz;
+    if (Math.abs(nz) < 1.03 && Math.hypot(nx, nz) < 1.03) return wy;
   }
   if (terrainY < WATER_LEVEL_RIVER - 0.03) {
     return WATER_LEVEL_RIVER;
@@ -673,7 +675,7 @@ export class PlayerCapsuleController {
       if (_vA.lengthSq() < 1e-5) _vA.set(0, 0, -1);
       _vA.normalize();
       _vB.crossVectors(_vA, camera.up).normalize();
-      const len = Math.max(1e-5, Math.hypot(moveX, moveZ));
+      const len = useAnalog ? analogMag : Math.max(1e-5, Math.hypot(moveX, moveZ));
       wishDirX = (_vA.x * moveZ + _vB.x * moveX) / len;
       wishDirZ = (_vA.z * moveZ + _vB.z * moveX) / len;
     }

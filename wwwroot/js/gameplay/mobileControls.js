@@ -7,6 +7,9 @@ const JOY_DEADZONE = 0.10;
 const JOY_SPRINT_THRESHOLD = 0.80;
 const LOOK_YAW_RAD_PER_PX = 0.0058;
 const LOOK_PITCH_RAD_PER_PX = 0.0044;
+// Integrate the original 16 ms flick curve over each display interval.
+const FLICK_DECAY_MS = 52;
+const FLICK_DISTANCE = 0.48 / Math.expm1(16 / FLICK_DECAY_MS);
 const TOUCH_SENS_STORAGE_KEY = 'vu-dai-touch-sens';
 const TOUCH_SENS_DEFAULT = 1.35;
 const TOUCH_SENS_MIN = 0.5;
@@ -763,6 +766,10 @@ export function createMobileControls({
       btnDrawer.classList.toggle('hidden', Boolean(hudState.isAerial));
     }
     if (hudState.isAerial) closeBag();
+    refreshInteraction();
+  }
+
+  function refreshInteraction() {
     if (btnInteract) {
       const showInteract = Boolean(hudState.hasCandidate && !hudState.isAerial);
       btnInteract.classList.toggle('hidden', !showInteract);
@@ -935,7 +942,7 @@ export function createMobileControls({
       lookTouchId = t.identifier;
       lastLookX = t.clientX;
       lastLookY = t.clientY;
-      lastLookTs = performance.now();
+      lastLookTs = e.timeStamp;
       inertiaVelX = 0;
       inertiaVelY = 0;
       break;
@@ -981,8 +988,9 @@ export function createMobileControls({
       const t = e.changedTouches[i];
       if (t.identifier === lookTouchId) {
         e.preventDefault();
-        const nowTs = performance.now();
-        const moveDtMs = Math.max(4, Math.min(48, nowTs - (lastLookTs || nowTs - 16)));
+        // Event delivery can bunch up during a long render. Use the actual sample times.
+        const nowTs = e.timeStamp;
+        const moveDtMs = Math.max(4, Math.min(48, nowTs - lastLookTs));
         const dx = t.clientX - lastLookX;
         const dy = t.clientY - lastLookY;
         lastLookX = t.clientX;
@@ -1017,6 +1025,13 @@ export function createMobileControls({
         lookTouchId = null;
         if (e.type === 'touchcancel') {
           accumLookDX = accumLookDY = inertiaVelX = inertiaVelY = 0;
+        } else {
+          // A stationary finger released after aiming must not replay an old flick.
+          const heldMs = Math.max(0, e.timeStamp - lastLookTs - 16);
+          const remaining = heldMs >= 120 ? 0 : Math.exp(-heldMs / FLICK_DECAY_MS);
+          inertiaVelX *= remaining;
+          inertiaVelY *= remaining;
+          lastConsumeTs = performance.now();
         }
         break;
       }
@@ -1205,10 +1220,6 @@ export function createMobileControls({
       return analogOut;
     },
     consumeLookDelta() {
-      const now = performance.now();
-      const dtSec = lastConsumeTs > 0 ? Math.min(0.05, Math.max(0.001, (now - lastConsumeTs) * 0.001)) : 0.016;
-      lastConsumeTs = now;
-
       if (!touchActive || portraitBlocked) {
         accumLookDX = 0;
         accumLookDY = 0;
@@ -1226,12 +1237,15 @@ export function createMobileControls({
 
       // Short critically-damped 52ms release micro-inertia when thumb lifts mid-flick
       if (lookTouchId === null && (Math.abs(inertiaVelX) > 0.08 || Math.abs(inertiaVelY) > 0.08)) {
-        const decay = Math.exp(-dtSec / 0.052);
+        const now = performance.now();
+        const elapsedMs = Math.max(0, now - lastConsumeTs);
+        lastConsumeTs = now;
+        const decay = Math.exp(-elapsedMs / FLICK_DECAY_MS);
+        const distance = FLICK_DISTANCE * (1 - decay);
+        dx += inertiaVelX * distance;
+        dy += inertiaVelY * distance;
         inertiaVelX *= decay;
         inertiaVelY *= decay;
-        const stepRatio = Math.min(1.5, dtSec / 0.016);
-        dx += inertiaVelX * 0.48 * stepRatio;
-        dy += inertiaVelY * 0.48 * stepRatio;
         if (Math.abs(inertiaVelX) <= 0.08) inertiaVelX = 0;
         if (Math.abs(inertiaVelY) <= 0.08) inertiaVelY = 0;
       }
@@ -1256,6 +1270,14 @@ export function createMobileControls({
       return aerialOut;
     },
     syncHudState(next = {}) {
+      // Nearby targets can change rapidly during a chase. Keep prompt updates
+      // independent of viewport reads and the rest of the touch controls.
+      const layoutChanged =
+        (next.isAerial !== undefined && Boolean(next.isAerial) !== hudState.isAerial) ||
+        (next.isModalOpen !== undefined && Boolean(next.isModalOpen) !== hudState.isModalOpen) ||
+        (next.isEditorOpen !== undefined && Boolean(next.isEditorOpen) !== hudState.isEditorOpen) ||
+        (next.isCrouched !== undefined && Boolean(next.isCrouched) !== hudState.isCrouched) ||
+        (next.lanternOn !== undefined && Boolean(next.lanternOn) !== hudState.lanternOn);
       if (next.hasCandidate !== undefined) hudState.hasCandidate = Boolean(next.hasCandidate);
       if (next.promptText !== undefined) hudState.promptText = String(next.promptText || '');
       if (next.promptDescription !== undefined) hudState.promptDescription = String(next.promptDescription || '');
@@ -1266,7 +1288,8 @@ export function createMobileControls({
       if (next.isEditorOpen !== undefined) hudState.isEditorOpen = Boolean(next.isEditorOpen);
       if (next.audioOn !== undefined) hudState.audioOn = Boolean(next.audioOn);
       if (next.qualityLabel !== undefined) hudState.qualityLabel = String(next.qualityLabel || '');
-      refreshDomVisibility();
+      if (layoutChanged) refreshDomVisibility();
+      else if (touchActive) refreshInteraction();
     },
     setVisible(vis) {
       layerVisible = Boolean(vis);

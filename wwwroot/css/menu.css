@@ -679,6 +679,30 @@
   gap: 16px;
 }
 
+html:not(.is-mobile-touch) #start-overlay.menu-overlay .menu-touch-help,
+html.is-mobile-touch #start-overlay.menu-overlay .menu-keyboard-help {
+  display: none;
+}
+
+#start-overlay.menu-overlay .menu-touch-help.menu-controls-groups {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 10px;
+}
+
+#start-overlay.menu-overlay .menu-touch-help .menu-control-group {
+  padding: 10px 12px;
+  gap: 4px;
+}
+
+#start-overlay.menu-overlay .menu-touch-help .menu-control-row {
+  font-size: 0.8rem;
+  gap: 8px;
+}
+
+#start-overlay.menu-overlay .menu-touch-help .menu-control-row > :first-child {
+  flex-shrink: 0;
+}
+
 #start-overlay.menu-overlay .menu-control-group {
   padding: 14px 16px;
   background: rgba(16, 12, 9, 0.7);

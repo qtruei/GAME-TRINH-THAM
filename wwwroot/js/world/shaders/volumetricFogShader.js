@@ -224,6 +224,13 @@ export function createScreenSpaceVolumetricFogMaterial() {
         float invSteps = 1.0 / float(numSteps);
         float stepLen = marchMax * invSteps;
 
+        // If even the last midpoint precedes both density ramps, every step
+        // transmits the input unchanged. Skip all three lamp segment tests.
+        if ((float(numSteps) - 0.5) * stepLen <= 1.85) {
+          pc_fragColor = vec4(max(vec3(0.0), baseTexel.rgb), baseTexel.a);
+          return;
+        }
+
         float transmittance = 1.0;
         vec3 accumFogLight = vec3(0.0);
 
@@ -261,6 +268,9 @@ export function createScreenSpaceVolumetricFogMaterial() {
         for (int s = 0; s < 5; s++) {
           if (s >= numSteps) break;
           float tMid = (float(s) + 0.5) * stepLen;
+          // Both density ramps are exactly zero here. Transmission stays 1
+          // and scatter contributes nothing, so skip noise and lighting taps.
+          if (tMid <= 1.85) continue;
           vec3 pMidStep = uCamPos + rayDir * tMid;
           // Centered low-amplitude IGN jitter for cloud plumes only (zero depth bias, zero point-lamp stipple)
           float fracT = clamp((float(s) + 0.5 + 0.16 * (jitter - 0.5)) * invSteps, 0.0, 1.0);
@@ -500,6 +510,7 @@ if (!THREE.ShaderChunk.__villageHeightFogPatched) {
         for ( int s = 0; s < 5; s++ ) {
           if ( s >= numSteps ) break;
           float tMid = ( float( s ) + 0.5 ) * stepLen;
+          if ( tMid <= 1.85 ) continue;
           vec3 pMidStep = cameraPosition + rayDir * tMid;
           float fracT = clamp( ( float( s ) + 0.5 + 0.16 * ( jitter - 0.5 ) ) * invSteps, 0.0, 1.0 );
           float t = marchMax * fracT;

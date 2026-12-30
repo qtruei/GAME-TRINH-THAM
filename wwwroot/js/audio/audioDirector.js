@@ -126,23 +126,29 @@ export function createAudioDirector({
   let nextClockTickAt = 0.8;
   let lastWindProfile = '';
 
-  function evaluateOcclusion(wx, wy, wz) {
+  function evaluateOcclusion(wx, wy, wz, out = null) {
+    const res = out || { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+    res.occluded = false;
+    res.lowpassHz = 20000;
+    res.gainScale = 1.0;
     if (!losChecker || !Number.isFinite(wx) || !Number.isFinite(wz)) {
-      return { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+      return res;
     }
     const lp = getListenerPos?.();
     if (!lp || !Number.isFinite(lp.x) || !Number.isFinite(lp.z)) {
-      return { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+      return res;
     }
     try {
       const clear = losChecker(lp.x, lp.y, lp.z, wx, Number.isFinite(wy) ? wy : 1.35, wz);
       if (!clear) {
-        return { occluded: true, lowpassHz: 760, gainScale: 0.52 };
+        res.occluded = true;
+        res.lowpassHz = 760;
+        res.gainScale = 0.52;
       }
     } catch {
       // Ignore transient spatial grid errors
     }
-    return { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+    return res;
   }
 
   function ensureMenuStream() {

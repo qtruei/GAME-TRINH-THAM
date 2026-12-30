@@ -9,7 +9,7 @@ const _plateUrlCache = new Map();
 const _cluePhotoCache = new Map();
 
 export const CLUE_PHOTO_PATHS = Object.freeze({
-  'clue-vet-dao-nguc': '/textures/clues/clue-vet-dao-nguc.jpg?v=3d2',
+  'clue-vet-dao-nguc': '/textures/clues/clue-vet-dao-nguc.jpg?v=3d3',
   'clue-vet-mau-ao-chi': '/textures/clues/clue-vet-mau-ao-chi.jpg?v=3d2',
   'clue-sac-mat-tu-thi': '/textures/clues/clue-sac-mat-tu-thi.jpg?v=3d2',
   'clue-de-giay-kho': '/textures/clues/clue-de-giay-kho.jpg?v=3d2',

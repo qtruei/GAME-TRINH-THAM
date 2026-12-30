@@ -1,0 +1,17 @@
+{
+  "name":"kyanvudai",
+  "main":"worker.mjs",
+  "compatibility_date":"2026-06-01",
+  "assets":{
+    "directory":"../../dist-cf",
+    "binding":"ASSETS",
+    "run_worker_first":["/admin","/admin/*","/_metrics"]
+  },
+  "rules":[{"type":"Text","globs":["**/*.html"],"fallthrough":true}],
+  "d1_databases":[{"binding":"DB","database_name":"vudai-monitor","database_id":"00000000-0000-0000-0000-000000000000"}],
+  "ratelimits":[
+    {"name":"LIMITER","namespace_id":"1403","simple":{"limit":30,"period":60}},
+    {"name":"SESSION_LIMIT","namespace_id":"1404","simple":{"limit":3,"period":60}}
+  ],
+  "triggers":{"crons":["2 * * * *"]}
+}

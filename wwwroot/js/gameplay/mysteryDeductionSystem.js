@@ -1417,7 +1417,7 @@ export function getSobrietyZoneLabel(zone) {
   return 'Gục ngã — Quắc cần câu (86–100)';
 }
 
-function computeClockMeta(hoursRemaining) {
+function computeClockMeta(hoursRemaining, out = {}) {
   const rem = clamp(Number(hoursRemaining) || 0, 0, 72);
   const elapsedHours = 72.0 - rem; // Hour 0 starts at Night 1, Canh Tư (01:00 AM)
   const dayNumber = Math.min(3, Math.floor(elapsedHours / 24.0) + 1);
@@ -1434,13 +1434,12 @@ function computeClockMeta(hoursRemaining) {
   else watchName = 'Chập Tối';
 
   const isDeepCurfew = hourOfDay >= 21 || hourOfDay < 5;
-  return {
-    hoursRemaining: +rem.toFixed(2),
-    dayNumber,
-    hourOfDay: +hourOfDay.toFixed(2),
-    watchName,
-    isDeepCurfew,
-  };
+  out.hoursRemaining = +rem.toFixed(2);
+  out.dayNumber = dayNumber;
+  out.hourOfDay = +hourOfDay.toFixed(2);
+  out.watchName = watchName;
+  out.isDeepCurfew = isDeepCurfew;
+  return out;
 }
 
 function normalizeLanternMode(mode) {
@@ -1910,6 +1909,7 @@ export function createMysteryDeductionController({
     }
     const alreadyCompleted = completedExperiments.has(expId);
     completedExperiments.add(expId);
+    globalThis.villageMonitor?.event('experiment', expId);
     emitChanges();
     return {
       ok: true,
@@ -2103,6 +2103,7 @@ export function createMysteryDeductionController({
 
     gateHypothesisMap.delete(resolvedId);
     solvedGates.add(resolvedId);
+    globalThis.villageMonitor?.event('gate', resolvedId);
     emitWallSync();
     emitChanges();
 
@@ -2319,7 +2320,8 @@ export function createMysteryDeductionController({
       isHiddenInBanana: hiddenBanana = false,
       playerStamina01 = null,
       lanternMode: liveLantern = null,
-    } = {}
+    } = {},
+    out = {}
   ) {
     const dt = clamp(Number(dtSec) || 0, 0, 0.25);
     isHiddenInBanana = Boolean(hiddenBanana);
@@ -2350,18 +2352,18 @@ export function createMysteryDeductionController({
       else if (sobriety >= 86) blackoutResult = applySoftFail('blackout');
     }
 
-    return {
-      hoursRemaining,
-      sobriety,
-      sobrietyZone: zone,
-      suspicion,
-      stamina,
-      lanternMode,
-      isHiddenInBanana,
-      tremorIntensity,
-      drunkSwayIntensity,
-      blackoutResult,
-    };
+    // Only the animation loop supplies a reusable object. Other callers own their results.
+    out.hoursRemaining = hoursRemaining;
+    out.sobriety = sobriety;
+    out.sobrietyZone = zone;
+    out.suspicion = suspicion;
+    out.stamina = stamina;
+    out.lanternMode = lanternMode;
+    out.isHiddenInBanana = isHiddenInBanana;
+    out.tremorIntensity = tremorIntensity;
+    out.drunkSwayIntensity = drunkSwayIntensity;
+    out.blackoutResult = blackoutResult;
+    return out;
   }
 
   function drinkWineSip({ freeSip = false } = {}) {
@@ -3498,7 +3500,7 @@ export function createMysteryDeductionController({
   };
   function readFrame() {
     const s = liveFrame.survival;
-    Object.assign(s, computeClockMeta(hoursRemaining));
+    computeClockMeta(hoursRemaining, s);
     s.sobriety = +sobriety.toFixed(1);
     s.sobrietyZone = getSobrietyZone(sobriety);
     s.suspicion = +suspicion.toFixed(1);
@@ -3701,6 +3703,20 @@ export function createMysteryDeductionController({
     restoreCheckpoint,
     resetAll,
     getSurvivalSnapshot,
+    // Preserve the HUD's discovery mirror without exporting the entire investigation.
+    syncRadar(clues) {
+      let dirty = clues.size !== discoveredClueIds.size;
+      if (!dirty) {
+        for (const id of discoveredClueIds) {
+          if (!clues.has(id)) { dirty = true; break; }
+        }
+      }
+      if (dirty) {
+        clues.clear();
+        for (const id of discoveredClueIds) clues.add(id);
+      }
+      return carriedTangibles.size;
+    },
     readFrame,
     hasEatenPorridge: () => hasEatenChaoHanh,
     getState,

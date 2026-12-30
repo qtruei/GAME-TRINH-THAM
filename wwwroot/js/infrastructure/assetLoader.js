@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js?v=mobile-ktx2-fix1';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { PERF_LOD_CONFIG } from '../config/villageArtConfig.js';
@@ -229,7 +229,7 @@ function collectGltfSrgbTextureIndices(json) {
 }
 
 export class VillageAssetManager {
-  constructor(renderer) {
+  constructor(renderer, { retainTextureSources = false } = {}) {
     this.renderer = renderer || null;
     this.isCoarseMobile = Boolean(
       typeof window !== 'undefined' && window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches
@@ -239,21 +239,38 @@ export class VillageAssetManager {
       Number(navigator.deviceMemory) > 0 &&
       Number(navigator.deviceMemory) <= 4;
     this.isMobileProfile = this.isCoarseMobile || lowMem;
+    // A restored WebGL context has no textures. Three.js needs the original
+    // mip data / decoded source again, including for clones streamed later.
+    this.retainTextureSources = retainTextureSources || this.isCoarseMobile;
+    this.recoveryTextures = new Map();
+    this.contextGeneration = 0;
 
     const cores = (typeof navigator !== 'undefined' && Number(navigator.hardwareConcurrency)) || 4;
     ensureMeshoptWorkers(this.isMobileProfile);
 
-    this.maxAnisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
+    const maxAnisoCap = this.isCoarseMobile ? 4 : 8;
+    this.maxAnisotropy = Math.min(maxAnisoCap, renderer?.capabilities?.getMaxAnisotropy?.() || maxAnisoCap);
     this._texUploadBudgetMs = this.isMobileProfile ? 1.2 : 2.0;
+    this._mobileLivePacing = false;
     this._sharedCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
     this._sharedCtx = this._sharedCanvas ? this._sharedCanvas.getContext('2d', { willReadFrequently: false }) : null;
 
     this._contextLost = false;
     this._onContextLost = () => {
       this._contextLost = true;
+      this.contextGeneration++;
+      this._uploadedTextures = new WeakSet();
+    };
+    this._onContextRestored = () => {
+      this._contextLost = false;
+      // A queued clone could otherwise upload empty mip levels and mark its
+      // shared source as resident before the recovery worker has decoded it.
+      this._restoringTextures = this.retainTextureSources;
+      if (!this._restoringTextures) this._scheduleTexUploadPump();
     };
     if (renderer?.domElement && typeof renderer.domElement.addEventListener === 'function') {
       renderer.domElement.addEventListener('webglcontextlost', this._onContextLost, false);
+      renderer.domElement.addEventListener('webglcontextrestored', this._onContextRestored, false);
     }
 
     this.ktx2Loader = new KTX2Loader();
@@ -284,11 +301,73 @@ export class VillageAssetManager {
 
     /** @type {Array<{ textures: Iterable<THREE.Texture>, onUploaded?: (() => void) | null }>} */
     this._texUploadQueue = [];
+    this._texUploadIdleWaiters = [];
     this._texUploadScheduled = false;
     this._texUploadRafId = 0;
     this._texUploadFallbackTimer = 0;
     this._uploadedTextures = new WeakSet();
     this._disposed = false;
+  }
+
+  setMobileLivePacing(enabled) {
+    const next = Boolean(enabled);
+    if (this._mobileLivePacing === next) return;
+    this._mobileLivePacing = next;
+    if (!next) {
+      this._pumpFetchQueue();
+    }
+  }
+
+  getUploadQueueStats() {
+    return {
+      queuedUploads: this._texUploadQueue.length,
+      activeFetches: this.activeFetches,
+      queuedFetches: this.fetchQueue.length,
+      mobileLivePacing: Boolean(this._mobileLivePacing),
+      recoveryTextureCount: this.recoveryTextures.size,
+    };
+  }
+
+  _resolveTexUploadIdleWaiters() {
+    const waiters = this._texUploadIdleWaiters;
+    if (!waiters || waiters.length === 0) return;
+    this._texUploadIdleWaiters = [];
+    for (let i = 0; i < waiters.length; i++) {
+      waiters[i]();
+    }
+  }
+
+  waitForTextureUploads(maxWaitMs = 4000) {
+    if (!this.renderer || this._disposed || this._texUploadQueue.length === 0) {
+      return Promise.resolve();
+    }
+    if (!this._contextLost && !this._restoringTextures) {
+      this._scheduleTexUploadPump();
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = 0;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = 0;
+        }
+        resolve();
+      };
+      if (!this._texUploadIdleWaiters) this._texUploadIdleWaiters = [];
+      this._texUploadIdleWaiters.push(finish);
+      if (maxWaitMs > 0 && Number.isFinite(maxWaitMs)) {
+        timer = setTimeout(() => {
+          if (this._texUploadIdleWaiters) {
+            const idx = this._texUploadIdleWaiters.indexOf(finish);
+            if (idx >= 0) this._texUploadIdleWaiters.splice(idx, 1);
+          }
+          finish();
+        }, maxWaitMs);
+      }
+    });
   }
 
   _cloneSharedCompressedTexture(masterTex, texName = '') {
@@ -306,6 +385,7 @@ export class VillageAssetManager {
       !this.renderer ||
       this._disposed ||
       this._contextLost ||
+      (this.retainTextureSources && !this.recoveryTextures.has(masterTex)) ||
       PERF_LOD_CONFIG?.freeCpuMipData === false ||
       !masterTex?.isCompressedTexture ||
       !Array.isArray(masterTex.mipmaps)
@@ -341,6 +421,39 @@ export class VillageAssetManager {
     }
   }
 
+  async restoreMobileTextures() {
+    // Transcode at most two sources at once. Clones share the master's Source
+    // and mip descriptors, so one upload restores all matching samplers.
+    const generation = this.contextGeneration;
+    const pending = Array.from(this.recoveryTextures.entries());
+    const active = () => !this._disposed && !this._contextLost && generation === this.contextGeneration;
+    const worker = async () => {
+      while (active() && pending.length) {
+        const [texture, bytes] = pending.pop();
+        const fresh = await this.ktx2Loader._createTexture(bytes.slice(0));
+        if (!active()) return;
+        const levels = texture.mipmaps;
+        const offset = fresh.mipmaps.length - levels.length;
+        if (offset < 0 || fresh.format !== texture.format || fresh.mipmaps[offset].width !== levels[0].width) {
+          throw new Error('KTX2 restore format mismatch');
+        }
+        for (let i = 0; i < levels.length; i++) levels[i].data = fresh.mipmaps[i + offset].data;
+        // Invalidate both caches even if a sampler was accessed early. The
+        // source.needsUpdate setter is locked after releasing CPU mip data.
+        texture.version++;
+        texture.source.version++;
+        this.renderer.initTexture(texture);
+        this._uploadedTextures.add(texture);
+        for (const level of levels) level.data = null;
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (active() && this._restoringTextures) {
+      this._restoringTextures = false;
+      this._scheduleTexUploadPump();
+    }
+  }
+
   _acquireDeduplicatedKtx2(
     ktx2View,
     {
@@ -359,16 +472,21 @@ export class VillageAssetManager {
     if (!masterPromise) {
       // Copy only this single KTX2 bufferView once on cache miss so KTX2Loader can transfer it to its Web Worker
       const ab = ktx2View.buffer.slice(ktx2View.byteOffset, ktx2View.byteOffset + ktx2View.byteLength);
+      const backup = this.retainTextureSources ? ab.slice(0) : null;
       masterPromise = this.ktx2Loader
         ._createTexture(ab)
         .then((masterTex) => {
-          // Mobile 2048 -> 1024 Mip-0 slice (strictly coarse-pointer mobile only; 0.00% Desktop PC change)
+          // Mobile Mip-0 slice: 2048 -> 1024 for block-compressed textures, and >= 768 -> 384 for
+          // uncompressed RGBA32 NPOT fallbacks (keeps 384x384 RGBA8 at 0.75 MiB = +0 bytes VRAM vs 768x768 ASTC_4x4;
+          // strictly coarse-pointer mobile only; 0.00% Desktop PC change).
+          const maxBaseDim = Math.max(masterTex.image?.width || 0, masterTex.image?.height || 0);
+          const mobileMipSliceMinDim = masterTex.format === THREE.RGBAFormat ? 768 : 2048;
           if (
             this.isCoarseMobile &&
             masterTex.isCompressedTexture &&
             Array.isArray(masterTex.mipmaps) &&
             masterTex.mipmaps.length > 1 &&
-            Math.max(masterTex.image?.width || 0, masterTex.image?.height || 0) >= 2048
+            maxBaseDim >= mobileMipSliceMinDim
           ) {
             masterTex.mipmaps = masterTex.mipmaps.slice(1);
             masterTex.image = {
@@ -390,6 +508,10 @@ export class VillageAssetManager {
           masterTex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
           masterTex.source.userData = masterTex.source.userData || {};
           masterTex.source.userData.managedKtx2 = true;
+          if (backup && masterTex.isCompressedTexture && PERF_LOD_CONFIG.freeCpuMipData !== false) {
+            const decodedSize = masterTex.mipmaps.reduce((sum, mip) => sum + mip.data.byteLength, 0);
+            if (backup.byteLength < decodedSize) this.recoveryTextures.set(masterTex, backup);
+          }
 
           this._enqueueTextureUpload([masterTex], () => {
             this._releaseCompressedMipData(masterTex);
@@ -517,21 +639,22 @@ export class VillageAssetManager {
     return { cacheKey: canonicalPath, fetchUrl };
   }
 
+  _pumpFetchQueue() {
+    const limit = this.isCoarseMobile && this._mobileLivePacing ? 1 : this.maxConcurrentFetches;
+    while (this.activeFetches < limit && this.fetchQueue.length > 0) {
+      const next = this.fetchQueue.shift();
+      this.activeFetches++;
+      withAssetTimeout(Promise.resolve().then(next.taskFn), next.label, next.timeoutMs)
+        .then(next.resolve, next.reject)
+        .finally(() => {
+          this.activeFetches--;
+          this._pumpFetchQueue();
+        });
+    }
+  }
+
   runThrottledLoad(taskFn, label, timeoutMs = 120000, priority = 1) {
     return new Promise((resolve, reject) => {
-      const pump = () => {
-        while (this.activeFetches < this.maxConcurrentFetches && this.fetchQueue.length > 0) {
-          const next = this.fetchQueue.shift();
-          this.activeFetches++;
-          withAssetTimeout(Promise.resolve().then(next.taskFn), next.label, next.timeoutMs)
-            .then(next.resolve, next.reject)
-            .finally(() => {
-              this.activeFetches--;
-              pump();
-            });
-        }
-      };
-
       // Ascending priority lanes: 0 = P0 (highest, terrain/scanned PBR KTX2), 1 = P1 (default GLBs), 2 = P2 (deferred props)
       const item = { taskFn, label, timeoutMs, priority, resolve, reject };
       if (this.fetchQueue.length === 0 || priority >= this.fetchQueue[this.fetchQueue.length - 1].priority) {
@@ -546,7 +669,7 @@ export class VillageAssetManager {
         }
         this.fetchQueue.splice(insertIdx, 0, item);
       }
-      pump();
+      this._pumpFetchQueue();
     });
   }
 
@@ -556,7 +679,7 @@ export class VillageAssetManager {
       return;
     }
 
-    if (!this._isTimeSlicedUploadEnabled()) {
+    if (!this._contextLost && !this._restoringTextures && !this._isTimeSlicedUploadEnabled()) {
       for (const tex of textures) {
         if (tex && !this._uploadedTextures.has(tex)) {
           this._uploadedTextures.add(tex);
@@ -567,12 +690,25 @@ export class VillageAssetManager {
       return;
     }
 
-    this._texUploadQueue.push({ textures, onUploaded });
+    // Check the mobile upload budget between textures of large GLB material sets.
+    // Keep source cleanup on the last item, after every sampler has been initialized.
+    const texCount =
+      typeof textures?.size === 'number'
+        ? textures.size
+        : Array.isArray(textures)
+          ? textures.length
+          : 0;
+    if (this.isCoarseMobile && texCount > 1) {
+      for (const tex of textures) this._texUploadQueue.push({ textures: [tex], onUploaded: null });
+      this._texUploadQueue[this._texUploadQueue.length - 1].onUploaded = onUploaded;
+    } else {
+      this._texUploadQueue.push({ textures, onUploaded });
+    }
     this._scheduleTexUploadPump();
   }
 
   _scheduleTexUploadPump() {
-    if (this._texUploadScheduled || this._disposed || this._texUploadQueue.length === 0) return;
+    if (this._contextLost || this._restoringTextures || this._texUploadScheduled || this._disposed || this._texUploadQueue.length === 0) return;
     this._texUploadScheduled = true;
 
     const runBatch = () => {
@@ -587,16 +723,24 @@ export class VillageAssetManager {
       }
       if (this._disposed || !this.renderer) {
         this._texUploadQueue.length = 0;
+        this._resolveTexUploadIdleWaiters();
         return;
       }
 
+      if (this._contextLost || this._restoringTextures) return;
       const tStart = typeof performance !== 'undefined' ? performance.now() : 0;
+      // On coarse mobile (iOS Metal / ANGLE), gl.compressedTexImage2D returns in ~0.1ms while
+      // queuing large async GPU staging blits. Enforce a strict per-frame upload cap on mobile
+      // (1/frame during live gameplay, 2/frame during boot) while keeping Desktop PC unchanged.
+      const maxUploadsPerBatch = this.isCoarseMobile ? (this._mobileLivePacing ? 1 : 2) : Infinity;
+      let uploadedCount = 0;
       while (this._texUploadQueue.length > 0) {
         const entry = this._texUploadQueue.shift();
         for (const tex of entry.textures) {
           if (tex && !this._uploadedTextures.has(tex)) {
             this._uploadedTextures.add(tex);
             this.renderer.initTexture(tex);
+            uploadedCount++;
           }
         }
         if (entry.onUploaded) {
@@ -606,6 +750,9 @@ export class VillageAssetManager {
             // Safe cleanup guard
           }
         }
+        if (uploadedCount >= maxUploadsPerBatch) {
+          break;
+        }
         const elapsed = (typeof performance !== 'undefined' ? performance.now() : 0) - tStart;
         if (elapsed >= this._texUploadBudgetMs) {
           break;
@@ -614,14 +761,17 @@ export class VillageAssetManager {
 
       if (this._texUploadQueue.length > 0) {
         this._scheduleTexUploadPump();
+      } else {
+        this._resolveTexUploadIdleWaiters();
       }
     };
 
     const isHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     if (!isHidden && typeof requestAnimationFrame === 'function') {
       this._texUploadRafId = requestAnimationFrame(runBatch);
-      // Watchdog fallback ensures background/headless tabs never stall texture uploads
-      this._texUploadFallbackTimer = setTimeout(runBatch, 28);
+      // Watchdog fallback ensures background/headless tabs never stall texture uploads.
+      // Use 180ms on coarse mobile so a 30-50ms gameplay frame never triggers a mid-frame double batch.
+      this._texUploadFallbackTimer = setTimeout(runBatch, this.isCoarseMobile ? 180 : 28);
     } else {
       this._texUploadFallbackTimer = setTimeout(runBatch, 4);
     }
@@ -859,7 +1009,7 @@ export class VillageAssetManager {
         tex.needsUpdate = true;
       }
 
-      this._enqueueTextureUpload(texSet, () => {
+      this._enqueueTextureUpload(texSet, this.retainTextureSources ? null : () => {
         if (source.userData?.cpuReleased) return;
         source.userData.cpuReleased = true;
         if (typeof ImageBitmap !== 'undefined' && activeData instanceof ImageBitmap) {
@@ -1121,16 +1271,24 @@ export class VillageAssetManager {
           if (!mat || !mat.isMeshStandardMaterial) continue;
           const matName = String(mat.name || '');
           if (/Photoreal_Eyes/i.test(matName)) {
-            mat.roughness = 0.05;
-            mat.metalness = 0.0;
-            mat.envMapIntensity = 1.25;
-            mat.needsUpdate = true;
+            if (!mat.userData?.eyeMatPatched) {
+              mat.userData = mat.userData || {};
+              mat.userData.eyeMatPatched = true;
+              mat.roughness = 0.05;
+              mat.metalness = 0.0;
+              mat.envMapIntensity = 1.25;
+              mat.needsUpdate = true;
+            }
             continue;
           }
           if (/ChaiStingDauDo/i.test(matName)) {
-            mat.metalness = 0.0;
-            mat.envMapIntensity = 1.15;
-            mat.needsUpdate = true;
+            if (!mat.userData?.bottleMatPatched) {
+              mat.userData = mat.userData || {};
+              mat.userData.bottleMatPatched = true;
+              mat.metalness = 0.0;
+              mat.envMapIntensity = 1.15;
+              mat.needsUpdate = true;
+            }
             continue;
           }
           if (/PhotorealFur/i.test(matName)) {
@@ -1583,6 +1741,7 @@ export class VillageAssetManager {
   dispose() {
     this._disposed = true;
     this._texUploadQueue.length = 0;
+    this._resolveTexUploadIdleWaiters();
     if (this._texUploadRafId && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this._texUploadRafId);
       this._texUploadRafId = 0;
@@ -1601,11 +1760,13 @@ export class VillageAssetManager {
       typeof this.renderer.domElement.removeEventListener === 'function'
     ) {
       this.renderer.domElement.removeEventListener('webglcontextlost', this._onContextLost, false);
+      this.renderer.domElement.removeEventListener('webglcontextrestored', this._onContextRestored, false);
     }
     this.gltfCache.clear();
     this.ktx2Cache.clear();
     this._ktx2UrlBytesCache.clear();
     this._ktx2MasterCache.clear();
+    this.recoveryTextures.clear();
     this.ktx2Loader.dispose();
   }
 }

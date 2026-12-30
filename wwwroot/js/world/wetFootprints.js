@@ -26,6 +26,8 @@ export function createWetFootprints(scene, registry, compact) {
   const uv = [], indices = [];
   for (let i=0; i<count; i++) {
     const j = 4*i;
+    // Drying only changes alpha. Keep the wet tint fixed across slot reuse.
+    for (let k=0; k<4; k++) colors.setXYZW(j+k, .002,.003,.004, 0);
     uv.push(0,1, 1,1, 1,0, 0,0);
     indices.push(j,j+3,j+1, j+1,j+3,j+2);
   }
@@ -49,11 +51,11 @@ export function createWetFootprints(scene, registry, compact) {
     const {x,z,footY} = player;
     const dx=x-lastX, dz=z-lastZ;
     lastX=x; lastZ=z;
-    const travel = Math.hypot(dx,dz);
+    const travel = dx === 0 && dz === 0 ? 0 : Math.hypot(dx,dz);
     if (!playing || !(travel < 2)) {
       if (travel >= 2) {
         lives.fill(0);
-        colors.array.fill(0);
+        for (let j=0; j<count*4; j++) colors.setW(j, 0);
         moisture = distance = 0;
         mesh.visible = false;
       }
@@ -97,7 +99,8 @@ export function createWetFootprints(scene, registry, compact) {
       if (lives[i]<=0) continue;
       lives[i]=Math.max(0,lives[i]-dt);
       if (lives[i]>0) alive=true;
-      for (let k=0;k<4;k++) colors.setXYZW(i*4+k, .002,.003,.004, lives[i]*.065);
+      const alpha = lives[i]*.065;
+      for (let k=0;k<4;k++) colors.setW(i*4+k, alpha);
     }
     colors.needsUpdate=true;
     mesh.visible=alive;

@@ -1,0 +1,81 @@
+/* Optional collector. No imports, render callbacks, durable identifiers or game dependencies. */
+(() => {
+  if (window.villageMonitor || !window.crypto?.randomUUID || navigator.globalPrivacyControl) return;
+  const sid = crypto.randomUUID();
+  const build = document.documentElement.dataset.build || 'local';
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  const period = 180000;
+  let stopped = false, busy = false, started = false, sent = 0, last = 0;
+  let samples = 0, total = 0, low = 0, events = [], errors = [], next = 0;
+  const clean = value => String(value || '').replace(/https?:\/\/[^\s]+/gi,'[url]')
+    .replace(/[\w.+-]+@[\w.-]+/g,'[email]').slice(0,140);
+  function event(kind, id) {
+    if (!stopped && events.length < 16 && typeof id === 'string' && /^[\w.-]{1,60}$/.test(id)) events.push(kind + '/' + id);
+  }
+  function fault(kind, detail) {
+    if (stopped) return;
+    const message = clean(detail);
+    const item = errors.find(e => e.kind === kind && e.message === message);
+    if (item) item.count = Math.min(999, item.count + 1);
+    else if (errors.length < 4) errors.push({kind, message, count:1});
+  }
+  window.villageMonitor = {event};
+  addEventListener('error', e => {
+    if (e instanceof ErrorEvent) {
+      const file = (e.filename || '').split(/[?#]/)[0].split('/').pop();
+      fault('js', file + ':' + e.lineno + ' ' + e.message);
+    } else if (e.target?.src) {
+      fault('asset', e.target.src.split(/[?#]/)[0].split('/').pop());
+    }
+  }, true);
+  addEventListener('unhandledrejection', e => fault('promise', e.reason?.message || 'Unhandled rejection'));
+  addEventListener('webglcontextlost', () => fault('webgl','Context lost'), true);
+  addEventListener('webglcontextcreationerror', () => fault('webgl','Creation failed'), true);
+
+  async function flush(leaving = false) {
+    if (busy || stopped || (!samples && !events.length && !errors.length)) return;
+    busy = true;
+    last = Date.now();
+    const body = JSON.stringify({sid,seq:sent+1,build,mobile,events,errors,low,samples,
+      fps:samples ? Math.round(total / samples) : 0});
+    samples = total = low = 0;
+    events = [];
+    errors = [];
+    try {
+      const res = await fetch('/_metrics', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body,
+        credentials:'omit', referrerPolicy:'origin', redirect:'error', keepalive:leaving, signal:AbortSignal.timeout(5000)
+      });
+      if (res.status !== 204) stopped = true;
+      else sent++;
+    } catch {
+      stopped = true;
+    } finally {
+      busy = false;
+      if (stopped) clearInterval(timer);
+    }
+  }
+  function tick() {
+    if (stopped || document.hidden) return;
+    const now = Date.now();
+    const fps = window.villageReadFrames?.() || 0;
+    if (fps > 0 && fps <= 500) {
+      if (!started) {
+        started = true;
+        next = 0;
+        event('play','start');
+      }
+      samples++;
+      total += fps;
+      if (fps < 25) low++;
+    }
+    if ((started || errors.length || events.length) && now >= next) {
+      next = now + period;
+      void flush();
+    }
+  }
+  const timer = setInterval(tick, 5000);
+  addEventListener('pagehide', () => {
+    if (!sent || errors.length || events.length || Date.now() - last > 60000) void flush(true);
+  });
+})();

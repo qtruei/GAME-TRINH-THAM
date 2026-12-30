@@ -44,13 +44,20 @@ function contactShadow() {
   return shadow;
 }
 
+const propFile = spec => 'web_case_' + spec.id + '.glb?v=1';
+
+// Populate the GLTF promise cache only. World placement still needs the restored layout.
+export function preloadCaseProps(assets) {
+  return Promise.allSettled(props.map(spec => assets.loadGLTF(propFile(spec), {priority: 1})));
+}
+
 export async function placeCaseProps(scene, assets, registry, signal) {
   const items = [];
   let shadow;
   await Promise.all(props.map(async spec => {
     let model;
     try {
-      model = await assets.createGroundedClone('web_case_' + spec.id + '.glb?v=1');
+      model = await assets.createGroundedClone(propFile(spec));
     } catch (error) {
       if (!signal.aborted) console.warn('Không nạp được ' + spec.title, error);
       return;

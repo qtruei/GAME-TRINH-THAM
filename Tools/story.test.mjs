@@ -8,6 +8,46 @@ import {
 import { M13 } from '../wwwroot/js/gameplay/storyBranchSystem.js';
 import { createRunSave } from '../wwwroot/js/gameplay/runSave.js';
 
+test('reused survival results match independent ticks without changing earlier snapshots', () => {
+  const live = create(), reference = create();
+  const first = live.tickSurvival(0);
+  const original = reference.tickSurvival(0);
+  const output = {blackoutResult: 'stale'};
+  for (let i = 0; i < 360; i++) {
+    const input = {isSprinting: i < 120, isInTrespassZone: true,
+      playerStamina01: i / 360, lanternMode: i % 3, isHiddenInBanana: i > 300};
+    assert.equal(live.tickSurvival(1 / 60, input, output), output);
+    assert.deepEqual(output, reference.tickSurvival(1 / 60, input));
+    const frame = live.readFrame().survival;
+    const snapshot = reference.getSurvivalSnapshot();
+    for (const key of ['hoursRemaining', 'dayNumber', 'watchName', 'isDeepCurfew']) {
+      assert.equal(frame[key], snapshot[key]);
+    }
+  }
+  assert.deepEqual(first, original);
+});
+
+test('radar mirrors discoveries and carried items across discovery, reset and restore', () => {
+  const game = create();
+  const mirror = new Set();
+  function check() {
+    const state = game.getStateSnapshot();
+    assert.equal(game.syncRadar(mirror), state.carriedTangibles.length);
+    assert.deepEqual(mirror, new Set(state.discoveredClueIds));
+  }
+  check();
+  assert.ok(game.discoverClue('clue-vet-dao-nguc', {lanternMode:2}).ok);
+  check();
+  mirror.delete('clue-vet-dao-nguc');
+  mirror.add('stale');
+  check();
+  const saved = game.exportRun();
+  game.resetAll();
+  check();
+  game.restoreRun(saved);
+  check();
+});
+
 test('KT02: a forced return never adds flight suspicion, even after reload', () => {
   const c = create();
   const before = c.exportRun();

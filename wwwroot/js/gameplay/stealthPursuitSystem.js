@@ -370,6 +370,8 @@ export function createStealthPursuitSystem({
     alertLevel: 'calm',
     maxSuspicion: 0,
     nearestWatchmanDist: 999,
+    nearestWatchmanPos: { x: 0, y: 1.5, z: 0 },
+    hasNearestWatchman: false,
     shardCooldown: 0,
     stamina: 1.0,
     isCaptured: false,
@@ -400,6 +402,7 @@ export function createStealthPursuitSystem({
 
       watchmenStates.push({
         agent: ag,
+        stepResult: { moved: false, arrived: false, blockedByWaterOrArch: false, bashingDoor: false },
         route,
         routeSpanMeters: metrics.spanMeters,
         routeCircuitMeters: metrics.circuitMeters,
@@ -460,13 +463,17 @@ export function createStealthPursuitSystem({
   }
 
   function stepWatchmanPhysics(w, targetX, targetZ, desiredSpeed, dt, shouldBrakeOnArrival = false) {
+    // Consumed synchronously by update(). Reset even when this step returns early.
+    const result = w.stepResult;
+    result.moved = result.arrived = result.blockedByWaterOrArch = result.bashingDoor = false;
     const dx = targetX - w.x;
     const dz = targetZ - w.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.05 || desiredSpeed <= 0.01) {
       w.curSpeed = Math.max(0, (w.curSpeed || 0) - 4.2 * dt);
       w.speed = 0;
-      return { moved: false, arrived: dist < 0.65, blockedByWaterOrArch: false };
+      result.arrived = dist < 0.65;
+      return result;
     }
 
     const dirX = dx / dist;
@@ -555,7 +562,8 @@ export function createStealthPursuitSystem({
           w.doorBashTarget = null;
           w.doorBashTimer = 0;
         }
-        return { moved: false, arrived: false, blockedByWaterOrArch: false, bashingDoor: true };
+        result.bashingDoor = true;
+        return result;
       }
     }
     w.doorBashTarget = null;
@@ -578,7 +586,8 @@ export function createStealthPursuitSystem({
     if (waterDepth > 0.45) {
       w.curSpeed = 0;
       w.speed = 0;
-      return { moved: false, arrived: false, blockedByWaterOrArch: true };
+      result.blockedByWaterOrArch = true;
+      return result;
     }
 
     if (registry?.getCeilingElevation) {
@@ -586,7 +595,8 @@ export function createStealthPursuitSystem({
       if (ceilY - surfY < 1.60) {
         w.curSpeed = 0;
         w.speed = 0;
-        return { moved: false, arrived: false, blockedByWaterOrArch: true };
+        result.blockedByWaterOrArch = true;
+        return result;
       }
     }
 
@@ -602,11 +612,9 @@ export function createStealthPursuitSystem({
     w.y += (surfY - w.y) * Math.min(1.0, dt * 16.0);
     w.speed = actualMoved / Math.max(0.001, dt);
 
-    return {
-      moved: actualMoved > 0.0005,
-      arrived: Math.hypot(targetX - w.x, targetZ - w.z) < 0.72,
-      blockedByWaterOrArch: false,
-    };
+    result.moved = actualMoved > 0.0005;
+    result.arrived = Math.hypot(targetX - w.x, targetZ - w.z) < 0.72;
+    return result;
   }
 
   function notifySoundEvent(sx, sz, baseRadius = 12.0, priority = 1, applyThunderMask = false) {
@@ -1156,6 +1164,11 @@ export function createStealthPursuitSystem({
     }
 
     let nearestDist = 999;
+    let nearestWatchman = null;
+    let nearestSuspiciousDist = 999;
+    let nearestSuspiciousWatchman = null;
+    let nearestChaseDist = 999;
+    let nearestChaseWatchman = null;
     let anyChasing = false;
 
     for (let i = 0; i < watchmenStates.length; i++) {
@@ -1166,11 +1179,9 @@ export function createStealthPursuitSystem({
       const toPX = px - w.x;
       const toPZ = pz - w.z;
       const horizDist = Math.hypot(toPX, toPZ);
-      if (horizDist < nearestDist) nearestDist = horizDist;
-
-      // Keep Audio HRTF watchman position synced to the nearest watchman!
-      if (horizDist === nearestDist) {
-        audio?.setWatchmanPos?.(w.x, w.y + 1.5, w.z);
+      if (horizDist < nearestDist) {
+        nearestDist = horizDist;
+        nearestWatchman = w;
       }
 
       // 1. Sensory Evaluation: 3D Line-of-Sight + 115° Forward Cone + Acoustic Hearing
@@ -1346,6 +1357,14 @@ export function createStealthPursuitSystem({
 
       w.agent.setWorldPose(w.x, w.y, w.z, w.yaw, w.speed, w.alert);
 
+      if (w.alert === 'chase' && horizDist < nearestChaseDist) {
+        nearestChaseDist = horizDist;
+        nearestChaseWatchman = w;
+      } else if (w.alert === 'suspicious' && horizDist < nearestSuspiciousDist) {
+        nearestSuspiciousDist = horizDist;
+        nearestSuspiciousWatchman = w;
+      }
+
       // 3D HRTF + Wall-Occluded Watchman Footsteps (zero extra raycasts: reuses `hasDirectLos`)
       if (w.speed > 0.38 && horizDist < 28.0) {
         w.footstepAccum = (w.footstepAccum || 0) + safeDt * w.speed;
@@ -1402,6 +1421,19 @@ export function createStealthPursuitSystem({
       }
     } else {
       chaseHeartbeatTimer = 0;
+    }
+
+    const voiceWatchman = nearestChaseWatchman || nearestSuspiciousWatchman || nearestWatchman;
+    if (nearestWatchman) {
+      audio?.setWatchmanPos?.(nearestWatchman.x, nearestWatchman.y + 1.5, nearestWatchman.z);
+    }
+    if (voiceWatchman) {
+      uiState.nearestWatchmanPos.x = voiceWatchman.x;
+      uiState.nearestWatchmanPos.y = voiceWatchman.y + 1.55;
+      uiState.nearestWatchmanPos.z = voiceWatchman.z;
+      uiState.hasNearestWatchman = true;
+    } else {
+      uiState.hasNearestWatchman = false;
     }
 
     uiState.nearestWatchmanDist = nearestDist;
@@ -1528,6 +1560,7 @@ export function createStealthPursuitSystem({
     resetAll,
     forceTriggerCaptureNearPlayer,
     getUiState: () => ({ ...uiState }),
+    getAlertLevel: () => uiState.alertLevel,
     getWatchmenPatrolDiagnostics,
     setClueProgress,
     setDrumUnlockedByDeduction,

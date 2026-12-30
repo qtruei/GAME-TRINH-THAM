@@ -182,6 +182,30 @@ if (Directory.Exists(ktxRoot))
 app.UseRouting();
 app.UseAuthorization();
 
+// Temporary, opt-in LAN playtest. No client data is served back over HTTP.
+if (Environment.GetEnvironmentVariable("VILLAGE_PLAYTEST") == "1")
+{
+    var until = DateTime.UtcNow.AddHours(1);
+    var logPath = Path.Combine(app.Environment.ContentRootPath, "BaoCao", "Playtest", "iphone-live.log");
+    var gate = new object();
+    int remaining = 2400;
+    app.MapPost("/_playtest/phone", (HttpContext ctx) =>
+    {
+        var req = ctx.Request;
+        if (DateTime.UtcNow > until || req.Headers["X-Playtest"] != "phone" ||
+            req.Headers.Origin != $"{req.Scheme}://{req.Host}" || req.QueryString.Value is not {Length: <= 380} line ||
+            !System.Text.RegularExpressions.Regex.IsMatch(line, @"^[?a-zA-Z0-9%&=._+-]+$"))
+            return Results.BadRequest();
+        lock (gate)
+        {
+            if (remaining <= 0) return Results.StatusCode(429);
+            remaining--;
+            File.AppendAllText(logPath, $"{DateTime.Now:HH:mm:ss} {line}\n");
+        }
+        return Results.NoContent();
+    });
+}
+
 app.MapControllers();
 app.MapControllerRoute(
     name: "default",

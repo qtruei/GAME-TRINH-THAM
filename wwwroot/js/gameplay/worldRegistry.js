@@ -972,9 +972,13 @@ export class WorldRegistry {
     for (let row = a._r0; row <= a._r1; row++) {
       for (let col = a._c0; col <= a._c1; col++) {
         const nearby = this._colliderCells[row * GRID_COLS + col] || _EMPTY_CELL;
-        for (const b of nearby) {
+        for (let i = 0; i < nearby.length; i++) {
+          const b = nearby[i];
           if (!b.enabled || b.ownerId === prop.entry.id ||
               b.maxY <= prop.entry.y || b.minY >= prop.entry.y + 1.08 * prop.entry.scale) continue;
+          // Both boxes occupy rectangular cell ranges. Test their geometry only
+          // in the first shared cell, without allocating a visited set per step.
+          if (row !== Math.max(a._r0, b._r0) || col !== Math.max(a._c0, b._c0)) continue;
           const gap = cartGap(a, b, x, z);
           // Permit escape from a pre-existing overlap in an edited layout.
           if (gap < 0 && gap < cartGap(a, b, a.cx, a.cz) - 1e-6) return true;

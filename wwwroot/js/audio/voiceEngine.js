@@ -151,6 +151,7 @@ export function createVoiceEngine({
   getAudioContext = () => null,
   getMasterGain = () => null,
   getListenerPos = () => null,
+  evaluateOcclusion = null,
   onDuckingChange = () => {},
   manifestUrl = '/data/voice-manifest.json',
   fetchImpl = typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
@@ -183,8 +184,14 @@ export function createVoiceEngine({
   let speaking = false;
   let duckingActive = false;
   let activePriority = -Infinity;
+  let activeSpatialGain = 0;
   let playbackToken = 0;
   let sequenceToken = 0;
+
+  // Reusable zero-GC scratch objects for 60Hz spatial voice updates
+  const _attenScratch = { dist: 0, inRange: true, gain: 1.0, airLowpassHz: 20000, normDist: 0 };
+  const _occScratch = { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+  const _srcPosScratch = { x: 0, y: 0, z: 0 };
 
   /** @type {AudioContext | null} */
   let cachedCtx = null;
@@ -433,6 +440,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     activePlayback = null;
     speaking = false;
     activePriority = -Infinity;
+    activeSpatialGain = 0;
     if (prev) {
       try {
         prev.stop();
@@ -562,9 +570,50 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     }
   }
 
-  function createSpatialPannerIfNeeded(ctx, profile, worldPos, destination, rangeOpts, listenerPos) {
-    if (!profile.spatial || !isValidWorldPos(worldPos) || typeof ctx.createPanner !== 'function') {
-      return { input: destination, panner: null, distanceGain: null, airFilter: null };
+  function resolveLiveWorldPos(worldPosRef, yOffset, out) {
+    if (!worldPosRef) return null;
+    let pos = worldPosRef;
+    if (typeof worldPosRef === 'function') {
+      try {
+        pos = worldPosRef();
+      } catch {
+        return null;
+      }
+    }
+    if (!isValidWorldPos(pos)) return null;
+    const dy = Number.isFinite(yOffset) ? yOffset : 0;
+    out.x = pos.x;
+    out.y = pos.y + dy;
+    out.z = pos.z;
+    return out;
+  }
+
+  function resolveOcclusionAt(x, y, z, out) {
+    out.occluded = false;
+    out.lowpassHz = 20000;
+    out.gainScale = 1.0;
+    if (typeof evaluateOcclusion !== 'function') return out;
+    try {
+      const res = evaluateOcclusion(x, y, z, out);
+      if (res && res !== out) {
+        out.occluded = Boolean(res.occluded);
+        out.lowpassHz = Number.isFinite(res.lowpassHz) ? res.lowpassHz : 20000;
+        out.gainScale = Number.isFinite(res.gainScale) ? clamp01(res.gainScale) : 1.0;
+      } else if (res === out) {
+        out.lowpassHz = Number.isFinite(out.lowpassHz) ? out.lowpassHz : 20000;
+        out.gainScale = Number.isFinite(out.gainScale) ? clamp01(out.gainScale) : 1.0;
+      }
+    } catch {
+      out.occluded = false;
+      out.lowpassHz = 20000;
+      out.gainScale = 1.0;
+    }
+    return out;
+  }
+
+  function createSpatialPannerIfNeeded(ctx, profile, srcPos, destination, rangeOpts, listenerPos) {
+    if (!profile.spatial || !isValidWorldPos(srcPos) || typeof ctx.createPanner !== 'function') {
+      return { input: destination, panner: null, distanceGain: null, airFilter: null, initialGain: 1.0 };
     }
     const panner = ctx.createPanner();
     panner.panningModel = 'HRTF';
@@ -575,30 +624,38 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
 
     const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
     if (panner.positionX && typeof panner.positionX.setValueAtTime === 'function') {
-      panner.positionX.setValueAtTime(worldPos.x, now);
-      panner.positionY.setValueAtTime(worldPos.y, now);
-      panner.positionZ.setValueAtTime(worldPos.z, now);
+      panner.positionX.setValueAtTime(srcPos.x, now);
+      panner.positionY.setValueAtTime(srcPos.y, now);
+      panner.positionZ.setValueAtTime(srcPos.z, now);
     } else if (typeof panner.setPosition === 'function') {
-      panner.setPosition(worldPos.x, worldPos.y, worldPos.z);
+      panner.setPosition(srcPos.x, srcPos.y, srcPos.z);
     }
 
-    const atten = listenerPos
-      ? computeWorldDistanceAttenuation(listenerPos, worldPos, rangeOpts)
-      : { inRange: true, gain: 1.0, airLowpassHz: 20000 };
+    let inRange = true;
+    let baseGain = 1.0;
+    let airLowpassHz = 20000;
+    if (listenerPos) {
+      const atten = computeWorldDistanceAttenuation(listenerPos, srcPos, rangeOpts, _attenScratch);
+      inRange = atten.inRange;
+      baseGain = atten.gain;
+      airLowpassHz = atten.airLowpassHz;
+    }
+    const occ = resolveOcclusionAt(srcPos.x, srcPos.y, srcPos.z, _occScratch);
+    const gVal = inRange ? baseGain * occ.gainScale : 0.0;
+    const freqVal = Math.min(airLowpassHz, occ.lowpassHz);
 
     const distanceGain = typeof ctx.createGain === 'function' ? ctx.createGain() : null;
     const airFilter = typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
     if (airFilter) {
       airFilter.type = 'lowpass';
       if (airFilter.frequency && typeof airFilter.frequency.setValueAtTime === 'function') {
-        airFilter.frequency.setValueAtTime(atten.airLowpassHz, now);
+        airFilter.frequency.setValueAtTime(freqVal, now);
       } else if (airFilter.frequency) {
-        airFilter.frequency.value = atten.airLowpassHz;
+        airFilter.frequency.value = freqVal;
       }
       airFilter.Q.value = 0.707;
     }
     if (distanceGain) {
-      const gVal = atten.inRange ? atten.gain : 0.0;
       if (distanceGain.gain && typeof distanceGain.gain.setValueAtTime === 'function') {
         distanceGain.gain.setValueAtTime(gVal, now);
       } else if (distanceGain.gain) {
@@ -616,7 +673,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     } else {
       panner.connect(destination);
     }
-    return { input: panner, panner, distanceGain, airFilter };
+    return { input: panner, panner, distanceGain, airFilter, initialGain: gVal };
   }
 
   function createDeferred() {
@@ -664,10 +721,19 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     ctx,
     buffer,
     profile,
-    { worldPos, rangeOpts, priority, provider = '', onEnd, onNaturalEnd, onStopped, token }
+    { worldPos, worldPosYOffset = 0, rangeOpts, priority, provider = '', onEnd, onNaturalEnd, onStopped, token }
   ) {
     if (token !== playbackToken || muted) {
       return false;
+    }
+
+    const listenerPos = resolveCurrentListenerPos();
+    const resolvedSrcPos = profile.spatial ? resolveLiveWorldPos(worldPos, worldPosYOffset, _srcPosScratch) : null;
+    if (profile.spatial && resolvedSrcPos && listenerPos) {
+      const preCheck = computeWorldDistanceAttenuation(listenerPos, resolvedSrcPos, rangeOpts, _attenScratch);
+      if (!preCheck.inRange) {
+        return false;
+      }
     }
 
     if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
@@ -681,8 +747,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     const bus = ensureVoiceBus(ctx);
     if (!bus) return false;
 
-    const listenerPos = resolveCurrentListenerPos();
-    const spatial = createSpatialPannerIfNeeded(ctx, profile, worldPos, bus, rangeOpts, listenerPos);
+    const spatial = createSpatialPannerIfNeeded(ctx, profile, resolvedSrcPos, bus, rangeOpts, listenerPos);
     const eqChain = createProfileEqChain(ctx, profile, spatial.input, provider);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -733,6 +798,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
         activePlayback = null;
         speaking = false;
         activePriority = -Infinity;
+        activeSpatialGain = 0;
         setDucking(false);
       }
       if (typeof onEnd === 'function') {
@@ -771,16 +837,20 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
 
     source.onended = finish;
     activePlayback = {
+      kind: 'buffer',
       stop,
       finish,
       spatialCtx: ctx,
-      worldPos: profile.spatial && isValidWorldPos(worldPos) ? { x: worldPos.x, y: worldPos.y, z: worldPos.z } : null,
+      worldPosRef: profile.spatial && resolvedSrcPos ? worldPos : null,
+      worldPosYOffset: Number.isFinite(worldPosYOffset) ? worldPosYOffset : 0,
       rangeOpts: rangeOpts || null,
+      panner: spatial.panner,
       distanceGain: spatial.distanceGain,
       airFilter: spatial.airFilter,
     };
     speaking = true;
     activePriority = priority;
+    activeSpatialGain = spatial.initialGain;
     setDucking(true);
 
     try {
@@ -791,17 +861,34 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
       activePlayback = null;
       speaking = false;
       activePriority = -Infinity;
+      activeSpatialGain = 0;
       cleanup();
       setDucking(false);
       return false;
     }
   }
 
-  function playSpeechSynthesisFallback(text, profile, { priority, onEnd, onNaturalEnd, onStopped, token }) {
+  function playSpeechSynthesisFallback(
+    text,
+    profile,
+    { worldPos = null, worldPosYOffset = 0, rangeOpts = null, priority, onEnd, onNaturalEnd, onStopped, token }
+  ) {
     if (token !== playbackToken || muted) return false;
     const cleanText = typeof text === 'string' ? text.trim() : '';
     if (!cleanText || !speechSynthesisImpl || !SpeechSynthesisUtteranceImpl) {
       return false;
+    }
+
+    const listenerPos = resolveCurrentListenerPos();
+    const resolvedSrcPos = profile.spatial ? resolveLiveWorldPos(worldPos, worldPosYOffset, _srcPosScratch) : null;
+    let spatialScale = 1.0;
+    if (profile.spatial && resolvedSrcPos && listenerPos && rangeOpts) {
+      const atten = computeWorldDistanceAttenuation(listenerPos, resolvedSrcPos, rangeOpts, _attenScratch);
+      if (!atten.inRange) {
+        return false;
+      }
+      const occ = resolveOcclusionAt(resolvedSrcPos.x, resolvedSrcPos.y, resolvedSrcPos.z, _occScratch);
+      spatialScale = atten.gain * occ.gainScale;
     }
 
     try {
@@ -818,7 +905,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
       utterance.lang = 'vi-VN';
       utterance.rate = profile.rate;
       utterance.pitch = profile.pitch;
-      utterance.volume = muted ? 0 : volume;
+      utterance.volume = muted ? 0 : clamp01(volume * spatialScale);
       utterance.voice = viVoice;
 
       let finished = false;
@@ -839,6 +926,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
           activePlayback = null;
           speaking = false;
           activePriority = -Infinity;
+          activeSpatialGain = 0;
           setDucking(false);
         }
         if (typeof onEnd === 'function') {
@@ -885,9 +973,21 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
       const watchdogMs = Math.max(2400, Math.min(12000, Math.round((estWords / Math.max(2.0, 2.8 * (profile.rate || 1))) * 1000) + 2200));
       watchdogId = setTimeout(finish, watchdogMs);
 
-      activePlayback = { stop, finish };
+      activePlayback = {
+        kind: 'tts',
+        stop,
+        finish,
+        spatialCtx: null,
+        worldPosRef: profile.spatial && resolvedSrcPos ? worldPos : null,
+        worldPosYOffset: Number.isFinite(worldPosYOffset) ? worldPosYOffset : 0,
+        rangeOpts: rangeOpts || null,
+        panner: null,
+        distanceGain: null,
+        airFilter: null,
+      };
       speaking = true;
       activePriority = priority;
+      activeSpatialGain = spatialScale;
       setDucking(true);
 
       speechSynthesisImpl.speak(utterance);
@@ -896,9 +996,46 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
       activePlayback = null;
       speaking = false;
       activePriority = -Infinity;
+      activeSpatialGain = 0;
       setDucking(false);
       return false;
     }
+  }
+
+  function makeOutOfRangeHandle(resolvedLineId, resolvedSpeakerId, resolvedText, pauseAfterMs, includePause, onEnd, noopStop) {
+    const timing = getLineTiming(resolvedLineId, {
+      speakerId: resolvedSpeakerId,
+      text: resolvedText,
+      pauseAfterMs,
+    });
+    if (typeof onEnd === 'function') {
+      try {
+        onEnd();
+      } catch {
+        // Ignore
+      }
+    }
+    return {
+      played: false,
+      mode: 'out-of-range',
+      lineId: resolvedLineId,
+      speakerId: resolvedSpeakerId,
+      durationSec: timing.durationSec,
+      pauseAfterMs: includePause === false ? 0 : timing.pauseAfterMs,
+      totalSec: includePause === false ? timing.durationSec : timing.totalSec,
+      finished: Promise.resolve(),
+      stop: noopStop,
+    };
+  }
+
+  function isSpatialSourceOutOfRange(profile, worldPos, worldPosYOffset, rangeOpts) {
+    if (!profile || !profile.spatial || !worldPos) return false;
+    const lp = resolveCurrentListenerPos();
+    if (!lp) return false;
+    const srcPos = resolveLiveWorldPos(worldPos, worldPosYOffset, _srcPosScratch);
+    if (!srcPos) return false;
+    const atten = computeWorldDistanceAttenuation(lp, srcPos, rangeOpts, _attenScratch);
+    return !atten.inRange;
   }
 
   async function speakInternal({
@@ -907,6 +1044,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     text = '',
     category = '',
     worldPos = null,
+    worldPosYOffset = 0,
     refDistance = undefined,
     maxDistance = undefined,
     power = undefined,
@@ -918,34 +1056,30 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
   } = {}) {
     const reqPriority = normalizePriority(priority);
     const noopStop = () => {};
-    const rangeOpts = resolveVoiceRangeOptions(category, refDistance, maxDistance, power);
 
-    // Pre-cull spatial NPC speech outside fixed hearing radius (0 decode, 0 ducking, 0 interruption!)
-    if (isValidWorldPos(worldPos)) {
-      const prelimProfile = getVoiceProfile(resolveSpeakerId(speakerId || 'narrator'));
-      const lp = resolveCurrentListenerPos();
-      if (prelimProfile.spatial && lp) {
-        const check = computeWorldDistanceAttenuation(lp, worldPos, rangeOpts);
-        if (!check.inRange) {
-          const timing = getLineTiming(lineId, { speakerId, text, pauseAfterMs });
-          if (typeof onEnd === 'function') {
-            try {
-              onEnd();
-            } catch {
-              // Ignore
-            }
-          }
-          return {
-            played: false,
-            mode: 'out-of-range',
-            lineId,
-            speakerId: prelimProfile.id,
-            durationSec: timing.durationSec,
-            pauseAfterMs: includePause === false ? 0 : timing.pauseAfterMs,
-            totalSec: includePause === false ? timing.durationSec : timing.totalSec,
-            finished: Promise.resolve(),
-            stop: noopStop,
-          };
+    // Pre-cull spatial NPC speech outside fixed hearing radius BEFORE interrupting/loading (0 decode, 0 ducking!)
+    if (worldPos) {
+      const prelimEntry =
+        manifest && typeof lineId === 'string' && lineId.trim() ? manifest[lineId.trim()] || null : null;
+      const prelimSpeakerRaw = speakerId || (prelimEntry ? prelimEntry.speakerId : null);
+      if (prelimSpeakerRaw) {
+        const prelimProfile = getVoiceProfile(resolveSpeakerId(prelimSpeakerRaw));
+        const prelimRangeOpts = resolveVoiceRangeOptions(
+          category || (prelimEntry ? prelimEntry.category : ''),
+          refDistance,
+          maxDistance,
+          power
+        );
+        if (isSpatialSourceOutOfRange(prelimProfile, worldPos, worldPosYOffset, prelimRangeOpts)) {
+          return makeOutOfRangeHandle(
+            prelimEntry ? prelimEntry.lineId : lineId,
+            prelimProfile.id,
+            text || (prelimEntry ? prelimEntry.text : ''),
+            pauseAfterMs,
+            includePause,
+            onEnd,
+            noopStop
+          );
         }
       }
     }
@@ -1018,6 +1152,25 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     const profile = getVoiceProfile(resolvedSpeakerId);
     const resolvedText = (typeof text === 'string' && text.trim()) || (entry ? entry.text : '');
     const resolvedLineId = entry ? entry.lineId : lineId;
+    const rangeOpts = resolveVoiceRangeOptions(
+      category || (entry ? entry.category : ''),
+      refDistance,
+      maxDistance,
+      power
+    );
+
+    // Post-manifest distance check (catches speakLine(id, { worldPos }) without speakerId BEFORE audio fetch!)
+    if (isSpatialSourceOutOfRange(profile, worldPos, worldPosYOffset, rangeOpts)) {
+      return makeOutOfRangeHandle(
+        resolvedLineId,
+        profile.id,
+        resolvedText,
+        pauseAfterMs,
+        includePause,
+        onEnd,
+        noopStop
+      );
+    }
 
     const makeHandleStop = (resolveFinished) => () => {
       if (myToken === playbackToken) {
@@ -1048,6 +1201,19 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
             stop: noopStop,
           };
         }
+        // Post-decode distance re-check (player or NPC may have moved out of range during async fetch/decode!)
+        if (isSpatialSourceOutOfRange(profile, worldPos, worldPosYOffset, rangeOpts)) {
+          setDucking(false);
+          return makeOutOfRangeHandle(
+            resolvedLineId,
+            profile.id,
+            resolvedText,
+            pauseAfterMs,
+            includePause,
+            onEnd,
+            noopStop
+          );
+        }
         if (buffer) {
           const timing = getLineTiming(resolvedLineId, {
             speakerId: profile.id,
@@ -1064,6 +1230,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
 
           const started = playDecodedBuffer(ctx, buffer, profile, {
             worldPos,
+            worldPosYOffset,
             rangeOpts,
             priority: reqPriority,
             provider: entry.provider || '',
@@ -1090,6 +1257,20 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
       }
     }
 
+    // Re-check distance right before TTS fallback
+    if (isSpatialSourceOutOfRange(profile, worldPos, worldPosYOffset, rangeOpts)) {
+      setDucking(false);
+      return makeOutOfRangeHandle(
+        resolvedLineId,
+        profile.id,
+        resolvedText,
+        pauseAfterMs,
+        includePause,
+        onEnd,
+        noopStop
+      );
+    }
+
     const timing = getLineTiming(resolvedLineId, {
       speakerId: profile.id,
       text: resolvedText,
@@ -1100,6 +1281,9 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     const ttsDeferred = createDeferred();
 
     const ttsStarted = playSpeechSynthesisFallback(resolvedText, profile, {
+      worldPos,
+      worldPosYOffset,
+      rangeOpts,
       priority: reqPriority,
       onEnd,
       onNaturalEnd: () => scheduleTrailingPause(effectivePauseMs, ttsDeferred.resolveOnce, myToken),
@@ -1255,6 +1439,10 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
           text: item.text ?? '',
           category: item.category ?? '',
           worldPos: item.worldPos ?? null,
+          worldPosYOffset: item.worldPosYOffset ?? 0,
+          refDistance: item.refDistance,
+          maxDistance: item.maxDistance,
+          power: item.power,
           priority: item.priority ?? 'high',
           pauseAfterMs: item.pauseAfterMs,
           includePause: item.includePause !== false,
@@ -1296,35 +1484,78 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
   }
 
   function updateSpatialListener(listenerPos) {
-    if (!activePlayback || !activePlayback.worldPos || !activePlayback.rangeOpts) return;
-    if (!isValidWorldPos(listenerPos)) return;
+    if (!activePlayback || !activePlayback.worldPosRef || !activePlayback.rangeOpts) return;
+    const lp = isValidWorldPos(listenerPos) ? listenerPos : resolveCurrentListenerPos();
+    if (!lp) return;
+    const srcPos = resolveLiveWorldPos(
+      activePlayback.worldPosRef,
+      activePlayback.worldPosYOffset,
+      _srcPosScratch
+    );
+    if (!srcPos) return;
+
     const atten = computeWorldDistanceAttenuation(
-      listenerPos,
-      activePlayback.worldPos,
-      activePlayback.rangeOpts
+      lp,
+      srcPos,
+      activePlayback.rangeOpts,
+      _attenScratch
     );
     const ctx = activePlayback.spatialCtx;
     const now = ctx && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+    const panner = activePlayback.panner;
     const gNode = activePlayback.distanceGain;
     const fNode = activePlayback.airFilter;
-    const targetGain = atten.inRange ? atten.gain : 0.0;
+
+    // Continuously track moving/patrolling NPCs in 3D HRTF panner
+    if (panner) {
+      if (panner.positionX && typeof panner.positionX.setTargetAtTime === 'function') {
+        panner.positionX.setTargetAtTime(srcPos.x, now, 0.035);
+        panner.positionY.setTargetAtTime(srcPos.y, now, 0.035);
+        panner.positionZ.setTargetAtTime(srcPos.z, now, 0.035);
+      } else if (panner.positionX && typeof panner.positionX.setValueAtTime === 'function') {
+        panner.positionX.setValueAtTime(srcPos.x, now);
+        panner.positionY.setValueAtTime(srcPos.y, now);
+        panner.positionZ.setValueAtTime(srcPos.z, now);
+      } else if (typeof panner.setPosition === 'function') {
+        panner.setPosition(srcPos.x, srcPos.y, srcPos.z);
+      }
+    }
+
+    // Hard-cutoff at maxDistance: drive gain to EXACT 0.0 and immediately stop playback + clear ducking
+    if (!atten.inRange) {
+      activeSpatialGain = 0.0;
+      if (gNode && gNode.gain) {
+        if (typeof gNode.gain.cancelScheduledValues === 'function') {
+          gNode.gain.cancelScheduledValues(now);
+        }
+        if (typeof gNode.gain.setValueAtTime === 'function') {
+          gNode.gain.setValueAtTime(0.0, now);
+        } else {
+          gNode.gain.value = 0.0;
+        }
+      }
+      stopActivePlayback({ clearDucking: true, abortSequence: false });
+      return;
+    }
+
+    const occ = resolveOcclusionAt(srcPos.x, srcPos.y, srcPos.z, _occScratch);
+    const targetGain = atten.gain * occ.gainScale;
+    const targetFreq = Math.min(atten.airLowpassHz, occ.lowpassHz);
+    activeSpatialGain = targetGain;
+
     if (gNode && gNode.gain) {
       if (typeof gNode.gain.setTargetAtTime === 'function') {
-        gNode.gain.setTargetAtTime(targetGain, now, 0.045);
+        gNode.gain.setTargetAtTime(targetGain, now, 0.04);
       } else {
         gNode.gain.value = targetGain;
       }
     }
     if (fNode && fNode.frequency) {
       if (typeof fNode.frequency.setTargetAtTime === 'function') {
-        fNode.frequency.setTargetAtTime(atten.airLowpassHz, now, 0.045);
+        fNode.frequency.setTargetAtTime(targetFreq, now, 0.04);
       } else {
-        fNode.frequency.value = atten.airLowpassHz;
+        fNode.frequency.value = targetFreq;
       }
-    }
-    // Hard-stop & clear ducking once the player moves well beyond maxDistance
-    if (atten.dist >= activePlayback.rangeOpts.maxDistance + 1.0) {
-      stopActivePlayback({ clearDucking: true, abortSequence: false });
     }
   }
 
@@ -1357,6 +1588,10 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     return speaking;
   }
 
+  function getActiveSpatialGain() {
+    return speaking && !muted ? activeSpatialGain : 0;
+  }
+
   function dispose() {
     stopActivePlayback({ clearDucking: true, abortSequence: true });
     bufferCache.clear();
@@ -1385,6 +1620,7 @@ function resolveManifestEntry(entries, { lineId, speakerId, text, category }) {
     setMuted,
     isMuted,
     isSpeaking,
+    getActiveSpatialGain,
     getProfile: getVoiceProfile,
     resolveSpeakerId,
     dispose,

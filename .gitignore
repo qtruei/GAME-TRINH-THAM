@@ -33,6 +33,9 @@ App_Data/Investigations/
 # Cloudflare build output
 dist-cf/
 .cloudflare/
+.wrangler/
+.dev.vars*
+Tools/monitor/production.json
 
 # Python bytecode & local secrets
 __pycache__/

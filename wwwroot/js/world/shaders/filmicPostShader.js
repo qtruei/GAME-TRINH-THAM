@@ -98,11 +98,11 @@ export function createFilmicPatinaMaterial() {
         return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
       }
 
-      // Bit-identical to Three.js r170 AgXToneMapping + sRGBTransferOETF, with zero symbol collision
+      // Fold the consecutive linear transforms at compile time for every HDR sample.
+      const mat3 FILM_SRGB_TO_AGX = FILM_AGX_INSET * FILM_SRGB_TO_REC2020;
       vec3 exactAgxSrgb(vec3 color) {
         color *= uExposure;
-        color = FILM_SRGB_TO_REC2020 * color;
-        color = FILM_AGX_INSET * color;
+        color = FILM_SRGB_TO_AGX * color;
         color = max(color, vec3(1e-10));
         color = log2(color);
         color = clamp((color - (-12.47393)) / (4.026069 - (-12.47393)), 0.0, 1.0);
@@ -119,6 +119,20 @@ export function createFilmicPatinaMaterial() {
 
       vec3 sampleDisplaySrgb(vec2 uvCoord) {
         return exactAgxSrgb(sampleClampedHdr(uvCoord));
+      }
+
+      vec3 gradeMobileFastSrgb(vec2 uvCoord) {
+        vec3 hdr = sampleClampedHdr(uvCoord);
+        const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+        float lumHdr = dot(hdr, lumaW);
+        // Strictly monotonic lunar shadow toe prevents AgX (-0.00232) from crushing shaded timber to (0,0,0) on mobile
+        hdr *= 1.0 + 0.00055 / (0.00030 + lumHdr);
+        vec3 srgb = exactAgxSrgb(hdr);
+        float luma = dot(srgb, lumaW);
+        vec3 graded = pow(max(srgb, vec3(0.0)), vec3(1.035));
+        graded += 0.034 * (1.0 - smoothstep(0.04, 0.44, luma)) * smoothstep(0.0, 0.12, luma);
+        graded -= 0.055 * smoothstep(0.78, 1.0, graded);
+        return graded;
       }
 
       float lensDistance(vec2 uv) {
@@ -150,26 +164,28 @@ export function createFilmicPatinaMaterial() {
       }
 
       void main() {
-        vec3 baseCenter = sampleDisplaySrgb(vUv);
         // 1-LSB spatial triangular IGN dither eliminates 8-bit dark-fog banding with zero temporal snow
         float dither = triDither(gl_FragCoord.xy, 0.0) * (0.85 / 255.0);
 
-        // 1-Tap Light Tier [G] Fast-Path: exact AgX + sRGB display output + anti-banding IGN dither
+        // 1-Tap Light Tier [G] / Mobile Fast-Path: AgX + dark-timber shadow lift + anti-banding IGN dither
         if (uQualityTier < 0.5) {
+          vec3 fastBase = gradeMobileFastSrgb(vUv);
           if (uDrunkAwaken > 0.001) {
             float dAmt = clamp(uDrunkAwaken, 0.0, 1.25);
             vec2 centeredFast = vUv - 0.5;
             float r2Fast = dot(centeredFast, centeredFast);
             vec2 ghostOffFast = vec2(cos(uTime * 2.15), sin(uTime * 1.65) * 0.55) * uTexelSize * (13.0 * dAmt);
-            vec3 ghostFast = sampleDisplaySrgb(vUv + ghostOffFast);
-            vec3 fastCol = mix(baseCenter, ghostFast, clamp(dAmt * (0.28 + r2Fast * 0.36), 0.0, 0.52));
+            vec3 ghostFast = gradeMobileFastSrgb(vUv + ghostOffFast);
+            vec3 fastCol = mix(fastBase, ghostFast, clamp(dAmt * (0.28 + r2Fast * 0.36), 0.0, 0.52));
             fastCol *= clamp(1.0 - r2Fast * dAmt * 0.62, 0.25, 1.0);
             pc_fragColor = vec4(clamp(fastCol + dither, 0.0, 1.0), 1.0);
             return;
           }
-          pc_fragColor = vec4(clamp(baseCenter + dither, 0.0, 1.0), 1.0);
+          pc_fragColor = vec4(clamp(fastBase + dither, 0.0, 1.0), 1.0);
           return;
         }
+
+        vec3 baseCenter = sampleDisplaySrgb(vUv);
 
         vec2 centered = vUv - 0.5;
         float r2 = dot(centered, centered);
@@ -218,19 +234,22 @@ export function createFilmicPatinaMaterial() {
         }
 
         // Symmetrized, variance-guarded Screen-Space Micro-Cavity (avoids crawling noise on high-frequency brick/foliage)
-        vec2 cavStep = uTexelSize * 2.5;
-        vec3 dA = sampleDisplaySrgb(vUv + vec2(-cavStep.x, cavStep.y));
-        vec3 dB = sampleDisplaySrgb(vUv + vec2(cavStep.x, -cavStep.y));
         const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
-        float surrLuma = dot((dA + dB + e + w) * 0.25, lumaW);
-        float vertCrevice = dot((dA + n + s + dB) * 0.25, lumaW);
-
         float luma = dot(sharpRgb, lumaW);
-        float rawCavity = max(surrLuma - luma, (vertCrevice - luma) * 1.18);
-        float detailGuard = 1.0 - smoothstep(0.14, 0.34, peakContrast);
-        float cavityOcc = clamp(rawCavity * 2.65, 0.0, 0.28) * mistSmoothGuard * detailGuard * (1.0 - smoothstep(0.32, 0.74, luma));
-        vec3 cavityRgb = sharpRgb * (1.0 - cavityOcc);
-        luma = dot(cavityRgb, lumaW);
+        vec3 cavityRgb = sharpRgb;
+        // Outside these smoothstep ranges the occlusion multiplier is exactly zero.
+        if (peakContrast > 0.036 && peakContrast < 0.34 && luma < 0.74) {
+          vec2 cavStep = uTexelSize * 2.5;
+          vec3 dA = sampleDisplaySrgb(vUv + vec2(-cavStep.x, cavStep.y));
+          vec3 dB = sampleDisplaySrgb(vUv + vec2(cavStep.x, -cavStep.y));
+          float surrLuma = dot((dA + dB + e + w) * 0.25, lumaW);
+          float vertCrevice = dot((dA + n + s + dB) * 0.25, lumaW);
+          float rawCavity = max(surrLuma - luma, (vertCrevice - luma) * 1.18);
+          float detailGuard = 1.0 - smoothstep(0.14, 0.34, peakContrast);
+          float cavityOcc = clamp(rawCavity * 2.65, 0.0, 0.28) * mistSmoothGuard * detailGuard * (1.0 - smoothstep(0.32, 0.74, luma));
+          cavityRgb *= 1.0 - cavityOcc;
+          luma = dot(cavityRgb, lumaW);
+        }
         if (uLens.w > 0.0) {
           float z = lensDistance(vUv);
           float coc = abs(1.0 - uLens.z / max(z, 0.15));

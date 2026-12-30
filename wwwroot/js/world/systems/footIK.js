@@ -61,8 +61,15 @@ function rigOK(b) {
     b.footL?.parent === b.shinL && b.footR?.parent === b.shinR;
 }
 
-export function createFootIK(registry, mobile = globalThis.matchMedia?.('(pointer: coarse)')?.matches) {
+export function createFootIK(
+  registry,
+  mobile = Boolean(
+    globalThis.matchMedia?.('(pointer: coarse)')?.matches ||
+      globalThis.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches
+  )
+) {
   const limit = mobile ? 2 : 5, range = mobile ? 8 : 13;
+  const mobileStationaryRangeSq = 9; // 3.0m: skip stationary far/mid market NPCs on mobile
   const selected = new Array(limit), distances = new Float32Array(limit);
   const states = new WeakMap();
   let count = 0;
@@ -70,6 +77,12 @@ export function createFootIK(registry, mobile = globalThis.matchMedia?.('(pointe
     if (count === limit && distanceSq >= distances[limit-1]) return;
     if (distanceSq >= range*range || !actor.gestureQuatsCaptured || !rigOK(actor.bones)) return;
     if (!actor.brain || !actor.holder || actor.isStaticCorpse) return;
+    if (mobile) {
+      const stationary =
+        (!actor.isWatchman && !(actor.brain.gaitBlend > .005)) ||
+        (actor.isWatchman && actor.wantsMoving === false);
+      if (stationary && distanceSq >= mobileStationaryRangeSq) return;
+    }
     let i=count;
     while (i>0 && distances[i-1] > distanceSq) {
       if (i<limit) {
@@ -121,16 +134,35 @@ export function createFootIK(registry, mobile = globalThis.matchMedia?.('(pointe
       selected[i]=null;
       let s=states.get(actor);
       if (!s) {
-        s={left:0,right:0,l:0,r:0,last:-Infinity,pl:0,pr:0,tiltL:0,tiltR:0,lastToe:0};
+        s={left:0,right:0,l:0,r:0,last:-Infinity,pl:0,pr:0,tiltL:0,tiltR:0,lastToe:0,flatIdle:false,hx:NaN,hy:NaN,hz:NaN};
         states.set(actor,s);
+      }
+      const idle=!actor.isWatchman && !(actor.brain.gaitBlend>.005);
+      if (mobile) {
+        if (idle) {
+          const hx=actor.holder.position.x, hy=actor.holder.position.y, hz=actor.holder.position.z;
+          if (
+            s.flatIdle &&
+            elapsed>=s.last &&
+            Math.abs(hx-s.hx)<.002 &&
+            Math.abs(hy-s.hy)<.002 &&
+            Math.abs(hz-s.hz)<.002
+          ) {
+            s.last=elapsed;
+            continue;
+          }
+          s.flatIdle=false;
+        } else if (s.flatIdle) {
+          s.flatIdle=false;
+        }
       }
       if (elapsed-s.last>.2 || elapsed<s.last) {
         s.left=s.right=0;
         s.tiltL=s.tiltR=s.pl=s.pr=0;
         s.lastToe=elapsed;
         s.last=-Infinity;
+        s.flatIdle=false;
       }
-      const idle=!actor.isWatchman && !(actor.brain.gaitBlend>.005);
       const probe=elapsed-s.last >= (idle ? .14 : mobile ? .05 : .03);
       if (!probe && !s.left && !s.right && !s.l && !s.r && !s.pl && !s.pr && !s.tiltL && !s.tiltR) continue;
       b.hips.updateWorldMatrix(true,false);
@@ -163,6 +195,12 @@ export function createFootIK(registry, mobile = globalThis.matchMedia?.('(pointe
           Math.abs(s.left)<.0005 && Math.abs(s.right)<.0005 &&
           Math.abs(s.tiltL)<.0005 && Math.abs(s.tiltR)<.0005) {
         s.left=s.right=s.tiltL=s.tiltR=0;
+        if (mobile && idle) {
+          s.flatIdle=true;
+          s.hx=actor.holder.position.x;
+          s.hy=actor.holder.position.y;
+          s.hz=actor.holder.position.z;
+        }
         continue;
       }
       const swing=actor.isWatchman ? 0 : Math.cos(actor.brain.stridePhase ?? 0)*(actor.brain.gaitBlend || 0);

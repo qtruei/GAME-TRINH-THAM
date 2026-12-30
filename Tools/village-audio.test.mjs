@@ -21,6 +21,7 @@ const { createVillageAudio } = await import('../wwwroot/js/audio/villageAudio.js
 const {
   AUDIO_RANGE_PRESETS,
   computeDistanceAttenuation,
+  computeWorldDistanceAttenuation,
 } = await import('../wwwroot/js/audio/spatialAttenuation.js');
 
 function installMockWebAudio() {
@@ -343,6 +344,72 @@ test('villageAudio hard-culls out-of-range 3D sounds (0 oscillators) and exposes
     audio.playPigOink({ x: 4, y: 0.5, z: 0 });
     assert.ok(mock.created.oscs.length > oscBefore);
     assert.deepEqual(audio.getListenerPos(), { x: 0, y: 1.6, z: 0 });
+  } finally {
+    audio.dispose();
+    mock.restore();
+  }
+});
+
+test('spatialAttenuation supports zero-GC reusable scratch out object without altering math', () => {
+  const scratch = { dist: -1, inRange: false, gain: -1, airLowpassHz: -1, normDist: -1 };
+  const ret1 = computeDistanceAttenuation(5.0, 0, 0, AUDIO_RANGE_PRESETS.npcVoice, scratch);
+  assert.equal(ret1, scratch, 'Must mutate and return the provided scratch object');
+  assert.equal(scratch.inRange, true);
+  assert.ok(scratch.gain > 0 && scratch.gain < 1);
+
+  const ret2 = computeWorldDistanceAttenuation(
+    { x: 0, y: 1.5, z: 0 },
+    { x: 11.0, y: 1.5, z: 0 },
+    AUDIO_RANGE_PRESETS.npcVoice,
+    scratch
+  );
+  assert.equal(ret2, scratch);
+  assert.equal(scratch.inRange, false);
+  assert.equal(scratch.gain, 0.0);
+});
+
+test('villageAudio: playBambooMoAlarm/playStingSlurp/playCeramicCupDrop are null-safe out of range, no double Y-offset, exposes evaluateOcclusion, and fades active slot to exact 0 on walk-away', async () => {
+  const mock = installMockWebAudio();
+  const audio = createVillageAudio();
+  try {
+    audio.ensureStarted();
+    audio.syncListener({ x: 120, y: 1.6, z: 120 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1, z: 0 });
+    const oscBeforeFar = mock.created.oscs.length;
+
+    // All out-of-range spatial sounds must hard-cull safely without throwing or creating oscillators
+    assert.doesNotThrow(() => audio.playBambooMoAlarm({ x: -46.5, y: 1.65, z: -1.5 }));
+    assert.doesNotThrow(() => audio.playStingSlurp({ x: 0, y: 0.5, z: 0 }));
+    assert.doesNotThrow(() => audio.playCeramicCupDrop({ x: 0, y: 1.0, z: 0 }, 1, true));
+    assert.equal(mock.created.oscs.length, oscBeforeFar);
+
+    // Exposes evaluateOcclusion delegating to audioDirector
+    audio.setLineOfSightChecker((_x0, _y0, _z0, x1) => x1 > 0);
+    const occScratch = { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+    const blocked = audio.evaluateOcclusion(-5, 1.5, 0, occScratch);
+    assert.equal(blocked, occScratch);
+    assert.equal(blocked.occluded, true);
+    assert.equal(blocked.lowpassHz, 760);
+    assert.equal(blocked.gainScale, 0.52);
+
+    // Wait past 33ms syncListener throttle, move listener to origin, play Bá Kiến shout at mouth height y=1.55
+    await new Promise((r) => setTimeout(r, 40));
+    audio.setLineOfSightChecker(() => true);
+    audio.syncListener({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1, z: 0 });
+    audio.playBaKienAuthorityShout({ x: 2.0, y: 1.55, z: 0 });
+    const activeSlotIdx = mock.created.panners.findIndex((p) => p.positionX.value === 2.0);
+    assert.ok(activeSlotIdx >= 0, 'Expected HRTF panner acquired for near shout');
+    assert.equal(
+      mock.created.panners[activeSlotIdx].positionY.value,
+      1.55,
+      'Must NOT double-add +1.55 to mouth worldPos.y'
+    );
+
+    // Walk far away (50m > 22m maxDistance) mid-sound -> slot gain drops to exact 0.0
+    await new Promise((r) => setTimeout(r, 40));
+    audio.syncListener({ x: 50, y: 1.6, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1, z: 0 });
+    // Slot gains start after the 6 bus/output/wind/insect gains; verify the acquired slot's gain reached exact 0.0
+    const zeroGains = mock.created.gains.filter((g) => g.gain.value === 0);
+    assert.ok(zeroGains.length >= 1, 'Expected active HRTF slot gain to reach exact 0.0 beyond maxDistance');
   } finally {
     audio.dispose();
     mock.restore();

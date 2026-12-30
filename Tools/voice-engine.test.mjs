@@ -602,11 +602,266 @@ test('voiceEngine: hard-culls spatial NPC voices outside maxDistance (no ducking
   assert.equal(nearRes.mode, 'file');
   assert.equal(engine.isSpeaking(), true);
 
-  // Player walks far away (15m > 11m + 1m) mid-sentence -> hard stops & clears ducking!
-  listener.x = 18;
+  // Player walks to exact maxDistance (11m from x=3 -> x=14) mid-sentence -> hard cutoff to exact 0.0 & clears ducking!
+  listener.x = 14;
   engine.updateSpatialListener(listener);
   assert.equal(engine.isSpeaking(), false);
+  assert.equal(engine.getActiveSpatialGain(), 0);
   assert.equal(duckEvents[duckEvents.length - 1], false);
+});
+
+test('voiceEngine: tracks live moving NPC worldPos + worldPosYOffset, updates panner, applies wall occlusion, and cuts to exact 0 at maxDistance', async () => {
+  const manifest = {
+    'npc-truong-tuan-warn': {
+      speakerId: 'npc-truong-tuan',
+      category: 'greeting',
+      text: 'Đứng lại! Ai lảng vảng ngoài ngõ?',
+      url: '/audio/voices/npc-truong-tuan/warn.mp3',
+      durationSec: 4.0,
+    },
+  };
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/audio/voices/npc-truong-tuan/warn.mp3': { bytes: [1, 2, 3, 4] },
+  });
+  const { ctx, created } = createMockAudioContext();
+
+  const listener = { x: 0, y: 1.5, z: 0 };
+  const liveNpcPos = { x: 2, y: 0, z: 0 };
+  let wallBlocked = false;
+  const duckEvents = [];
+
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    getListenerPos: () => listener,
+    evaluateOcclusion: (_x, _y, _z, out) => {
+      const res = out || { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+      res.occluded = wallBlocked;
+      res.lowpassHz = wallBlocked ? 760 : 20000;
+      res.gainScale = wallBlocked ? 0.52 : 1.0;
+      return res;
+    },
+    onDuckingChange: (d) => duckEvents.push(d),
+    fetchImpl,
+  });
+
+  const handle = await engine.speakLine('npc-truong-tuan-warn', {
+    worldPos: liveNpcPos,
+    worldPosYOffset: 1.5,
+  });
+  assert.equal(handle.played, true);
+  assert.equal(created.panners.length, 1);
+  const panner = created.panners[0];
+  // Last created gain is distanceGain (created[0] is voiceBusGain, created[1] is distanceGain)
+  const distGain = created.gains[created.gains.length - 1];
+  // airFilter is created inside createSpatialPannerIfNeeded BEFORE the 5 EQ filters
+  const airFilter = created.filters[0];
+
+  assert.equal(panner.positionX.value, 2);
+  assert.equal(panner.positionY.value, 1.5);
+  assert.equal(panner.positionZ.value, 0);
+  const initialGain = distGain.gain.value;
+  assert.ok(initialGain > 0.9 && initialGain <= 1.0);
+
+  // NPC patrols away to x=6 mid-sentence (same listener position) -> panner tracks & gain attenuates
+  liveNpcPos.x = 6;
+  engine.updateSpatialListener(listener);
+  assert.equal(panner.positionX.value, 6);
+  assert.equal(panner.positionY.value, 1.5);
+  const midGain = distGain.gain.value;
+  assert.ok(midGain > 0 && midGain < initialGain, `Expected attenuated gain, got ${midGain}`);
+  assert.ok(airFilter.frequency.value < 20000, 'Air absorption lowpass should roll off with distance');
+
+  // Wall blocks line of sight -> gain scaled by 0.52 and lowpass capped to 760 Hz
+  wallBlocked = true;
+  engine.updateSpatialListener(listener);
+  assert.ok(Math.abs(distGain.gain.value - midGain * 0.52) < 1e-6);
+  assert.equal(airFilter.frequency.value, 760);
+
+  // NPC reaches exact maxDistance (11.0m) -> exact 0.0 cutoff, source stopped, ducking cleared (no +1.0m linger!)
+  liveNpcPos.x = 11.0;
+  engine.updateSpatialListener(listener);
+  assert.equal(distGain.gain.value, 0);
+  assert.equal(created.sources[0].stopped, true);
+  assert.equal(engine.isSpeaking(), false);
+  assert.equal(engine.getActiveSpatialGain(), 0);
+  assert.deepEqual(duckEvents, [true, false]);
+  engine.dispose();
+});
+
+test('voiceEngine: culls speakLine without speakerId post-manifest (0 audio fetch) and culls post-decode walk-away (0 ducking)', async () => {
+  const manifest = {
+    'npc-ba-kien-greet': {
+      speakerId: 'npc-ba-kien',
+      category: 'greeting',
+      text: 'Hừ... Thằng Chí Phèo đấy ư?',
+      url: '/audio/voices/npc-ba-kien/greet.mp3',
+      durationSec: 3.5,
+    },
+  };
+  const { fetchImpl, calls } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/audio/voices/npc-ba-kien/greet.mp3': { bytes: [1, 2, 3, 4] },
+  });
+  const { ctx, created } = createMockAudioContext();
+
+  const listener = { x: 0, y: 1.6, z: 0 };
+  const duckEvents = [];
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    getListenerPos: () => listener,
+    onDuckingChange: (d) => duckEvents.push(d),
+    fetchImpl,
+  });
+
+  // 1. speakLine WITHOUT speakerId at 25m -> manifest loads, then culled BEFORE fetching mp3!
+  const farRes = await engine.speakLine('npc-ba-kien-greet', {
+    worldPos: { x: 25, y: 1.6, z: 0 },
+  });
+  assert.equal(farRes.played, false);
+  assert.equal(farRes.mode, 'out-of-range');
+  assert.equal(calls.filter((u) => u.endsWith('.mp3')).length, 0, 'Must not fetch MP3 when out of range');
+  assert.equal(created.sources.length, 0);
+  assert.deepEqual(duckEvents, []);
+
+  // 2. Post-decode walk-away: starts at 3m, listener teleports to 20m while decodeAudioData is awaiting
+  ctx.decodeAudioData = async () => {
+    listener.x = 20;
+    return { byteLength: 4, duration: 2.0 };
+  };
+  const walkAwayRes = await engine.speakLine('npc-ba-kien-greet', {
+    worldPos: { x: 3, y: 1.6, z: 0 },
+  });
+  assert.equal(walkAwayRes.played, false);
+  assert.equal(walkAwayRes.mode, 'out-of-range');
+  assert.equal(created.sources.length, 0, 'Must not start BufferSource after walking out of range during decode');
+  assert.equal(engine.isSpeaking(), false);
+  assert.deepEqual(duckEvents, []);
+  engine.dispose();
+});
+
+test('voiceEngine: SpeechSynthesis fallback scales volume with distance, culls out-of-range, and cancels on walk-away', async () => {
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': new Error('offline'),
+  });
+  const spokenUtterances = [];
+  let cancelCount = 0;
+  const mockSynth = {
+    getVoices() {
+      return [{ name: 'Microsoft HoaiMy Online (Natural)', lang: 'vi-VN', voiceURI: 'vi-VN-HoaiMyNeural' }];
+    },
+    speak(utt) {
+      spokenUtterances.push(utt);
+    },
+    cancel() {
+      cancelCount += 1;
+    },
+  };
+  class MockUtterance {
+    constructor(text) {
+      this.text = text;
+      this.lang = '';
+      this.rate = 1;
+      this.pitch = 1;
+      this.volume = 1;
+      this.voice = null;
+      this.onend = null;
+      this.onerror = null;
+    }
+  }
+
+  const listener = { x: 0, y: 1.5, z: 0 };
+  const duckEvents = [];
+  const engine = createVoiceEngine({
+    getAudioContext: () => null,
+    getListenerPos: () => listener,
+    onDuckingChange: (d) => duckEvents.push(d),
+    fetchImpl,
+    speechSynthesisImpl: mockSynth,
+    SpeechSynthesisUtteranceImpl: MockUtterance,
+  });
+
+  // Out-of-range TTS is culled (0 utterances, 0 ducking)
+  const farTts = await engine.speakText('npc-ba-ba', 'Biến ngay!', {
+    worldPos: { x: 18, y: 1.5, z: 0 },
+  });
+  assert.equal(farTts.played, false);
+  assert.equal(farTts.mode, 'out-of-range');
+  assert.equal(spokenUtterances.length, 0);
+  assert.deepEqual(duckEvents, []);
+
+  // Mid-range TTS plays with distance-attenuated volume
+  const npcPos = { x: 6, y: 1.5, z: 0 };
+  const nearTts = await engine.speakText('npc-ba-ba', 'Biến ngay ra khỏi sân trong!', {
+    worldPos: npcPos,
+  });
+  assert.equal(nearTts.played, true);
+  assert.equal(nearTts.mode, 'tts');
+  assert.equal(spokenUtterances.length, 1);
+  assert.ok(
+    spokenUtterances[0].volume > 0 && spokenUtterances[0].volume < engine.getVolume(),
+    `Expected attenuated TTS volume, got ${spokenUtterances[0].volume}`
+  );
+  assert.equal(engine.isSpeaking(), true);
+
+  // Player walks past maxDistance (11m) -> TTS cancelled immediately & ducking cleared
+  const cancelsBefore = cancelCount;
+  listener.x = -6; // dist = 12m > 11m
+  engine.updateSpatialListener(listener);
+  assert.ok(cancelCount > cancelsBefore, 'Must cancel SpeechSynthesis when walking out of range');
+  assert.equal(engine.isSpeaking(), false);
+  assert.deepEqual(duckEvents, [true, false]);
+  engine.dispose();
+});
+
+test('voiceEngine: non-spatial narrator and 2D face-to-face dialogue (worldPos: null) stay unaffected by listener movement', async () => {
+  const manifest = {
+    'narrator-line': {
+      speakerId: 'narrator',
+      category: 'intro',
+      text: 'Đêm canh tư tĩnh lặng.',
+      url: '/v/narrator.mp3',
+      durationSec: 2.0,
+    },
+    'npc-thi-no-dlg': {
+      speakerId: 'npc-thi-no',
+      category: 'dialogue',
+      text: 'Chí ơi ăn bát cháo hành đi.',
+      url: '/v/thino.mp3',
+      durationSec: 2.0,
+    },
+  };
+  const { fetchImpl } = createMockFetch({
+    '/data/voice-manifest.json': { json: manifest },
+    '/v/narrator.mp3': { bytes: [1, 2] },
+    '/v/thino.mp3': { bytes: [3, 4] },
+  });
+  const { ctx, created } = createMockAudioContext();
+  const listener = { x: 0, y: 1.6, z: 0 };
+  const engine = createVoiceEngine({
+    getAudioContext: () => ctx,
+    getListenerPos: () => listener,
+    fetchImpl,
+  });
+
+  // 1. Narrator even with far worldPos remains 2D and uninterrupted
+  const nRes = await engine.speakLine('narrator-line', { worldPos: { x: 100, y: 1.6, z: 0 } });
+  assert.equal(nRes.played, true);
+  assert.equal(created.panners.length, 0);
+  listener.x = -50;
+  engine.updateSpatialListener(listener);
+  assert.equal(engine.isSpeaking(), true);
+  assert.equal(engine.getActiveSpatialGain(), 1);
+
+  // 2. Direct [E] face-to-face NPC dialogue passes worldPos: null -> crisp 2D, unaffected by distance
+  const dRes = await engine.speakLine('npc-thi-no-dlg', { worldPos: null });
+  assert.equal(dRes.played, true);
+  assert.equal(created.panners.length, 0);
+  listener.x = 120;
+  engine.updateSpatialListener(listener);
+  assert.equal(engine.isSpeaking(), true);
+  assert.equal(engine.getActiveSpatialGain(), 1);
+  engine.dispose();
 });
 
 test('voiceEngine: degrades gracefully with zero errors when both AudioContext and SpeechSynthesis are absent', async () => {

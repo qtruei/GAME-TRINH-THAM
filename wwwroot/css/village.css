@@ -5202,13 +5202,34 @@ html:not(.is-mobile-touch) #npc-whisper-strip {
   text-align: center;
   pointer-events: none;
 }
-body:has(#save-warning) #hud :is(.zone-card, .compass-card, .status-stack, .stealth-hud-bar) {
-  margin-top: 32px;
+body:has(#save-warning) {
+  /* 6px vertical padding on each side plus one 18px line and a 2px gap. */
+  --save-offset: 32px;
 }
 @media (max-width: 480px) {
-  body:has(#save-warning) #hud :is(.zone-card, .compass-card, .status-stack, .stealth-hud-bar) {
-    margin-top: 50px;
-  }
+  body:has(#save-warning) { --save-offset: 50px; }
+}
+html:not(.is-mobile-touch) body:has(#save-warning) #hud :is(.zone-card, .compass-card, .status-stack, .stealth-hud-bar) {
+  margin-top: var(--save-offset);
+}
+/* Reserve space once for the HUD, specimen viewer and modal sheets. */
+html.is-mobile-touch body:has(#save-warning) {
+  --edge-t: calc(var(--save-offset) + max(6px, env(safe-area-inset-top)));
+}
+html.is-mobile-touch body:has(#save-warning) #hud .hud-top,
+html.is-mobile-touch body:has(#save-warning) #start-overlay.menu-overlay:not(.is-boot-mode) {
+  padding-top: var(--edge-t);
+}
+html.is-mobile-touch body:has(#save-warning) .intro-top-bar {
+  top: var(--edge-t);
+}
+html.is-mobile-touch body:has(#save-warning) .intro-title-card {
+  top: max(28%, calc(var(--edge-t) + 90px));
+  width: max-content;
+  max-width: 94vw;
+}
+html.is-mobile-touch body:has(#save-warning) #intro-alarm-banner {
+  top: calc(var(--edge-t) + 48px);
 }
 #btn-belt-wine.has-kiln-supply::after {
   content: "Lò miễn phí";

@@ -243,30 +243,58 @@ export function createVillageAudio() {
   let lastUy = NaN;
   let lastUz = NaN;
 
+  // Zero-GC scratch objects for 30Hz HRTF distance & occlusion updates
+  const _slotAttenOpts = { refDistance: 2.0, maxDistance: 16.0, power: 1.75, minLowpassHz: 1400 };
+  const _slotAttenOut = { dist: 0, inRange: true, gain: 1.0, airLowpassHz: 20000, normDist: 0 };
+  const _slotOccOut = { occluded: false, lowpassHz: 20000, gainScale: 1.0 };
+
   function applySlotAttenuation(slot, now, smooth = false) {
+    _slotAttenOpts.refDistance = slot.refDist;
+    _slotAttenOpts.maxDistance = slot.maxDist;
+    _slotAttenOpts.power = slot.power;
+    _slotAttenOpts.minLowpassHz = slot.minLowpassHz;
     const atten = computeDistanceAttenuation(
       slot.wx - listenerPos.x,
       slot.wy - listenerPos.y,
       slot.wz - listenerPos.z,
-      {
-        refDistance: slot.refDist,
-        maxDistance: slot.maxDist,
-        power: slot.power,
-        minLowpassHz: slot.minLowpassHz,
-      }
+      _slotAttenOpts,
+      _slotAttenOut
     );
-    const occ =
-      slot.occlusionOverride === true
-        ? { lowpassHz: 760, gainScale: 0.52 }
-        : slot.occlusionOverride === false
-          ? { lowpassHz: 20000, gainScale: 1.0 }
-          : director.evaluateOcclusion(slot.wx, slot.wy, slot.wz);
-    const targetGain = atten.inRange ? atten.gain * occ.gainScale : 0.0;
-    const targetFreq = Math.min(atten.airLowpassHz, occ.lowpassHz);
-    if (smooth && slot.filter.frequency.setTargetAtTime && slot.gain.gain.setTargetAtTime) {
+    let occLowpassHz = 20000;
+    let occGainScale = 1.0;
+    if (slot.occlusionOverride === true) {
+      occLowpassHz = 760;
+      occGainScale = 0.52;
+    } else if (slot.occlusionOverride !== false) {
+      const occ = director.evaluateOcclusion(slot.wx, slot.wy, slot.wz, _slotOccOut);
+      occLowpassHz = occ.lowpassHz;
+      occGainScale = occ.gainScale;
+    }
+    const targetGain = atten.inRange ? atten.gain * occGainScale : 0.0;
+    const targetFreq = Math.min(atten.airLowpassHz, occLowpassHz);
+    if (!atten.inRange) {
+      // Hard zero cutoff beyond maxDistance (exact 0.0 with click-free short linear ramp)
+      if (slot.gain.gain.cancelScheduledValues) slot.gain.gain.cancelScheduledValues(now);
+      if (smooth && slot.gain.gain.linearRampToValueAtTime && slot.gain.gain.setValueAtTime) {
+        const curG = Number.isFinite(slot.gain.gain.value) ? Math.max(0, slot.gain.gain.value) : 0;
+        slot.gain.gain.setValueAtTime(curG, now);
+        slot.gain.gain.linearRampToValueAtTime(0.0, now + 0.03);
+      } else if (slot.gain.gain.setValueAtTime) {
+        slot.gain.gain.setValueAtTime(0.0, now);
+      } else {
+        slot.gain.gain.value = 0.0;
+      }
+      if (slot.filter.frequency.setTargetAtTime && smooth) {
+        slot.filter.frequency.setTargetAtTime(targetFreq, now, 0.04);
+      } else if (slot.filter.frequency.setValueAtTime) {
+        slot.filter.frequency.setValueAtTime(targetFreq, now);
+      }
+    } else if (smooth && slot.filter.frequency.setTargetAtTime && slot.gain.gain.setTargetAtTime) {
       slot.filter.frequency.setTargetAtTime(targetFreq, now, 0.04);
       slot.gain.gain.setTargetAtTime(targetGain, now, 0.04);
     } else {
+      if (slot.filter.frequency.cancelScheduledValues) slot.filter.frequency.cancelScheduledValues(now);
+      if (slot.gain.gain.cancelScheduledValues) slot.gain.gain.cancelScheduledValues(now);
       slot.filter.frequency.setValueAtTime(targetFreq, now);
       slot.gain.gain.setValueAtTime(targetGain, now);
     }
@@ -288,11 +316,16 @@ export function createVillageAudio() {
     if (!ctx || !fallbackBus || hrtfPool.length === 0) return fallbackBus;
     const effPower = Number.isFinite(powerOrRolloff) ? Math.max(1.2, powerOrRolloff) : 1.75;
     // Hard distance cull BEFORE acquiring an HRTF slot or creating any AudioNodes!
+    _slotAttenOpts.refDistance = refDist;
+    _slotAttenOpts.maxDistance = maxDist;
+    _slotAttenOpts.power = effPower;
+    _slotAttenOpts.minLowpassHz = 1400;
     const initialAtten = computeDistanceAttenuation(
       wx - listenerPos.x,
       wy - listenerPos.y,
       wz - listenerPos.z,
-      { refDistance: refDist, maxDistance: maxDist, power: effPower }
+      _slotAttenOpts,
+      _slotAttenOut
     );
     if (!initialAtten.inRange) {
       return null;
@@ -359,7 +392,6 @@ export function createVillageAudio() {
   });
 
   function syncListener(camPos, camDir, camUp) {
-    if (!camPos) return;
     if (
       !camPos ||
       !Number.isFinite(camPos.x) ||
@@ -372,8 +404,6 @@ export function createVillageAudio() {
     listenerPos.y = camPos.y;
     listenerPos.z = camPos.z;
     if (!ctx || isMuted) return;
-    const t = ctx.currentTime;
-    if (!Number.isFinite(t)) return;
 
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (nowMs - lastListenerSyncMs < 33.0) return;
@@ -405,6 +435,9 @@ export function createVillageAudio() {
     }
 
     if (!posMoved && !oriMoved) return;
+    // Read the Web Audio clock only when scheduling an actual listener update.
+    const t = ctx.currentTime;
+    if (!Number.isFinite(t)) return;
     lastListenerSyncMs = nowMs;
 
     const l = ctx.listener;
@@ -1728,8 +1761,9 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const dest = worldPos
-      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 0.55, worldPos.z, 2.5, 24.0, 1.1, 0.35)
+      ? acquireHrtfPanner(worldPos.x, worldPos.y ?? 0.55, worldPos.z, 1.5, 12.0, 1.85, 0.35)
       : masterGain;
+    if (!dest) return;
     // Playful straw slurp bubble + happy Shiba yip!
     [0, 0.16].forEach((off, idx) => {
       const t = now + off;
@@ -1810,6 +1844,7 @@ export function createVillageAudio() {
           false
         )
       : ambienceBusGain;
+    if (!dest) return;
     src.connect(lp);
     lp.connect(g);
     g.connect(dest);
@@ -2114,7 +2149,8 @@ export function createVillageAudio() {
     ensureStarted();
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
-    const dest = pos ? acquireHrtfPanner(pos.x, pos.y, pos.z, 2, 20, 1.2, .55) : masterGain;
+    const dest = pos ? acquireHrtfPanner(pos.x, pos.y, pos.z, 1.5, 14.0, 1.8, .55) : masterGain;
+    if (!dest) return;
     // Glazed earthenware cup hitting brick floor & bouncing twice ("choang... cạch-cạch")
     [
       [0.0, 1460, 2190, 0.19, 0.18],
@@ -2385,10 +2421,12 @@ export function createVillageAudio() {
     if (!ctx || !masterGain || isMuted) return;
     const now = ctx.currentTime;
     const origin = worldPos || { x: -46.5, y: 1.65, z: -1.5 };
-    const nearDest = acquireHrtfPanner(origin.x, origin.y ?? 1.65, origin.z, 11.0, 145.0, 0.82, 3.6);
-    const farEchoDest = acquireHrtfPanner(-26.0, 1.8, -13.5, 14.0, 160.0, 0.85, 3.8);
+    const nearDest = acquireHrtfPanner(origin.x, origin.y ?? 1.65, origin.z, 4.0, 36.0, 1.55, 3.6);
+    const farEchoDest = acquireHrtfPanner(-26.0, 1.8, -13.5, 5.0, 42.0, 1.5, 3.8);
+    if (!nearDest && !farEchoDest) return;
 
     const scheduleMoStrike = (dest, t, pitchScale, gainPeak) => {
+      if (!dest) return;
       const osc = ctx.createOscillator();
       const bodyBp = ctx.createBiquadFilter();
       const g = ctx.createGain();
@@ -2418,43 +2456,49 @@ export function createVillageAudio() {
     };
 
     // Urgent accelerating 1941 Bắc Bộ village night-watch mõ tre alarm: "Cốc! Cốc! Cốc-cốc-cốc-cốc!"
-    const urgentPattern = [0.0, 0.34, 0.62, 0.83, 1.01, 1.17, 1.32, 1.46, 1.82, 1.98, 2.13, 2.27, 2.41];
-    urgentPattern.forEach((off, idx) => {
-      const accent = idx === 0 || idx === 1 || idx === 8 ? 1.0 : 0.84;
-      const pitch = idx % 2 === 0 ? 1.03 : 0.96;
-      scheduleMoStrike(nearDest, now + off, pitch, 0.19 * accent);
-    });
+    if (nearDest) {
+      const urgentPattern = [0.0, 0.34, 0.62, 0.83, 1.01, 1.17, 1.32, 1.46, 1.82, 1.98, 2.13, 2.27, 2.41];
+      urgentPattern.forEach((off, idx) => {
+        const accent = idx === 0 || idx === 1 || idx === 8 ? 1.0 : 0.84;
+        const pitch = idx % 2 === 0 ? 1.03 : 0.96;
+        scheduleMoStrike(nearDest, now + off, pitch, 0.19 * accent);
+      });
+    }
 
     // Answering distant watchpost mõ from Dinh Bá Kiến Tam Quan
-    [0.95, 1.24, 1.44, 1.62, 1.79, 2.55, 2.72, 2.88].forEach((off, idx) => {
-      scheduleMoStrike(farEchoDest, now + off, idx % 2 === 0 ? 0.89 : 0.84, 0.11);
-    });
+    if (farEchoDest) {
+      [0.95, 1.24, 1.44, 1.62, 1.79, 2.55, 2.72, 2.88].forEach((off, idx) => {
+        scheduleMoStrike(farEchoDest, now + off, idx % 2 === 0 ? 0.89 : 0.84, 0.11);
+      });
+    }
 
     // Distant urgent bamboo-grove wind surge + watchman bamboo horn ("tù và tuần đinh")
-    const hornT = now + 0.55;
-    const hornOsc = ctx.createOscillator();
-    const hornBp = ctx.createBiquadFilter();
-    const hornG = ctx.createGain();
-    hornOsc.type = 'sawtooth';
-    hornOsc.frequency.setValueAtTime(215, hornT);
-    hornOsc.frequency.exponentialRampToValueAtTime(262, hornT + 0.28);
-    hornOsc.frequency.exponentialRampToValueAtTime(238, hornT + 1.25);
-    hornBp.type = 'bandpass';
-    hornBp.frequency.value = 540;
-    hornBp.Q.value = 3.8;
-    hornG.gain.setValueAtTime(0.0001, hornT);
-    hornG.gain.exponentialRampToValueAtTime(0.075, hornT + 0.16);
-    hornG.gain.exponentialRampToValueAtTime(0.0001, hornT + 1.35);
-    hornOsc.connect(hornBp);
-    hornBp.connect(hornG);
-    hornG.connect(nearDest);
-    hornOsc.onended = () => {
-      hornOsc.disconnect();
-      hornBp.disconnect();
-      hornG.disconnect();
-    };
-    hornOsc.start(hornT);
-    hornOsc.stop(hornT + 1.4);
+    if (nearDest) {
+      const hornT = now + 0.55;
+      const hornOsc = ctx.createOscillator();
+      const hornBp = ctx.createBiquadFilter();
+      const hornG = ctx.createGain();
+      hornOsc.type = 'sawtooth';
+      hornOsc.frequency.setValueAtTime(215, hornT);
+      hornOsc.frequency.exponentialRampToValueAtTime(262, hornT + 0.28);
+      hornOsc.frequency.exponentialRampToValueAtTime(238, hornT + 1.25);
+      hornBp.type = 'bandpass';
+      hornBp.frequency.value = 540;
+      hornBp.Q.value = 3.8;
+      hornG.gain.setValueAtTime(0.0001, hornT);
+      hornG.gain.exponentialRampToValueAtTime(0.075, hornT + 0.16);
+      hornG.gain.exponentialRampToValueAtTime(0.0001, hornT + 1.35);
+      hornOsc.connect(hornBp);
+      hornBp.connect(hornG);
+      hornG.connect(nearDest);
+      hornOsc.onended = () => {
+        hornOsc.disconnect();
+        hornBp.disconnect();
+        hornG.disconnect();
+      };
+      hornOsc.start(hornT);
+      hornOsc.stop(hornT + 1.4);
+    }
   }
 
   function playWatchmanAlertMo(worldPos = null, urgent = false) {
@@ -2998,7 +3042,7 @@ export function createVillageAudio() {
       bg.gain.exponentialRampToValueAtTime(idx === 0 ? 0.085 : 0.045, bt + 0.03);
       bg.gain.exponentialRampToValueAtTime(0.0001, bt + 2.8);
       bell.connect(bg);
-      bg.connect(masterGain);
+      bg.connect(dest);
       bell.onended = () => {
         bell.disconnect();
         bg.disconnect();
@@ -3016,7 +3060,7 @@ export function createVillageAudio() {
       worldPos && Number.isFinite(worldPos.x)
         ? acquireHrtfPanner(
             worldPos.x,
-            (worldPos.y ?? 0) + 1.45,
+            Number.isFinite(worldPos.y) ? worldPos.y : 1.45,
             worldPos.z,
             AUDIO_RANGE_PRESETS.npcVoice.refDistance,
             AUDIO_RANGE_PRESETS.npcVoice.maxDistance,
@@ -3121,7 +3165,7 @@ export function createVillageAudio() {
       worldPos && Number.isFinite(worldPos.x)
         ? acquireHrtfPanner(
             worldPos.x,
-            (worldPos.y ?? 0) + 1.55,
+            Number.isFinite(worldPos.y) ? worldPos.y : 1.55,
             worldPos.z,
             AUDIO_RANGE_PRESETS.npcVoiceAlert.refDistance,
             AUDIO_RANGE_PRESETS.npcVoiceAlert.maxDistance,
@@ -3189,7 +3233,15 @@ export function createVillageAudio() {
     const now = ctx.currentTime;
     const dest =
       worldPos && Number.isFinite(worldPos.x)
-        ? acquireHrtfPanner(worldPos.x, (worldPos.y ?? 0) + 1.42, worldPos.z, 1.2, 8.0, 1.9, 0.52)
+        ? acquireHrtfPanner(
+            worldPos.x,
+            Number.isFinite(worldPos.y) ? worldPos.y : 1.42,
+            worldPos.z,
+            1.2,
+            8.0,
+            1.9,
+            0.52
+          )
         : masterGain;
     if (!dest) return;
 
@@ -3502,6 +3554,7 @@ export function createVillageAudio() {
     getBusVolumes,
     setPauseMenuOpen,
     setLineOfSightChecker,
+    evaluateOcclusion: (x, y, z, out = null) => director.evaluateOcclusion(x, y, z, out),
     setZoneContext,
     setMusicState,
     getDirectorState: () => director.getState(),

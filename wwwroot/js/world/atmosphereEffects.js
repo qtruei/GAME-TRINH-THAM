@@ -501,7 +501,14 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
   root.add(moonSprite);
 
   // 3. COLD PRUSSIAN HEMISPHERE FILL & LOW-ANGLE GRAZING MOONLIGHT RIM (Warm-vs-Cold Chiaroscuro!)
-  const hemiLight = new THREE.HemisphereLight(0x3b5570, 0x080b10, 0.24);
+  const isMobileTouch =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches) ||
+      /iPhone|iPad|iPod|Android/i.test(navigator?.userAgent || '') ||
+      (navigator?.platform === 'MacIntel' && Number(navigator?.maxTouchPoints) > 1));
+  const baseHemiIntensity = isMobileTouch ? 0.54 : 0.24;
+  const hemiGroundHex = isMobileTouch ? 0x16202c : 0x080b10;
+  const hemiLight = new THREE.HemisphereLight(0x3b5570, hemiGroundHex, baseHemiIntensity);
   root.add(hemiLight);
 
   const activeMoonOffset = moonDir.clone().multiplyScalar(96.0);
@@ -518,6 +525,7 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
   // All 25+ village lamps keep flickering flames + warm halo sprites, while only the 3 closest lamps
   // bind real GPU PointLights (fixed light count = zero shader recompilations & -85% pixel BRDF cost!).
   const LAMP_POOL_SIZE = 3;
+  const fogLampSlots = [fogUniforms.uFogLamp0, fogUniforms.uFogLamp1, fogUniforms.uFogLamp2];
   const pooledVillageLights = [];
   for (let i = 0; i < LAMP_POOL_SIZE; i++) {
     const pl = new THREE.PointLight(0xff9b38, 0.0, 18.0, 1.55);
@@ -545,7 +553,7 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
   fogUniforms.uFogColor.value.copy(fogModel.color);
   fogUniforms.uFogDensity.value = fogModel.density;
   scene.fog = screenSpaceFogEnabled ? null : fogModel;
-  scene.environmentIntensity = 0.18;
+  scene.environmentIntensity = isMobileTouch ? 0.38 : 0.18;
 
   // 4. NORTHERN WINTER DRIZZLE / MIST MOTES (`Hạt sương đêm & mưa bụi Bắc Bộ lấp lánh trong chùm tia đèn bão`)
   // Replaces the old 94 giant 15m flat 2D billboard sprites (which caused razor-sharp ground intersection lines & indoor wall clipping!)
@@ -1127,7 +1135,7 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
       if (scene.fog) scene.fog.density = fogModel.density;
       keyLight.color.copy(baseKeyColor).lerp(flashKeyColor, lightning);
       keyLight.intensity = (isHighCam ? 1.22 : 0.62) + lightning * 2.55;
-      hemiLight.intensity = (isHighCam ? 0.64 : 0.24) + lightning * 0.76;
+      hemiLight.intensity = (isHighCam ? 0.64 : baseHemiIntensity) + lightning * 0.76;
       keyLight.target.position.set(playerPos.x, 0, playerPos.z);
       if (lightning > 0.05) {
         keyLight.position.set(
@@ -1238,23 +1246,19 @@ export function createAtmosphereAndEffects(scene, registry, audio = null) {
           _bestLamps[slot].dist = fl.maxDistance || 16.0;
         }
       }
-      const fogLampVecs = [
-        fogUniforms.uFogLamp0.value,
-        fogUniforms.uFogLamp1.value,
-        fogUniforms.uFogLamp2.value,
-      ];
       for (let b = 0; b < LAMP_POOL_SIZE; b++) {
+        const fogLamp = fogLampSlots[b].value;
         const pl = pooledVillageLights[b];
         const win = _bestLamps[b];
         if (win.intensity > 0.01) {
           pl.position.set(win.x, win.y, win.z);
           pl.intensity = win.intensity;
           pl.distance = win.dist;
-          fogLampVecs[b].set(win.x, win.y, win.z, Math.min(2.4, win.intensity * 0.32));
+          fogLamp.set(win.x, win.y, win.z, Math.min(2.4, win.intensity * 0.32));
         } else {
           pl.intensity = 0.0;
           pl.position.set(0, -500, 0);
-          fogLampVecs[b].set(0, -500, 0, 0);
+          fogLamp.set(0, -500, 0, 0);
         }
       }
 

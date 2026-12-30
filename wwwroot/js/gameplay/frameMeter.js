@@ -10,6 +10,7 @@ export function createFrameMeter(qualityButton, hud, signal) {
   output.setAttribute('aria-live', 'off');
   hud.append(output);
   let enabled = false, last = null, frames = 0, elapsed = 0, fps = null;
+  let restores = 0;
   function reset() {
     last = null;
     frames = elapsed = 0;
@@ -30,6 +31,7 @@ export function createFrameMeter(qualityButton, hud, signal) {
     output.remove();
   }, {once:true});
   return {
+    markRestored() { restores++; },
     tick(now, playing) {
       if (!enabled) return;
       if (!playing || document.hidden) {
@@ -41,7 +43,8 @@ export function createFrameMeter(qualityButton, hud, signal) {
         frames++;
         if (elapsed >= 1000) {
           fps = Math.round(10000 * frames / elapsed) / 10;
-          output.textContent = fps.toFixed(1).replace('.', ',') + ' FPS';
+          output.textContent = fps.toFixed(1).replace('.', ',') + ' FPS' +
+            (restores ? ' · Khôi phục ' + restores : '');
           output.hidden = false;
           elapsed = frames = 0;
         }

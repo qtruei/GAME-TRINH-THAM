@@ -517,6 +517,8 @@ const entryPage = path.join(DIST, 'index.html');
 if (fs.existsSync(entryPage)) {
   const html = fs.readFileSync(entryPage, 'utf8');
   fs.writeFileSync(entryPage, html.replace(/<html\b/i, `<html data-static-village data-build="${buildId}"`)
+    .replace('</head>', process.env.VILLAGE_MONITOR === '1'
+      ? `<script async src="/js/monitor.js?v=${buildId}"></script>\n</head>` : '</head>')
     .replaceAll('/js/main.js"', `/js/main.js?v=${buildId}"`)
     .replaceAll('/css/village.css"', `/css/village.css?v=${buildId}"`));
 }

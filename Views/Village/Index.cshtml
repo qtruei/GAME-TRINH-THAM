@@ -160,7 +160,7 @@
                 <span class="menu-rail-meta">Âm thanh · Đồ họa</span>
             </button>
             <button type="button" class="menu-rail-btn menu-tab-btn" data-menu-tab="controls" aria-selected="false">
-                <span class="menu-rail-label">Phím tắt</span>
+                <span class="menu-rail-label"><span class="menu-keyboard-help">Phím tắt</span><span class="menu-touch-help">Cảm ứng</span></span>
                 <span class="menu-rail-meta">Phím tắt</span>
             </button>
             <button id="btn-replay-intro" type="button" class="secondary-btn intro-replay-hero-btn menu-rail-btn menu-replay-btn">
@@ -277,12 +277,28 @@
                 </div>
             </section>
 
-            <section class="menu-panel hidden" data-menu-panel="controls" aria-label="Bảng phím điều khiển">
+            <section class="menu-panel hidden" data-menu-panel="controls" aria-labelledby="menu-controls-title">
                 <div class="menu-panel-head">
                     <span class="menu-panel-kicker">Hướng dẫn thao tác</span>
-                    <h2 class="menu-panel-title">Bảng phím điều khiển</h2>
+                    <h2 class="menu-panel-title" id="menu-controls-title"><span class="menu-keyboard-help">Bảng phím điều khiển</span><span class="menu-touch-help">Điều khiển cảm ứng</span></h2>
                 </div>
-                <div class="controls-grid menu-controls-groups">
+                <div class="controls-grid menu-controls-groups menu-touch-help">
+                    <div class="menu-control-group">
+                        <h3 class="menu-control-group-title">Di chuyển và điều tra</h3>
+                        <div class="menu-control-row"><span>Di chuyển</span><span class="menu-control-desc">Kéo cần bên trái</span></div>
+                        <div class="menu-control-row"><span>Chạy nhanh</span><span class="menu-control-desc">Đẩy hết cần lên trên</span></div>
+                        <div class="menu-control-row"><span>Nhìn quanh</span><span class="menu-control-desc">Vuốt bên phải</span></div>
+                        <div class="menu-control-row"><span>Tương tác</span><span class="menu-control-desc">Chạm nút hiện cạnh đèn</span></div>
+                    </div>
+                    <div class="menu-control-group">
+                        <h3 class="menu-control-group-title">Đèn và khay lệnh</h3>
+                        <div class="menu-control-row"><span>Đổi nấc đèn</span><span class="menu-control-desc">Chạm đèn một lần</span></div>
+                        <div class="menu-control-row"><span>Cúi hoặc đứng</span><span class="menu-control-desc">Chạm đúp vào đèn</span></div>
+                        <div class="menu-control-row"><span>Mở khay</span><span class="menu-control-desc">Giữ đèn hoặc chạm nút …</span></div>
+                        <div class="menu-control-row"><span>Nhảy</span><span class="menu-control-desc">Mở khay rồi chọn Nhảy</span></div>
+                    </div>
+                </div>
+                <div class="controls-grid menu-controls-groups menu-keyboard-help">
                     <div class="menu-control-group">
                         <h3 class="menu-control-group-title">Di chuyển &amp; Ẩn nấp</h3>
                         <div class="menu-control-row"><span class="menu-control-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="menu-control-desc">Đi bộ / Bơi sông / Chèo đò</span></div>

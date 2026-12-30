@@ -25,9 +25,11 @@ export const GESTURE_BONE_KEYS = Object.freeze([
   'chest',
   'neck',
   'head',
+  'shoulderL',
   'upperArmL',
   'foreArmL',
   'handL',
+  'shoulderR',
   'upperArmR',
   'foreArmR',
   'handR',
@@ -61,6 +63,51 @@ const _scratchEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _scratchQuat = new THREE.Quaternion();
 const _audioPos = new THREE.Vector3();
 const _stepResult = { movedMeters: 0, blocked: false };
+const _capsuleOpts = Object.freeze({ skipSoftActors: true });
+
+// Reusable zero-allocation target pose buffer for fluid cross-gesture spring smoothing
+const _poseTarget = {
+  uRx: -0.24, uRy: -0.94, uRz: 0.08,
+  fRx: -0.18, fRy: -0.90, fRz: 0.22,
+  wR: 0,
+  handRx: 0, handRy: 0, handRz: 0,
+  levelR: 0,
+  shRx: 0, shRy: 0, shRz: 0,
+  uLx: 0.24, uLy: -0.94, uLz: 0.08,
+  fLx: 0.18, fLy: -0.90, fLz: 0.22,
+  wL: 0,
+  handLx: 0, handLy: 0, handLz: 0,
+  shLx: 0, shLy: 0, shLz: 0,
+  headRoll: 0,
+  headNod: 0,
+  headTurn: 0,
+  extraSpinePitch: 0,
+  extraChestYaw: 0,
+  extraChestRoll: 0,
+  upperRate: 5.4,
+  foreRate: 4.3,
+  wristRate: 3.8,
+  weightRate: 4.2,
+};
+
+function dampScalar(cur, target, rate, dt) {
+  return cur + (target - cur) * (1.0 - Math.exp(-rate * dt));
+}
+
+// Non-repeating multi-harmonic organic drift in [-1, 1] (zero robot periodicity)
+function organicWave(t, seed) {
+  return (
+    Math.sin(t * 1.0 + seed) * 0.54 +
+    Math.sin(t * 1.6180339 + seed * 1.93) * 0.30 +
+    Math.cos(t * 2.7182818 + seed * 0.71) * 0.16
+  );
+}
+
+// Asymmetric expressive human emphasis curve in [0, 1] (crisp onset, lingering settle)
+function expressiveBeat(t, freq, seed, power = 2.0) {
+  const s = Math.sin(t * freq + seed);
+  return s > 0 ? Math.pow(s, power) : 0;
+}
 
 const conversationGestures = {
   'eco:npc-thi-no': ['BECKON_WAVE', 'WEARY_HEART'],
@@ -570,6 +617,7 @@ export function ensureNpcBrainAndGestureState(rn) {
       lastSyncedZ: hz,
       offsetX: 0,
       offsetZ: 0,
+      voicePos: { x: hx, y: hy + (rn.targetHeight || 1.7) * 0.86, z: hz },
       state: 'CALM_IDLE',
       gestureName: 'NONE',
       blend: 0,
@@ -602,6 +650,44 @@ export function ensureNpcBrainAndGestureState(rn) {
       baseWrapperY: 0,
       baseWrapperYCaptured: false,
       hasWrapperDip: false,
+      _groundedX: NaN,
+      _groundedZ: NaN,
+      _settledY: false,
+      _losCacheT: -Infinity,
+      _losCacheVal: false,
+      _losNx: NaN,
+      _losNz: NaN,
+      _losPx: NaN,
+      _losPz: NaN,
+      _losLantern: false,
+      _panicLine: null,
+      _panicKey: null,
+      _recoilLine: null,
+      _recoilKey: null,
+      _radarMsg: null,
+      _radarKey: null,
+
+      // Continuous spring-damped upper-body pose & secondary follow-through state (0 per-frame alloc)
+      pose: {
+        uRx: -0.24, uRy: -0.94, uRz: 0.08,
+        fRx: -0.18, fRy: -0.90, fRz: 0.22,
+        wR: 0,
+        handRx: 0, handRy: 0, handRz: 0,
+        levelR: 0,
+        shRx: 0, shRy: 0, shRz: 0,
+        uLx: 0.24, uLy: -0.94, uLz: 0.08,
+        fLx: 0.18, fLy: -0.90, fLz: 0.22,
+        wL: 0,
+        handLx: 0, handLy: 0, handLz: 0,
+        shLx: 0, shLy: 0, shLz: 0,
+        headRoll: 0,
+        headNod: 0,
+        headTurn: 0,
+        hipsYaw: 0,
+        hipsRoll: 0,
+        gestureTime: 0,
+        lastGesture: 'NONE',
+      },
     };
   }
   return rn.brain;
@@ -683,10 +769,22 @@ function aimArmInChestSpace(
   fDx,
   fDy,
   fDz,
-  weight
+  weight,
+  baseShoulderQuat = null,
+  shPitch = 0,
+  shYaw = 0,
+  shRoll = 0
 ) {
   if (!shoulderBone || !upperBone || !baseUpperQuat || weight <= 0.002) return false;
   const w = clamp(weight, 0, 1);
+
+  // Anatomical scapulohumeral clavicle coupling (elevation + protraction proportional to arm motion)
+  if (
+    baseShoulderQuat &&
+    (Math.abs(shPitch) > 0.0005 || Math.abs(shYaw) > 0.0005 || Math.abs(shRoll) > 0.0005)
+  ) {
+    applyBoneEulerOffset(shoulderBone, baseShoulderQuat, shPitch * w, shYaw * w, shRoll * w);
+  }
 
   _qParentInChest.copy(shoulderBone.quaternion);
   _qBoneInChest.copy(_qParentInChest).multiply(baseUpperQuat);
@@ -821,7 +919,7 @@ function levelHandInChestSpace(
  * Resolves horizontal capsule collision, closed-door block, water-edge block, and exact 3D floor-slab /
  * porch / staircase `getSurfaceElevation` grounding (`15 Hz` vertical smoothing -> 0 floating!).
  */
-function syncNpcWorldDisplacement(rn, brain, candX, candZ, newYaw, safeDt, registry) {
+function syncNpcWorldDisplacement(rn, brain, candX, candZ, newYaw, safeDt, registry, mobileMode = false) {
   _stepResult.movedMeters = 0;
   _stepResult.blocked = false;
   const holder = rn.holder;
@@ -845,6 +943,7 @@ function syncNpcWorldDisplacement(rn, brain, candX, candZ, newYaw, safeDt, regis
     brain.lastSyncedX = prevX;
     brain.lastSyncedZ = prevZ;
     brain.editorMoved = true;
+    brain._settledY = false;
     brain.waypoints = buildLocalDryFallbackLoop(prevX, prevZ, brain.homeYaw, brain.walkGesture);
     brain.loopSpanMeters = computeLoopSpanMeters(brain.waypoints);
     brain.wpIdx = brain.waypoints.length > 1 ? 1 : 0;
@@ -856,11 +955,30 @@ function syncNpcWorldDisplacement(rn, brain, candX, candZ, newYaw, safeDt, regis
   let resolvedZ = candZ;
   const wantStepSq = (candX - prevX) * (candX - prevX) + (candZ - prevZ) * (candZ - prevZ);
 
+  // Mobile stationary fast-path: once settled on ground with zero horizontal displacement,
+  // skip redundant terrain/surface/water elevation and spatial-grid collider updates.
+  if (
+    mobileMode &&
+    wantStepSq <= 1e-7 &&
+    brain._settledY &&
+    prevX === brain._groundedX &&
+    prevZ === brain._groundedZ
+  ) {
+    holder.rotation.y = newYaw;
+    if (rn.entry) rn.entry.rotY = newYaw;
+    return _stepResult;
+  }
+
   if (wantStepSq > 1e-7 && registry) {
     if (typeof registry.resolveCapsuleHorizontal === 'function') {
-      const res = registry.resolveCapsuleHorizontal(resolvedX, resolvedZ, prevY, 1.65, 0.36, {
-        skipSoftActors: true,
-      });
+      const res = registry.resolveCapsuleHorizontal(
+        resolvedX,
+        resolvedZ,
+        prevY,
+        1.65,
+        0.36,
+        _capsuleOpts
+      );
       if (res && Number.isFinite(res.x) && Number.isFinite(res.z)) {
         resolvedX = res.x;
         resolvedZ = res.z;
@@ -908,6 +1026,11 @@ function syncNpcWorldDisplacement(rn, brain, candX, candZ, newYaw, safeDt, regis
   brain.lastSyncedZ = resolvedZ;
   brain.offsetX = resolvedX - brain.homeX;
   brain.offsetZ = resolvedZ - brain.homeZ;
+  if (mobileMode) {
+    brain._groundedX = resolvedX;
+    brain._groundedZ = resolvedZ;
+    brain._settledY = wantStepSq <= 1e-7 && Math.abs(targetSurfY - wy) < 0.0005;
+  }
   _stepResult.movedMeters = movedMeters;
 
   if (rn.entry) {
@@ -916,8 +1039,14 @@ function syncNpcWorldDisplacement(rn, brain, candX, candZ, newYaw, safeDt, regis
     rn.entry.z = resolvedZ;
     rn.entry.rotY = newYaw;
   }
+  const mouthY = wy + (rn.targetHeight || 1.7) * 0.86;
+  if (brain.voicePos) {
+    brain.voicePos.x = resolvedX;
+    brain.voicePos.y = mouthY;
+    brain.voicePos.z = resolvedZ;
+  }
   if (rn.npcRef?.pos) {
-    rn.npcRef.pos.set(resolvedX, wy + (rn.targetHeight || 1.7) * 0.86, resolvedZ);
+    rn.npcRef.pos.set(resolvedX, mouthY, resolvedZ);
   }
   if (rn.softCollider) {
     const col = rn.softCollider;
@@ -1052,7 +1181,7 @@ function stepHumanWaypointRoutine(rn, brain, safeDt, pauseCourtesy, courtesyFace
   return _wpOut;
 }
 
-function findNearestWatchmanTo(watchmenAgents, x, z) {
+function findNearestWatchmanTo(brain, watchmenAgents, x, z) {
   if (!Array.isArray(watchmenAgents) || watchmenAgents.length === 0) return null;
   let best = null;
   let bestSq = Infinity;
@@ -1068,13 +1197,13 @@ function findNearestWatchmanTo(watchmenAgents, x, z) {
     }
   }
   if (!best) return null;
-  return {
-    agent: best,
-    distSq: bestSq,
-    wx: best.holder.position.x,
-    wz: best.holder.position.z,
-    alertMode: best.state?.alertMode || 'calm',
-  };
+  // Keep one numeric snapshot per NPC without retaining watchmen or their meshes.
+  const result = brain.nearestWatchmanSample ??= {};
+  result.distSq = bestSq;
+  result.wx = best.holder.position.x;
+  result.wz = best.holder.position.z;
+  result.alertMode = best.state?.alertMode || 'calm';
+  return result;
 }
 
 function checkNpcToPlayerLoS(registry, nx, ny, nz, px, py, pz, dSq) {
@@ -1102,7 +1231,8 @@ export function updateNpcBrainAndGestures(
   eyeZ,
   dSq,
   brainCtx,
-  applySkeletalBones = true
+  applySkeletalBones = true,
+  mobileMode = false
 ) {
   const brain = ensureNpcBrainAndGestureState(rn);
   const safeDt = clamp(Number(dt) || 0.016, 0.0001, 0.1);
@@ -1117,6 +1247,11 @@ export function updateNpcBrainAndGestures(
   const nx = holder.position.x;
   const ny = holder.position.y;
   const nz = holder.position.z;
+  if (brain.voicePos) {
+    brain.voicePos.x = nx;
+    brain.voicePos.y = ny + (rn.targetHeight || 1.7) * 0.86;
+    brain.voicePos.z = nz;
+  }
   const dx = eyeX - nx;
   const dz = eyeZ - nz;
   const registry = brainCtx?.registry || null;
@@ -1136,11 +1271,48 @@ export function updateNpcBrainAndGestures(
         (brainCtx.softBumpOwnerId === brain.id || brainCtx.softBumpOwnerId === rn.entry?.id)
     );
 
+  // Per-tick LoS deduplication (+ short movement-invalidated cache on mobile only so Desktop PC stays bit-identical)
+  let _tickLosComputed = false;
+  let _tickLosVal = false;
+  const evalPlayerLoS = () => {
+    if (_tickLosComputed) return _tickLosVal;
+    _tickLosComputed = true;
+    if (dSq < 3.24) {
+      _tickLosVal = true;
+      return true;
+    }
+    if (mobileMode) {
+      const ttl = brain.archetype === 'HOSTILE_MASTER' ? 0.06 : 0.10;
+      const age = elapsed - brain._losCacheT;
+      if (age >= 0 && age <= ttl && brain._losLantern === lanternOn) {
+        const dnx = nx - brain._losNx;
+        const dnz = nz - brain._losNz;
+        const dpx = eyeX - brain._losPx;
+        const dpz = eyeZ - brain._losPz;
+        if (dnx * dnx + dnz * dnz <= 0.25 && dpx * dpx + dpz * dpz <= 0.36) {
+          _tickLosVal = brain._losCacheVal;
+          return _tickLosVal;
+        }
+      }
+      _tickLosVal = checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq);
+      brain._losCacheT = elapsed;
+      brain._losCacheVal = _tickLosVal;
+      brain._losNx = nx;
+      brain._losNz = nz;
+      brain._losPx = eyeX;
+      brain._losPz = eyeZ;
+      brain._losLantern = lanternOn;
+      return _tickLosVal;
+    }
+    _tickLosVal = checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq);
+    return _tickLosVal;
+  };
+
   const courtesyNear =
     isTalking ||
     (hasActiveCtx &&
       dSq <= 12.96 &&
-      checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq));
+      evalPlayerLoS());
 
   let lookWorldTargetX = null;
   let lookWorldTargetY = eyeY;
@@ -1206,7 +1378,7 @@ export function updateNpcBrainAndGestures(
   // 2. HOSTILE_MASTER (Cụ Bá Kiến & Đội Tảo — Compound Patrol & Personal Alarm)
   // ===========================================================================
   else if (arch === 'HOSTILE_MASTER') {
-    const isDoiTao = String(rn.entityId || rn.entry?.id || '') === 'eco:npc-doi-tao';
+    const isDoiTao = brain.id === 'eco:npc-doi-tao';
     const yawToPlayer = Math.atan2(dx, dz);
     const frontRel = Math.abs(wrapAnglePi(yawToPlayer - holder.rotation.y));
     const inCone = frontRel <= 1.135;
@@ -1214,7 +1386,7 @@ export function updateNpcBrainAndGestures(
     const lampSpot = lanternOn && dSq <= 156.25 && inCone;
     const hasLos =
       hasActiveCtx && (closeSpot || lampSpot)
-        ? checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq)
+        ? evalPlayerLoS()
         : false;
 
     if (hasActiveCtx && hasLos && (closeSpot || lampSpot)) {
@@ -1251,7 +1423,8 @@ export function updateNpcBrainAndGestures(
             : 'Cụ Bá Kiến (quát lớn): Tuần đinh đâu! Thằng Chí Phèo đột nhập dinh ông — vây bắt lấy nó!',
           'danger',
           isDoiTao ? 'doi-tao-alarm' : 'ba-kien-alarm',
-          9.5
+          9.5,
+          brain.voicePos
         );
       } else {
         brain.state = 'WARN_POINT';
@@ -1272,7 +1445,8 @@ export function updateNpcBrainAndGestures(
             : 'Cụ Bá Kiến: Đứa nào to gan rọi đèn mò vào sân dinh ông đấy?! Cút ngay!',
           'danger',
           isDoiTao ? 'doi-tao-warn' : 'ba-kien-warn',
-          6.5
+          6.5,
+          brain.voicePos
         );
       }
     } else {
@@ -1309,7 +1483,7 @@ export function updateNpcBrainAndGestures(
   else if (arch === 'TIMID_VILLAGER') {
     const nearCheck = dSq <= 54.0 && hasActiveCtx;
     const hasLos = nearCheck
-      ? checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq)
+      ? evalPlayerLoS()
       : false;
 
     const triggerPanic =
@@ -1325,15 +1499,20 @@ export function updateNpcBrainAndGestures(
         _audioPos.set(nx, ny + 1.5, nz);
         audio?.playVillagerPanicGasp?.(_audioPos, brain.isMale);
       }
+      const panicLine =
+        brain._panicLine ??
+        (brain._panicLine = `${brain.speaker}: Ối làng nước ơi! Thằng Chí Phèo chạy đằng này!`);
+      const panicKey = brain._panicKey ?? (brain._panicKey = `panic-${brain.id || idx}`);
       brainCtx.onSoundAlarm?.(
         nx,
         nz,
         17.0,
         2,
-        `${brain.speaker}: Ối làng nước ơi! Thằng Chí Phèo chạy đằng này!`,
+        panicLine,
         'danger',
-        `panic-${brain.id || idx}`,
-        9.0
+        panicKey,
+        9.0,
+        brain.voicePos
       );
     }
 
@@ -1379,11 +1558,16 @@ export function updateNpcBrainAndGestures(
       candWorldZ = nz + (targetRz - nz) * rRate;
       desiredBodyYaw = dampAngle(holder.rotation.y, Math.atan2(dx, dz), 7.2, safeDt);
 
+      const recoilLine =
+        brain._recoilLine ??
+        (brain._recoilLine = `${brain.speaker} (run rẩy): Ối giời ơi anh Chí... xin anh hạ đèn [F] đi khẽ thôi kẻo tuần đinh nghe thấy!`);
+      const recoilKey = brain._recoilKey ?? (brain._recoilKey = `recoil-${brain.id || idx}`);
       brainCtx.onWhisper?.(
-        `${brain.speaker} (run rẩy): Ối giời ơi anh Chí... xin anh hạ đèn [F] đi khẽ thôi kẻo tuần đinh nghe thấy!`,
+        recoilLine,
         'fear',
-        `recoil-${brain.id || idx}`,
-        8.0
+        recoilKey,
+        8.0,
+        brain.voicePos
       );
     } else {
       const wpStep = stepHumanWaypointRoutine(
@@ -1419,14 +1603,14 @@ export function updateNpcBrainAndGestures(
   // 4. ALLY_SHELTER (Thị Nở, Ông Giáo, Lão Lái Đò — Living Loops + Shush Radar)
   // ===========================================================================
   else if (arch === 'ALLY_SHELTER') {
-    const nearW = hasActiveCtx ? findNearestWatchmanTo(brainCtx.watchmenAgents, nx, nz) : null;
+    const nearW = hasActiveCtx ? findNearestWatchmanTo(brain, brainCtx.watchmenAgents, nx, nz) : null;
     const watchmanDanger =
       nearW &&
       (nearW.distSq <= 441.0 ||
         ((nearW.alertMode === 'suspicious' || nearW.alertMode === 'chase') &&
           nearW.distSq <= 676.0));
 
-    if (watchmanDanger && dSq <= 144.0) {
+    if (watchmanDanger && dSq <= 100.0) {
       const wpStep = stepHumanWaypointRoutine(
         rn,
         brain,
@@ -1458,11 +1642,11 @@ export function updateNpcBrainAndGestures(
           : brain.id === 'eco:npc-ong-giao'
             ? 'Ông Giáo (thì thào): Suỵt... Anh Chí hạ đèn [F] nép sát hiên nhà tôi, đèn tuần đinh đang quét ngoài ngõ!'
             : 'Lão Lái Đò (thì thào): Suỵt! Hạ đèn [F] ngồi thụp xuống [C] bậc đá anh Chí, tuần đinh đang rọi bến sông!';
-      brainCtx?.onWhisper?.(shushLine, 'ally', `shush-${brain.id}`, 8.5);
+      brainCtx?.onWhisper?.(shushLine, 'ally', `shush-${brain.id}`, 8.5, brain.voicePos);
     } else if (
       hasActiveCtx &&
       dSq <= 100.0 &&
-      checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq)
+      evalPlayerLoS()
     ) {
       const wpStep = stepHumanWaypointRoutine(
         rn,
@@ -1488,7 +1672,7 @@ export function updateNpcBrainAndGestures(
           : brain.id === 'eco:npc-ong-giao'
             ? 'Ông Giáo (khẽ gọi): Anh Chí, mau lách vào bóng hiên đèn đây tôi soi giúp mảnh giấy dấu đỏ...'
             : 'Lão Lái Đò (vẫy khẽ): Anh Chí! Lách xuống bậc đá khuất sương đây lão chỉ lối vết bùn cho...';
-      brainCtx?.onWhisper?.(beckonLine, 'ally', `beckon-${brain.id}`, 11.5);
+      brainCtx?.onWhisper?.(beckonLine, 'ally', `beckon-${brain.id}`, 11.5, brain.voicePos);
     } else {
       const wpStep = stepHumanWaypointRoutine(
         rn,
@@ -1520,7 +1704,7 @@ export function updateNpcBrainAndGestures(
   // 5. RADAR_OUTCAST (Thằng Cò, Đứa Trẻ Xóm Nghèo, Ông Hành Khất)
   // ===========================================================================
   else if (arch === 'RADAR_OUTCAST') {
-    const nearW = hasActiveCtx ? findNearestWatchmanTo(brainCtx.watchmenAgents, nx, nz) : null;
+    const nearW = hasActiveCtx ? findNearestWatchmanTo(brain, brainCtx.watchmenAgents, nx, nz) : null;
     const watchmanNear = nearW && nearW.distSq <= 400.0;
     const coldShiver =
       lightningVal > 0.35 ? 1.0 : Math.max(0, Math.sin(elapsed * 0.7 + idx) - 0.72) * 2.2;
@@ -1546,17 +1730,21 @@ export function updateNpcBrainAndGestures(
       candWorldZ = nz + (duckZ - nz) * dRate;
       desiredBodyYaw = dampAngle(holder.rotation.y, Math.atan2(wDx, wDz), 5.0, safeDt);
 
-      if (dSq <= 196.0) {
+      if (dSq <= 100.0) {
         if (brain.audioCooldown <= 0) {
           brain.audioCooldown = 9.0;
           _audioPos.set(nx, ny + 1.3, nz);
           audio?.playAllyShushWhisper?.(_audioPos);
         }
         const radarMsg =
-          brain.id === 'eco:npc-ong-an-xin'
-            ? 'Ông Hành Khất (thì thào): Cậu Chí nép vào bóng tối mau! Đèn tuần đinh đang quét tới đầu ngã ba kìa!'
-            : `${brain.speaker} (thì thào): Chú Chí cúi thấp xuống [C]! Ánh đèn tuần đinh đang rọi tới kìa!`;
-        brainCtx?.onWhisper?.(radarMsg, 'ally', `outcast-radar-${brain.id || idx}`, 9.0);
+          brain._radarMsg ??
+          (brain._radarMsg =
+            brain.id === 'eco:npc-ong-an-xin'
+              ? 'Ông Hành Khất (thì thào): Cậu Chí nép vào bóng tối mau! Đèn tuần đinh đang quét tới đầu ngã ba kìa!'
+              : `${brain.speaker} (thì thào): Chú Chí cúi thấp xuống [C]! Ánh đèn tuần đinh đang rọi tới kìa!`);
+        const radarKey =
+          brain._radarKey ?? (brain._radarKey = `outcast-radar-${brain.id || idx}`);
+        brainCtx?.onWhisper?.(radarMsg, 'ally', radarKey, 9.0, brain.voicePos);
       }
     } else {
       const wpStep = stepHumanWaypointRoutine(
@@ -1595,8 +1783,8 @@ export function updateNpcBrainAndGestures(
   // 6. GRIEVING_ELDER (Lão Hạc — Cậu Vàng Petting + Rice Yard Round + Watchman Warning)
   // ===========================================================================
   else if (arch === 'GRIEVING_ELDER') {
-    const nearW = hasActiveCtx ? findNearestWatchmanTo(brainCtx.watchmenAgents, nx, nz) : null;
-    if (nearW && nearW.distSq <= 441.0 && dSq <= 169.0) {
+    const nearW = hasActiveCtx && dSq <= 100.0 ? findNearestWatchmanTo(brain, brainCtx.watchmenAgents, nx, nz) : null;
+    if (nearW && nearW.distSq <= 441.0) {
       const wpStep = stepHumanWaypointRoutine(
         rn,
         brain,
@@ -1624,7 +1812,8 @@ export function updateNpcBrainAndGestures(
         'Lão Hạc (thì thào): Suỵt... Anh Chí hạ đèn [F] nép sau đống rơm mau, tuần đinh đang tuần qua ngõ Xóm Đông!',
         'ally',
         'shush-lao-hac',
-        9.0
+        9.0,
+        brain.voicePos
       );
     } else {
       const distToCvSq = (nx - 49.2) * (nx - 49.2) + (nz - 31.8) * (nz - 31.8);
@@ -1681,7 +1870,7 @@ export function updateNpcBrainAndGestures(
       !isStrollingScholar &&
       hasActiveCtx &&
       dSq <= 72.25 &&
-      checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq)
+      evalPlayerLoS()
     ) {
       const wpStep = stepHumanWaypointRoutine(
         rn,
@@ -1704,7 +1893,8 @@ export function updateNpcBrainAndGestures(
         'Ông Từ Giữ Đình (chắp tay khẽ khàng): Mô Phật... Chốn cửa Đình sương khuya thanh tịnh, xin anh Chí bước nhẹ chân qua bóng tối...',
         'neutral',
         'temple-bow-ong-tu',
-        12.0
+        12.0,
+        brain.voicePos
       );
     } else {
       const wpStep = stepHumanWaypointRoutine(
@@ -1746,7 +1936,7 @@ export function updateNpcBrainAndGestures(
     const yawToPlayer = Math.atan2(dx, dz);
     const hasLos =
       hasActiveCtx && dSq <= 81.0
-        ? checkNpcToPlayerLoS(registry, nx, ny, nz, eyeX, eyeY, eyeZ, dSq)
+        ? evalPlayerLoS()
         : false;
     const recklessApproach =
       hasActiveCtx &&
@@ -1767,7 +1957,8 @@ export function updateNpcBrainAndGestures(
         'Bà Ba Bá Kiến (giật mình kêu thất thanh): Ấy chết! Cụ lớn ơi, thằng Chí Phèo rọi đèn xông vào tận sân buồng trong đây này!',
         'danger',
         'ba-ba-alarm',
-        8.5
+        8.5,
+        brain.voicePos
       );
     }
 
@@ -1817,7 +2008,8 @@ export function updateNpcBrainAndGestures(
             'Bà Ba Bá Kiến (khép tà áo lụa, giọng khẽ run): Ấy anh Chí... hạ đèn xuống đi khẽ chứ, Cụ lớn đang ngủ mê bên bàn đèn trong kia kìa...',
             'neutral',
             'ba-ba-whisper',
-            10.5
+            10.5,
+            brain.voicePos
           );
         }
       } else if (wpStep.lookX !== null) {
@@ -1847,7 +2039,7 @@ export function updateNpcBrainAndGestures(
     lookWorldTargetY = eyeY - (late && targetGesture === 'WEARY_HEART' ? 0.42 : 0);
     candWorldX = nx;
     candWorldZ = nz;
-    desiredBodyYaw = Math.atan2(dx, dz);
+    desiredBodyYaw = dampAngle(holder.rotation.y, Math.atan2(dx, dz), 5.2, safeDt);
   }
 
   // Execute world-space ground/wall/door/water displacement for all non-watchman NPCs
@@ -1860,7 +2052,8 @@ export function updateNpcBrainAndGestures(
       candWorldZ,
       desiredBodyYaw,
       safeDt,
-      registry
+      registry,
+      mobileMode
     );
     movedMeters = stepRes.movedMeters;
     if (usedWaypointStepper && brain.dwellTimer <= 0 && !courtesyNear) {
@@ -1895,8 +2088,8 @@ export function updateNpcBrainAndGestures(
     if (brain.gaitBlend < 0.003 && wantGait === 0) brain.gaitBlend = 0;
   }
 
-  // Smooth upper-body procedural channels
-  const blendSmooth = 1.0 - Math.exp(-safeDt * 6.5);
+  // Smooth upper-body procedural channels (organic ease with zero gesture-switch snap!)
+  const blendSmooth = 1.0 - Math.exp(-safeDt * 4.6);
   if (targetGesture !== 'NONE') {
     brain.gestureName = targetGesture;
   } else if (brain.blend < 0.015) {
@@ -1906,7 +2099,7 @@ export function updateNpcBrainAndGestures(
   brain.blend += (targetBlend - brain.blend) * blendSmooth;
   brain.spinePitch += (targetSpinePitch - brain.spinePitch) * blendSmooth;
   brain.chestYaw += (targetChestYaw - brain.chestYaw) * blendSmooth;
-  brain.chestRoll += (targetChestRoll - brain.chestRoll) * (1.0 - Math.exp(-safeDt * 14.0));
+  brain.chestRoll += (targetChestRoll - brain.chestRoll) * (1.0 - Math.exp(-safeDt * 9.5));
 
   // Resolve anatomical local head/neck target angles
   if (lookWorldTargetX !== null && lookWorldTargetZ !== null) {
@@ -1935,7 +2128,7 @@ export function updateNpcBrainAndGestures(
     brain.headTargetPitch = 0.0;
   }
 
-  const headSmooth = 1.0 - Math.exp(-safeDt * 5.4);
+  const headSmooth = 1.0 - Math.exp(-safeDt * 4.4);
   rn.curYaw += (brain.headTargetYaw - rn.curYaw) * headSmooth;
   rn.curPitch += (brain.headTargetPitch - rn.curPitch) * headSmooth;
   if (Math.abs(rn.curYaw) < 0.0006 && Math.abs(brain.headTargetYaw) < 0.0006) rn.curYaw = 0;
@@ -1947,39 +2140,69 @@ export function updateNpcBrainAndGestures(
   }
 
   // ===========================================================================
-  // APPLY 20-JOINT BIOMECHANICAL GAIT + PROCEDURAL UPPER-BODY GESTURES (`0.000°` DRIFT!)
+  // APPLY 20-JOINT ORGANIC BIOMECHANICAL GAIT + FLUID SPRING-DAMPED GESTURES (`0.000°` DRIFT!)
   // ===========================================================================
   const bones = rn.bones;
   const base = rn.gestureBaseQuats;
   if (!bones || !base || !rn.gestureQuatsCaptured) return;
+
+  const pose = brain.pose;
+  const seed = brain.phaseSeed || idx * 1.37;
+  const w = brain.blend;
+  const gName = brain.gestureName;
+  if (gName !== pose.lastGesture) {
+    pose.lastGesture = gName;
+    pose.gestureTime = 0;
+  } else {
+    pose.gestureTime += safeDt;
+  }
 
   let modifiedAny = false;
   const gaitAmp = !rn.isWatchman ? brain.gaitBlend : 0;
   const pL = brain.stridePhase;
   const pR = pL + Math.PI;
   const sinPL = Math.sin(pL);
+  const cosPL = Math.cos(pL);
 
-  // 0. Biomechanical Lower-Body Human Gait (`Hips`, `ThighL/R`, `ShinL/R`, `FootL/R` + CoM dip)
-  if (gaitAmp > 0.004) {
-    // Subtle pelvic yaw & lateral stance weight-transfer roll
-    const pelvicYaw = sinPL * 0.05 * gaitAmp;
-    const pelvicRoll = -sinPL * 0.024 * gaitAmp;
-    if (applyBoneEulerOffset(bones.hips, base.hips, 0, pelvicYaw, pelvicRoll)) {
+  // Layer 1: Continuous Living Idle (Organic Thoracic Breathing + Standing Weight Shift + Micro-Life)
+  const isStressed =
+    brain.state === 'CHASE_PURSUIT' ||
+    brain.state === 'COMPOUND_ALARM' ||
+    brain.state === 'PANIC_ALARM' ||
+    brain.state === 'STARTLED_RECOIL' ||
+    brain.state === 'COY_RECOIL_ALARM';
+  const breathRate = isStressed ? 2.85 : 1.48;
+  const breathAmp = isStressed ? 0.026 : 0.015;
+  const breath = Math.sin(elapsed * breathRate + seed) * 0.72 + Math.sin(elapsed * breathRate * 0.5 + seed * 1.4) * 0.28;
+  const idleFactor = 1.0 - clamp(gaitAmp * 1.6, 0, 1);
+  const microLife = organicWave(elapsed * 0.55, seed);
+  const slowSway = organicWave(elapsed * 0.34, seed + 2.1);
+
+  // Subtle standing pelvic weight shift (left foot <-> right foot) so idle characters feel alive, not waxed
+  const targetHipsRoll = gaitAmp > 0.004 ? -sinPL * 0.026 * gaitAmp : slowSway * 0.022 * idleFactor;
+  const targetHipsYaw = gaitAmp > 0.004 ? sinPL * 0.056 * gaitAmp : microLife * 0.024 * idleFactor;
+  pose.hipsRoll = dampScalar(pose.hipsRoll, targetHipsRoll, 5.2, safeDt);
+  pose.hipsYaw = dampScalar(pose.hipsYaw, targetHipsYaw, 5.2, safeDt);
+
+  // 0. Biomechanical Lower-Body Human Gait (`Hips`, `ThighL/R`, `ShinL/R`, `FootL/R` + CoM spring)
+  if (Math.abs(pose.hipsYaw) > 0.0006 || Math.abs(pose.hipsRoll) > 0.0006) {
+    if (applyBoneEulerOffset(bones.hips, base.hips, breath * 0.006 * idleFactor, pose.hipsYaw, pose.hipsRoll)) {
       modifiedAny = true;
     }
-
-    // Double-frequency vertical CoM dip keeping planted foot grounded on brick/earth
+  }
+  if (gaitAmp > 0.004) {
+    // Double-frequency vertical CoM spring keeping planted foot grounded on brick/earth
     if (rn.rigWrapper && brain.baseWrapperYCaptured) {
-      rn.rigWrapper.position.y = brain.baseWrapperY - Math.abs(sinPL) * 0.018 * gaitAmp;
+      rn.rigWrapper.position.y = brain.baseWrapperY - Math.abs(sinPL) * 0.020 * gaitAmp;
       brain.hasWrapperDip = true;
     }
 
     // Left Leg (`pL`)
     const thighAngL = sinPL * 0.29 * gaitAmp;
     const kneeFlexL =
-      (Math.max(0, Math.cos(pL)) * 0.48 + Math.max(0, -sinPL) * 0.09) * gaitAmp;
+      (Math.max(0, cosPL) * 0.50 + Math.max(0, -sinPL) * 0.10) * gaitAmp;
     const shinAngL = thighAngL - kneeFlexL;
-    const toeLiftL = (sinPL * 0.15 - Math.max(0, -sinPL) * 0.14) * gaitAmp;
+    const toeLiftL = (sinPL * 0.16 - Math.max(0, -sinPL) * 0.14) * gaitAmp;
     if (
       aimLegInHipsSpace(
         bones.thighL,
@@ -2007,9 +2230,9 @@ export function updateNpcBrainAndGestures(
     const sinPR = -sinPL;
     const thighAngR = sinPR * 0.29 * gaitAmp;
     const kneeFlexR =
-      (Math.max(0, Math.cos(pR)) * 0.48 + Math.max(0, -sinPR) * 0.09) * gaitAmp;
+      (Math.max(0, Math.cos(pR)) * 0.50 + Math.max(0, -sinPR) * 0.10) * gaitAmp;
     const shinAngR = thighAngR - kneeFlexR;
-    const toeLiftR = (sinPR * 0.15 - Math.max(0, -sinPR) * 0.14) * gaitAmp;
+    const toeLiftR = (sinPR * 0.16 - Math.max(0, -sinPR) * 0.14) * gaitAmp;
     if (
       aimLegInHipsSpace(
         bones.thighR,
@@ -2034,17 +2257,428 @@ export function updateNpcBrainAndGestures(
     }
   }
 
-  // 1. Spine & Counter-Rotating Chest posture
-  const gaitCounterYaw = -sinPL * 0.052 * gaitAmp;
-  const effChestYaw = brain.chestYaw + gaitCounterYaw;
-  const effSpinePitch = brain.spinePitch + gaitAmp * 0.035;
+  // Layer 2: Compute Expressive Target Upper-Body Pose (Zero Allocation -> `_poseTarget`)
+  const t = _poseTarget;
+  t.uRx = -0.25; t.uRy = -0.94; t.uRz = 0.08;
+  t.fRx = -0.18; t.fRy = -0.89; t.fRz = 0.22;
+  t.wR = 0;
+  t.handRx = 0; t.handRy = 0; t.handRz = 0;
+  t.levelR = 0;
+  t.shRx = breath * 0.012; t.shRy = 0; t.shRz = -breath * 0.014;
+
+  t.uLx = 0.25; t.uLy = -0.94; t.uLz = 0.08;
+  t.fLx = 0.18; t.fLy = -0.89; t.fLz = 0.22;
+  t.wL = 0;
+  t.handLx = 0; t.handLy = 0; t.handLz = 0;
+  t.shLx = breath * 0.012; t.shLy = 0; t.shLz = breath * 0.014;
+
+  t.headRoll = slowSway * 0.032 * idleFactor;
+  t.headNod = breath * 0.014;
+  t.headTurn = microLife * 0.028 * idleFactor;
+  t.extraSpinePitch = -breath * breathAmp;
+  t.extraChestYaw = -pose.hipsYaw * 0.45;
+  t.extraChestRoll = -pose.hipsRoll * 0.55;
+  t.upperRate = 5.2;
+  t.foreRate = 4.1;
+  t.wristRate = 3.6;
+  t.weightRate = 4.2;
+
+  const hasGesture = w > 0.004 && gName !== 'NONE' && gName !== 'HUMAN_STRIDE';
+  if (hasGesture) {
+    if (gName === 'CLASP_BACK') {
+      // Natural dignified hands-behind-lower-back (elbows softly tucked close to ribs, NOT flared behind!)
+      const sway = sinPL * 0.05 * gaitAmp + slowSway * 0.03;
+      t.uRx = -0.22; t.uRy = -0.91; t.uRz = -0.32 + sway;
+      t.fRx = 0.78; t.fRy = -0.34 + breath * 0.04; t.fRz = -0.40;
+      t.wR = w;
+      t.shRx = 0.02; t.shRy = 0.05; t.shRz = -0.02;
+
+      t.uLx = 0.22; t.uLy = -0.91; t.uLz = -0.32 - sway;
+      t.fLx = -0.78; t.fLy = -0.34 + breath * 0.04; t.fLz = -0.40;
+      t.wL = w;
+      t.shLx = 0.02; t.shLy = -0.05; t.shLz = 0.02;
+
+      t.extraSpinePitch += -0.02;
+      t.headRoll += slowSway * 0.025;
+      t.upperRate = 4.5;
+      t.foreRate = 3.6;
+    } else if (gName === 'POINT_AUTHORITY') {
+      // Dramatic film-style 3-beat commanding accusation: organic elbow bend, emphatic downward jab,
+      // delayed wrist flick, shoulder thrust, stern head nod & torso lean (never rigid broomstick!)
+      const beat = expressiveBeat(elapsed, 2.35, seed, 2.1);
+      const beatLag = expressiveBeat(elapsed - 0.13, 2.35, seed, 1.8);
+      const sweep = Math.sin(elapsed * 1.15 + seed) * 0.09;
+
+      t.uRx = -0.24 + sweep * 0.5;
+      t.uRy = -0.14 + beat * 0.18 + breath * 0.04;
+      t.uRz = 0.94 + beat * 0.05;
+      // Soft natural elbow curvature with emphatic pointing arc
+      t.fRx = -0.04 + sweep;
+      t.fRy = 0.16 - beatLag * 0.16 + breath * 0.05;
+      t.fRz = 0.96;
+      t.wR = w;
+      t.handRx = -0.12 + beatLag * 0.26;
+      t.handRy = sweep * 0.45;
+      t.handRz = -0.06;
+      t.shRx = -0.04; t.shRy = -0.11 - beat * 0.04; t.shRz = 0.09 + beat * 0.04;
+
+      // Left arm rests poised behind lower back, shifting with breathing & torso drive
+      t.uLx = 0.22; t.uLy = -0.91; t.uLz = -0.30;
+      t.fLx = -0.76; t.fLy = -0.34 + breath * 0.04; t.fLz = -0.40;
+      t.wL = w * 0.88;
+      t.shLx = 0.02; t.shLy = -0.05; t.shLz = 0.02;
+
+      t.extraSpinePitch += 0.03 + beat * 0.045;
+      t.extraChestYaw += -0.07 - beat * 0.055 + sweep * 0.35;
+      t.extraChestRoll += 0.025 + beat * 0.02;
+      t.headNod += beatLag * 0.085;
+      t.headRoll += -0.045 + sweep * 0.25;
+      t.upperRate = 6.2;
+      t.foreRate = 5.0;
+      t.wristRate = 4.4;
+    } else if (gName === 'DEFENSIVE_WAVE') {
+      const waveA = organicWave(elapsed * 4.2, seed);
+      const waveB = organicWave(elapsed * 4.2 - 0.18, seed + 1.2);
+      const armWeight = brain.hasYokePole ? w * 0.14 : w;
+
+      t.uLx = 0.26; t.uLy = -0.52 + waveA * 0.06; t.uLz = 0.80;
+      t.fLx = -0.14 + waveB * 0.22; t.fLy = 0.72 + waveA * 0.10; t.fLz = 0.62;
+      t.wL = armWeight;
+      t.handLx = -0.18 + waveB * 0.24; t.handLz = 0.12;
+      t.shLx = -0.05; t.shLy = 0.08; t.shLz = -0.08;
+
+      t.uRx = -0.26; t.uRy = -0.52 - waveA * 0.06; t.uRz = 0.80;
+      t.fRx = 0.14 - waveB * 0.22; t.fRy = 0.72 - waveA * 0.10; t.fRz = 0.62;
+      t.wR = armWeight;
+      t.handRx = -0.18 - waveB * 0.24; t.handRz = -0.12;
+      t.shRx = -0.05; t.shRy = -0.08; t.shRz = 0.08;
+
+      t.extraSpinePitch += 0.05;
+      t.headRoll += waveA * 0.055;
+      t.upperRate = 6.4;
+      t.foreRate = 5.4;
+    } else if (gName === 'PANIC_HANDS_UP') {
+      const flailA = organicWave(elapsed * 6.0, seed);
+      const flailB = organicWave(elapsed * 6.0 - 0.16, seed + 0.8);
+      const armWeight = brain.hasYokePole ? w * 0.14 : w;
+
+      t.uLx = 0.30; t.uLy = 0.08 + flailA * 0.08; t.uLz = 0.92;
+      t.fLx = 0.10 + flailB * 0.18; t.fLy = 0.88; t.fLz = 0.42;
+      t.wL = armWeight;
+      t.handLx = -0.22 + flailB * 0.22;
+      t.shLx = -0.06; t.shLy = 0.09; t.shLz = -0.11;
+
+      t.uRx = -0.30; t.uRy = 0.08 - flailA * 0.08; t.uRz = 0.92;
+      t.fRx = -0.10 - flailB * 0.18; t.fRy = 0.88; t.fRz = 0.42;
+      t.wR = armWeight;
+      t.handRx = -0.22 - flailB * 0.22;
+      t.shRx = -0.06; t.shRy = -0.09; t.shRz = 0.11;
+
+      t.headRoll += flailA * 0.065;
+      t.upperRate = 7.2;
+      t.foreRate = 5.8;
+    } else if (gName === 'SHUSH_LIPS') {
+      // Hushed conspiratorial warning: right hand softly held near lips with breathing rise,
+      // left hand extends gracefully downward-forward with gentle "stay low / hush" calming wave
+      const hushPulse = expressiveBeat(elapsed, 1.95, seed, 1.7);
+      const hushLag = expressiveBeat(elapsed - 0.14, 1.95, seed, 1.6);
+
+      t.uRx = -0.18; t.uRy = -0.34 + breath * 0.04; t.uRz = 0.92;
+      t.fRx = 0.56; t.fRy = 0.78 + breath * 0.05; t.fRz = -0.16;
+      t.wR = w;
+      t.handRx = 0.08 + breath * 0.08; t.handRy = -0.14; t.handRz = 0.06;
+      t.shRx = -0.03; t.shRy = -0.09; t.shRz = 0.07;
+
+      t.uLx = 0.26; t.uLy = -0.68 - hushPulse * 0.06; t.uLz = 0.68;
+      t.fLx = 0.10 + slowSway * 0.05; t.fLy = -0.14 - hushLag * 0.16; t.fLz = 0.95;
+      t.wL = w * 0.82;
+      t.handLx = 0.22 + hushLag * 0.24; t.handRy = 0.10;
+      t.shLx = -0.02; t.shLy = 0.06; t.shLz = -0.04;
+
+      t.extraSpinePitch += 0.05 + hushPulse * 0.025;
+      t.extraChestYaw += -0.05 + slowSway * 0.04;
+      t.headRoll += 0.055 + slowSway * 0.04;
+      t.upperRate = 4.8;
+      t.foreRate = 3.9;
+    } else if (gName === 'BECKON_WAVE') {
+      // Organic asymmetric double-curl beckon (inviting curl -> brief watchful pause),
+      // with soft counter-balance in left arm and encouraging forward torso & head nod!
+      const cycle = (elapsed * 2.15 + seed) % (Math.PI * 2);
+      const curl = cycle < Math.PI * 1.45 ? Math.sin(cycle * (2.0 / 1.45)) : -0.15;
+      const cycleLag = Math.max(0, cycle - 0.28);
+      const curlLag = cycleLag < Math.PI * 1.45 ? Math.sin(cycleLag * (2.0 / 1.45)) : -0.15;
+
+      t.uRx = -0.24; t.uRy = -0.52 + curl * 0.06; t.uRz = 0.82;
+      t.fRx = 0.14 + curl * 0.08; t.fRy = 0.50 + curl * 0.24; t.fRz = 0.80 - curl * 0.18;
+      t.wR = w;
+      t.handRx = 0.12 + curlLag * 0.34;
+      t.handRy = -0.10;
+      t.handRz = 0.08 * curlLag;
+      t.shRx = -0.03; t.shRy = -0.08; t.shRz = 0.06 + curl * 0.03;
+
+      // Left arm poised gently forward-inward in natural counter-balance (no stiff wooden hanging arm!)
+      t.uLx = 0.24; t.uLy = -0.84; t.uLz = 0.44 + slowSway * 0.06;
+      t.fLx = -0.28; t.fLy = -0.44 + breath * 0.05; t.fLz = 0.84;
+      t.wL = w * 0.58;
+      t.handLx = 0.08; t.handRy = 0.08;
+      t.shLx = -0.01; t.shLy = 0.04; t.shLz = -0.02;
+
+      t.extraSpinePitch += 0.045 + Math.max(0, curl) * 0.025;
+      t.extraChestYaw += -0.05 + curl * 0.035;
+      t.headNod += Math.max(0, curlLag) * 0.055;
+      t.headRoll += 0.045 + slowSway * 0.03;
+      t.upperRate = 5.4;
+      t.foreRate = 4.4;
+      t.wristRate = 4.0;
+    } else if (gName === 'SCHOLAR_THINK') {
+      const ponder = organicWave(elapsed * 0.85, seed);
+      t.uLx = 0.22; t.uLy = -0.90; t.uLz = -0.32;
+      t.fLx = -0.78; t.fLy = -0.34 + breath * 0.04; t.fLz = -0.40;
+      t.wL = w;
+      t.shLx = 0.02; t.shLy = -0.05; t.shLz = 0.02;
+
+      t.uRx = -0.18; t.uRy = -0.66 + ponder * 0.04; t.uRz = 0.72;
+      t.fRx = 0.60; t.fRy = 0.58 + breath * 0.05; t.fRz = 0.52;
+      t.wR = w * 0.88;
+      t.handRx = 0.14 + ponder * 0.08; t.handRy = -0.12;
+      t.shRx = -0.02; t.shRy = -0.06; t.shRz = 0.04;
+
+      t.headRoll += 0.055 + ponder * 0.035;
+      t.headNod += 0.04 + ponder * 0.03;
+      t.upperRate = 4.2;
+      t.foreRate = 3.4;
+    } else if (gName === 'FOLD_ARMS_SHIVER') {
+      const shiver = organicWave(elapsed * 5.2, seed) * 0.04;
+      t.uRx = -0.12; t.uRy = -0.78; t.uRz = 0.62;
+      t.fRx = 0.86; t.fRy = 0.34 + shiver + breath * 0.04; t.fRz = 0.36;
+      t.wR = w;
+      t.shRx = 0.04; t.shRy = -0.08; t.shRz = 0.06;
+
+      t.uLx = 0.12; t.uLy = -0.78; t.uLz = 0.62;
+      t.fLx = -0.86; t.fLy = 0.28 - shiver + breath * 0.04; t.fLz = 0.40;
+      t.wL = w;
+      t.shLx = 0.04; t.shLy = 0.08; t.shLz = -0.06;
+
+      t.headRoll += slowSway * 0.045;
+      t.extraSpinePitch += 0.04;
+    } else if (gName === 'STOOP_PET') {
+      const pet = Math.sin(elapsed * 2.8 + seed);
+      const petLag = Math.sin(elapsed * 2.8 + seed - 0.32);
+      t.uRx = -0.16; t.uRy = -0.56 + pet * 0.04; t.uRz = 0.80;
+      t.fRx = 0.06; t.fRy = -0.36 + pet * 0.14; t.fRz = 0.90;
+      t.wR = w;
+      t.handRx = 0.18 + petLag * 0.22;
+      t.shRx = 0.04; t.shRy = -0.07;
+
+      t.uLx = 0.22; t.uLy = -0.88; t.uLz = 0.38;
+      t.fLx = -0.18; t.fLy = -0.68; t.fLz = 0.68;
+      t.wL = w * 0.52;
+      t.headRoll += 0.06;
+    } else if (gName === 'WEARY_HEART') {
+      const sigh = Math.sin(elapsed * 1.15 + seed);
+      t.uRx = -0.18; t.uRy = -0.74; t.uRz = 0.66;
+      t.fRx = 0.66; t.fRy = 0.56 + sigh * 0.05; t.fRz = 0.46;
+      t.wR = w;
+      t.handRx = 0.10 + sigh * 0.06;
+      t.shRx = 0.03; t.shRy = -0.06; t.shRz = 0.03;
+
+      t.uLx = 0.24; t.uLy = -0.88; t.uLz = 0.36;
+      t.fLx = -0.26; t.fLy = -0.58 + sigh * 0.04; t.fLz = 0.74;
+      t.wL = w * 0.55;
+
+      t.extraSpinePitch += 0.035 + sigh * 0.02;
+      t.headRoll += -0.055 + slowSway * 0.03;
+      t.headNod += 0.04 + sigh * 0.025;
+      t.upperRate = 4.0;
+      t.foreRate = 3.2;
+    } else if (gName === 'SILK_FAN_COY') {
+      // Aristocratic languid figure-8 silk fan flourish (soft wrist-led wave, relaxed elbow,
+      // graceful waist-poised left hand, subtle coy head tilt & gentle shoulder sway!)
+      const fPhase = elapsed * 2.55 + seed;
+      const fig8X = Math.sin(fPhase) * 0.14;
+      const fig8Y = Math.sin(fPhase * 2.0) * 0.07;
+      const wristLagX = Math.sin(fPhase - 0.52);
+      const wristLagY = Math.cos(fPhase - 0.52);
+
+      t.uRx = -0.20 + fig8X * 0.22;
+      t.uRy = -0.74 + breath * 0.03;
+      t.uRz = 0.64;
+      t.fRx = 0.48 + fig8X;
+      t.fRy = 0.62 + fig8Y + breath * 0.04;
+      t.fRz = 0.56;
+      t.wR = w;
+      t.handRx = wristLagY * 0.22;
+      t.handRy = 0.18 * w + wristLagX * 0.26;
+      t.handRz = wristLagX * 0.14;
+      t.shRx = -0.02; t.shRy = -0.05 + fig8X * 0.18; t.shRz = 0.04;
+
+      // Left hand gracefully poised across silk waistband, gently rising with breathing & stride
+      t.uLx = 0.22; t.uLy = -0.86; t.uLz = 0.42 + sinPL * 0.04 * gaitAmp;
+      t.fLx = -0.64; t.fLy = 0.14 + breath * 0.05; t.fLz = 0.74;
+      t.wL = w * 0.84;
+      t.handLx = 0.12; t.handLy = 0.14; t.handLz = -0.08;
+      t.shLx = -0.01; t.shLy = 0.04; t.shLz = -0.02;
+
+      t.extraChestYaw += 0.045 + slowSway * 0.045;
+      t.extraChestRoll += -0.025 + slowSway * 0.022;
+      t.headRoll += -0.075 + slowSway * 0.045;
+      t.headNod += -0.02 + breath * 0.018;
+      t.upperRate = 4.6;
+      t.foreRate = 3.8;
+      t.wristRate = 3.4;
+    } else if (gName === 'PRAYER_CLASP') {
+      const bowBreath = Math.sin(elapsed * 1.4 + seed);
+      t.uRx = -0.18; t.uRy = -0.76; t.uRz = 0.64;
+      t.fRx = 0.70; t.fRy = 0.54 + bowBreath * 0.04; t.fRz = 0.44;
+      t.wR = w;
+      t.shRx = 0.02; t.shRy = -0.06; t.shRz = 0.03;
+
+      t.uLx = 0.18; t.uLy = -0.76; t.uLz = 0.64;
+      t.fLx = -0.70; t.fLy = 0.54 + bowBreath * 0.04; t.fLz = 0.44;
+      t.wL = w;
+      t.shLx = 0.02; t.shLy = 0.06; t.shLz = -0.03;
+
+      t.extraSpinePitch += 0.03 + bowBreath * 0.018;
+      t.headNod += 0.04 + bowBreath * 0.02;
+      t.upperRate = 4.0;
+      t.foreRate = 3.4;
+    } else if (gName === 'LANTERN_SCAN') {
+      // Wide inquisitive lantern sweep: shoulder & torso lead smoothly, left arm holds bamboo staff ready!
+      const scanWave = Math.sin(elapsed * 1.65 + idx * 1.7);
+      const scanLag = Math.sin(elapsed * 1.65 + idx * 1.7 - 0.34);
+
+      t.uRx = -0.22 + scanWave * 0.16;
+      t.uRy = 0.14 + Math.cos(elapsed * 1.65 + idx * 1.7) * 0.06;
+      t.uRz = 0.94;
+      t.fRx = -0.08 + scanLag * 0.22;
+      t.fRy = 0.36 + breath * 0.05;
+      t.fRz = 0.90;
+      t.wR = w;
+      t.levelR = w * 0.94;
+      t.shRx = -0.04; t.shRy = -0.10 + scanWave * 0.06; t.shRz = 0.08;
+
+      // Left arm grips bamboo staff poised beside torso with gentle counter-balance
+      t.uLx = 0.24; t.uLy = -0.82; t.uLz = 0.46 - scanWave * 0.08;
+      t.fLx = 0.08; t.fLy = -0.16 + breath * 0.05; t.fLz = 0.95;
+      t.wL = w * 0.72;
+      t.shLx = -0.02; t.shLy = 0.05;
+
+      t.headRoll += scanWave * 0.045;
+      t.upperRate = 4.8;
+      t.foreRate = 3.8;
+    } else if (gName === 'CHASE_LEAN') {
+      // Dynamic sprint pursuit: lantern arm pumps with physical weight lag, left arm drives bamboo staff forward!
+      const runFreq = 7.4 * (rn.locoSpeedScale || 1.15);
+      const runS = Math.sin(elapsed * runFreq + idx);
+      const runLag = Math.sin(elapsed * runFreq + idx - 0.48);
+
+      t.uRx = -0.20 + runS * 0.07;
+      t.uRy = -0.06 + runLag * 0.10;
+      t.uRz = 0.96;
+      t.fRx = -0.06 + runLag * 0.08;
+      t.fRy = 0.24 + runLag * 0.12;
+      t.fRz = 0.94;
+      t.wR = w * 0.76;
+      t.levelR = w * 0.72;
+      t.shRx = -0.04; t.shRy = -0.09 + runS * 0.05; t.shRz = 0.07;
+
+      // Left arm pumping bamboo staff diagonally ready across stride!
+      t.uLx = 0.22 - runS * 0.06;
+      t.uLy = -0.62 - runS * 0.14;
+      t.uLz = 0.74 - runS * 0.10;
+      t.fLx = -0.10;
+      t.fLy = 0.14 - runLag * 0.16;
+      t.fLz = 0.96;
+      t.wL = w * 0.78;
+      t.shLx = -0.03; t.shLy = 0.08 - runS * 0.05; t.shLz = -0.05;
+
+      t.extraSpinePitch += 0.05 + Math.abs(runS) * 0.03;
+      t.extraChestYaw += -runS * 0.09;
+      t.extraChestRoll += runS * 0.035;
+      t.headRoll += -runS * 0.035;
+      t.upperRate = 7.2;
+      t.foreRate = 5.6;
+    }
+  } else if (gaitAmp > 0.04 && !brain.hasYokePole) {
+    // Layer 3: Natural Contralateral Pendulum Arm Swing with Elbow Lag (NOT wooden sticks!)
+    const swingW = gaitAmp * (1.0 - clamp(w * 3.5, 0, 1)) * 0.88;
+    if (swingW > 0.015) {
+      const lagPL = Math.sin(pL - 0.36); // Forearm trails upper arm swing by ~20° for natural human pendulum feel!
+      const armSwingR = sinPL * 0.28;
+      const foreSwingR = lagPL * 0.32;
+      const armSwingL = -armSwingR;
+      const foreSwingL = -foreSwingR;
+
+      t.uRx = -0.26; t.uRy = -0.94; t.uRz = armSwingR;
+      t.fRx = -0.20; t.fRy = -0.88; t.fRz = 0.20 + Math.max(0, foreSwingR) * 0.65 + foreSwingR * 0.18;
+      t.wR = swingW;
+      t.handRx = -lagPL * 0.14;
+      t.shRy = -armSwingR * 0.16;
+
+      t.uLx = 0.26; t.uLy = -0.94; t.uLz = armSwingL;
+      t.fLx = 0.20; t.fLy = -0.88; t.fLz = 0.20 + Math.max(0, foreSwingL) * 0.65 + foreSwingL * 0.18;
+      t.wL = swingW;
+      t.handLx = lagPL * 0.14;
+      t.shLy = -armSwingL * 0.16;
+
+      t.upperRate = 7.8;
+      t.foreRate = 6.2;
+      t.weightRate = 5.2;
+    }
+  }
+
+  // Smooth all pose channels continuously (upper arms lead -> forearms trail -> wrists follow through!)
+  // Factor shared exponential decay terms once (4 Math.exp calls instead of 27; mathematically identical).
+  const kUpper = 1.0 - Math.exp(-t.upperRate * safeDt);
+  const kFore = 1.0 - Math.exp(-t.foreRate * safeDt);
+  const kWrist = 1.0 - Math.exp(-t.wristRate * safeDt);
+  const kWeight = 1.0 - Math.exp(-t.weightRate * safeDt);
+
+  pose.uRx += (t.uRx - pose.uRx) * kUpper;
+  pose.uRy += (t.uRy - pose.uRy) * kUpper;
+  pose.uRz += (t.uRz - pose.uRz) * kUpper;
+  pose.fRx += (t.fRx - pose.fRx) * kFore;
+  pose.fRy += (t.fRy - pose.fRy) * kFore;
+  pose.fRz += (t.fRz - pose.fRz) * kFore;
+  pose.wR += (t.wR - pose.wR) * kWeight;
+  pose.levelR += (t.levelR - pose.levelR) * kWeight;
+  pose.handRx += (t.handRx - pose.handRx) * kWrist;
+  pose.handRy += (t.handRy - pose.handRy) * kWrist;
+  pose.handRz += (t.handRz - pose.handRz) * kWrist;
+  pose.shRx += (t.shRx - pose.shRx) * kUpper;
+  pose.shRy += (t.shRy - pose.shRy) * kUpper;
+  pose.shRz += (t.shRz - pose.shRz) * kUpper;
+
+  pose.uLx += (t.uLx - pose.uLx) * kUpper;
+  pose.uLy += (t.uLy - pose.uLy) * kUpper;
+  pose.uLz += (t.uLz - pose.uLz) * kUpper;
+  pose.fLx += (t.fLx - pose.fLx) * kFore;
+  pose.fLy += (t.fLy - pose.fLy) * kFore;
+  pose.fLz += (t.fLz - pose.fLz) * kFore;
+  pose.wL += (t.wL - pose.wL) * kWeight;
+  pose.handLx += (t.handLx - pose.handLx) * kWrist;
+  pose.handLy += (t.handLy - pose.handLy) * kWrist;
+  pose.handLz += (t.handLz - pose.handLz) * kWrist;
+  pose.shLx += (t.shLx - pose.shLx) * kUpper;
+  pose.shLy += (t.shLy - pose.shLy) * kUpper;
+  pose.shLz += (t.shLz - pose.shLz) * kUpper;
+
+  pose.headRoll = dampScalar(pose.headRoll, t.headRoll, 3.8, safeDt);
+  pose.headNod = dampScalar(pose.headNod, t.headNod, 4.4, safeDt);
+  pose.headTurn = dampScalar(pose.headTurn, t.headTurn, 3.4, safeDt);
+
+  // 1. Spine & Counter-Rotating Chest posture (breathing + expressive lean + gait counter-twist)
+  const gaitCounterYaw = -sinPL * 0.058 * gaitAmp;
+  const effChestYaw = brain.chestYaw + gaitCounterYaw + t.extraChestYaw;
+  const effSpinePitch = brain.spinePitch + gaitAmp * 0.036 + t.extraSpinePitch;
+  const effChestRoll = brain.chestRoll + t.extraChestRoll;
   if (
     applyBoneEulerOffset(
       bones.spine,
       base.spine,
-      effSpinePitch * 0.62,
-      effChestYaw * 0.35,
-      brain.chestRoll * 0.4
+      effSpinePitch * 0.58,
+      effChestYaw * 0.36,
+      effChestRoll * 0.42
     )
   ) {
     modifiedAny = true;
@@ -2053,539 +2687,127 @@ export function updateNpcBrainAndGestures(
     applyBoneEulerOffset(
       bones.chest,
       base.chest,
-      effSpinePitch * 0.38,
-      effChestYaw * 0.65,
-      brain.chestRoll * 0.6
+      effSpinePitch * 0.42,
+      effChestYaw * 0.64,
+      effChestRoll * 0.58
     )
   ) {
     modifiedAny = true;
   }
 
-  // 2. Neck & Head look-at
-  if (Math.abs(rn.curYaw) > 0.0008 || Math.abs(rn.curPitch) > 0.0008) {
-    if (applyBoneEulerOffset(bones.neck, base.neck, rn.curPitch * 0.35, rn.curYaw * 0.35, 0)) {
+  // 2. Neck & Head look-at + organic expressive head tilt/nod/micro-life
+  const effYaw = clamp(rn.curYaw + pose.headTurn, -maxYawCap, maxYawCap);
+  const effPitch = clamp(rn.curPitch + pose.headNod, -maxPitchCap, maxPitchCap);
+  const effRoll = clamp(pose.headRoll, -0.16, 0.16);
+  if (Math.abs(effYaw) > 0.0008 || Math.abs(effPitch) > 0.0008 || Math.abs(effRoll) > 0.0008) {
+    if (
+      applyBoneEulerOffset(bones.neck, base.neck, effPitch * 0.36, effYaw * 0.36, effRoll * 0.35)
+    ) {
       modifiedAny = true;
       rn.hasLookOffset = true;
     }
-    if (applyBoneEulerOffset(bones.head, base.head, rn.curPitch * 0.65, rn.curYaw * 0.65, 0)) {
+    if (
+      applyBoneEulerOffset(bones.head, base.head, effPitch * 0.64, effYaw * 0.64, effRoll * 0.65)
+    ) {
       modifiedAny = true;
       rn.hasLookOffset = true;
     }
   }
 
-  // 3. Procedural Dual-Arm Gestures in Chest Space (+ Contralateral Arm Swing while walking!)
-  const w = brain.blend;
-  const gName = brain.gestureName;
-  if (w > 0.004 && gName !== 'NONE' && gName !== 'HUMAN_STRIDE') {
-    if (gName === 'CLASP_BACK') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.14,
-          -0.82,
-          -0.55,
-          0.85,
-          -0.1,
-          -0.52,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.14,
-          -0.82,
-          -0.55,
-          -0.85,
-          -0.1,
-          -0.52,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'POINT_AUTHORITY') {
-      const jab = Math.sin(elapsed * 6.5) * 0.04;
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.15,
-          0.04 + jab,
-          0.98,
-          -0.08,
-          0.08 + jab,
-          0.99,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.14,
-          -0.82,
-          -0.55,
-          -0.85,
-          -0.1,
-          -0.52,
-          w * 0.85
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'DEFENSIVE_WAVE') {
-      const wave = Math.sin(elapsed * 11.5 + idx) * 0.24;
-      const armWeight = brain.hasYokePole ? w * 0.12 : w;
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.22,
-          -0.5,
-          0.83,
-          -0.16 + wave,
-          0.8,
-          0.58,
-          armWeight
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.22,
-          -0.5,
-          0.83,
-          0.16 - wave,
-          0.8,
-          0.58,
-          armWeight
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'PANIC_HANDS_UP') {
-      const flail = Math.sin(elapsed * 16.0 + idx) * 0.18;
-      const armWeight = brain.hasYokePole ? w * 0.12 : w;
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.28,
-          0.14,
-          0.95,
-          0.12 + flail,
-          0.92,
-          0.36,
-          armWeight
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.28,
-          0.14,
-          0.95,
-          -0.12 - flail,
-          0.92,
-          0.36,
-          armWeight
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'SHUSH_LIPS') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.12,
-          -0.25,
-          0.96,
-          0.58,
-          0.78,
-          -0.22,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.22,
-          -0.68,
-          0.7,
-          0.08,
-          -0.18 + Math.sin(elapsed * 5.0) * 0.12,
-          0.98,
-          w * 0.72
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'BECKON_WAVE') {
-      const beckon = Math.sin(elapsed * 6.4 + idx);
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.2,
-          -0.54,
-          0.82,
-          0.12,
-          0.48 + beckon * 0.24,
-          0.84 - beckon * 0.12,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        bones.handR &&
-        base.handR &&
-        applyBoneEulerOffset(bones.handR, base.handR, beckon * 0.32, 0, 0)
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'SCHOLAR_THINK') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.14,
-          -0.82,
-          -0.55,
-          -0.85,
-          -0.1,
-          -0.52,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.16,
-          -0.68,
-          0.71,
-          0.62,
-          0.56,
-          0.54,
-          w * 0.85
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'FOLD_ARMS_SHIVER') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.08,
-          -0.78,
-          0.62,
-          0.88,
-          0.34,
-          0.33,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.08,
-          -0.78,
-          0.62,
-          -0.88,
-          0.28,
-          0.38,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'STOOP_PET') {
-      const petBob = Math.sin(elapsed * 3.6) * 0.14;
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.12,
-          -0.56,
-          0.82,
-          0.04,
-          -0.38 + petBob,
-          0.92,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'WEARY_HEART') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.14,
-          -0.72,
-          0.68,
-          0.68,
-          0.58,
-          0.45,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'SILK_FAN_COY') {
-      const fanFlutter = Math.sin(elapsed * 3.8 + idx) * 0.08;
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.16,
-          -0.64,
-          0.74,
-          0.54,
-          0.72 + fanFlutter,
-          0.42,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        bones.handR &&
-        base.handR &&
-        applyBoneEulerOffset(bones.handR, base.handR, fanFlutter * 1.4, 0.16 * w, 0)
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.16,
-          -0.84,
-          0.52,
-          -0.66,
-          0.22,
-          0.71,
-          w * 0.78
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'PRAYER_CLASP') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.14,
-          -0.74,
-          0.66,
-          0.72,
-          0.56,
-          0.41,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.14,
-          -0.74,
-          0.66,
-          -0.72,
-          0.56,
-          0.41,
-          w
-        )
-      ) {
-        modifiedAny = true;
-      }
-    } else if (gName === 'LANTERN_SCAN') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.18,
-          0.22,
-          0.96,
-          -0.06,
-          0.42,
-          0.9,
-          w
-        )
-      ) {
-        modifiedAny = true;
+  // 3. Apply Smoothly Damped Right & Left Arms + Clavicles + Wrist Follow-Through
+  const easeWR = smooth01(pose.wR);
+  if (easeWR > 0.003) {
+    if (
+      aimArmInChestSpace(
+        bones.shoulderR,
+        bones.upperArmR,
+        base.upperArmR,
+        bones.foreArmR,
+        base.foreArmR,
+        pose.uRx,
+        pose.uRy,
+        pose.uRz,
+        pose.fRx,
+        pose.fRy,
+        pose.fRz,
+        easeWR,
+        base.shoulderR,
+        pose.shRx,
+        pose.shRy,
+        pose.shRz
+      )
+    ) {
+      modifiedAny = true;
+      if (pose.levelR > 0.01) {
         levelHandInChestSpace(
           bones.shoulderR,
           base.upperArmR,
           base.foreArmR,
           bones.handR,
           base.handR,
-          w * 0.92
+          smooth01(pose.levelR)
         );
-      }
-    } else if (gName === 'CHASE_LEAN') {
-      if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.18,
-          -0.16,
-          0.97,
-          -0.06,
-          0.18,
-          0.98,
-          w * 0.65
+      } else if (
+        bones.handR &&
+        base.handR &&
+        applyBoneEulerOffset(
+          bones.handR,
+          base.handR,
+          pose.handRx * easeWR,
+          pose.handRy * easeWR,
+          pose.handRz * easeWR
         )
       ) {
         modifiedAny = true;
-        levelHandInChestSpace(
-          bones.shoulderR,
-          base.upperArmR,
-          base.foreArmR,
-          bones.handR,
-          base.handR,
-          w * 0.6
-        );
       }
     }
-  } else if (gaitAmp > 0.04 && !brain.hasYokePole) {
-    // Contralateral natural arm swing while walking free-handed (Right arm swings forward with Left leg)
-    const swingW = gaitAmp * (1.0 - clamp(w * 4.0, 0, 1)) * 0.85;
-    if (swingW > 0.02) {
-      const armSwingR = sinPL * 0.25;
-      const armSwingL = -armSwingR;
+  } else if (bones.shoulderR && base.shoulderR && Math.abs(pose.shRz) > 0.0006) {
+    // Subtle breathing rise even when arm is resting on GLB idle
+    if (applyBoneEulerOffset(bones.shoulderR, base.shoulderR, pose.shRx, 0, pose.shRz)) {
+      modifiedAny = true;
+    }
+  }
+
+  const easeWL = smooth01(pose.wL);
+  if (easeWL > 0.003) {
+    if (
+      aimArmInChestSpace(
+        bones.shoulderL,
+        bones.upperArmL,
+        base.upperArmL,
+        bones.foreArmL,
+        base.foreArmL,
+        pose.uLx,
+        pose.uLy,
+        pose.uLz,
+        pose.fLx,
+        pose.fLy,
+        pose.fLz,
+        easeWL,
+        base.shoulderL,
+        pose.shLx,
+        pose.shLy,
+        pose.shLz
+      )
+    ) {
+      modifiedAny = true;
       if (
-        aimArmInChestSpace(
-          bones.shoulderR,
-          bones.upperArmR,
-          base.upperArmR,
-          bones.foreArmR,
-          base.foreArmR,
-          -0.28,
-          -0.94,
-          armSwingR,
-          -0.22,
-          -0.9,
-          0.18 + Math.max(0, armSwingR) * 0.55,
-          swingW
+        bones.handL &&
+        base.handL &&
+        applyBoneEulerOffset(
+          bones.handL,
+          base.handL,
+          pose.handLx * easeWL,
+          pose.handLy * easeWL,
+          pose.handLz * easeWL
         )
       ) {
         modifiedAny = true;
       }
-      if (
-        aimArmInChestSpace(
-          bones.shoulderL,
-          bones.upperArmL,
-          base.upperArmL,
-          bones.foreArmL,
-          base.foreArmL,
-          0.28,
-          -0.94,
-          armSwingL,
-          0.22,
-          -0.9,
-          0.18 + Math.max(0, armSwingL) * 0.55,
-          swingW
-        )
-      ) {
-        modifiedAny = true;
-      }
+    }
+  } else if (bones.shoulderL && base.shoulderL && Math.abs(pose.shLz) > 0.0006) {
+    if (applyBoneEulerOffset(bones.shoulderL, base.shoulderL, pose.shLx, 0, pose.shLz)) {
+      modifiedAny = true;
     }
   }
 
