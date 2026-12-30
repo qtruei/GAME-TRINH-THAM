@@ -100,18 +100,28 @@ test('Signed Access JWT requires the pinned mailbox, correct audience and valid 
     assert.equal(String(url),env.ACCESS_ISSUER+'/cdn-cgi/access/certs');
     return Response.json({keys:[key]});
   });
-  async function access(email,aud=env.ACCESS_AUD,exp='5m'){
+  async function access(email,aud=env.ACCESS_AUD,exp='5m',path='/admin'){
     const token=await new SignJWT({email}).setProtectedHeader({alg:'RS256',kid:'qa'})
       .setSubject('qa').setIssuer(env.ACCESS_ISSUER).setAudience(aud).setExpirationTime(exp).sign(privateKey);
-    const req=new Request('https://example.com/admin',{headers:{'Cf-Access-Jwt-Assertion':token}});
+    const req=new Request('https://example.com'+path,{headers:{'Cf-Access-Jwt-Assertion':token}});
     return worker.fetch(req,env);
   }
   assert.equal((await access('other@gmail.com')).status,403);
+  for(const path of ['/admin/session','/admin/live','/admin/logs','/admin/report','/admin/resolve']){
+    assert.equal((await access('other@gmail.com',env.ACCESS_AUD,'5m',path)).status,403);
+  }
   if(process.env.TEST_OWNER){
     const res=await access(process.env.TEST_OWNER);
     assert.equal(res.status,200);
     assert.match(res.headers.get('Content-Security-Policy'),/script-src 'nonce-/);
     assert.match(await res.text(),/<script nonce=/);
+    const session=await access(process.env.TEST_OWNER,env.ACCESS_AUD,'5m','/admin/session');
+    assert.match(session.headers.get('Cache-Control'),/no-store/);
+    const data=await session.json();
+    assert.deepEqual(Object.keys(data).sort(),['email','remainingMs']);
+    assert.equal(data.email,process.env.TEST_OWNER.toLowerCase());
+    assert.ok(data.remainingMs>0&&data.remainingMs<=300000);
+    assert.equal((await access(process.env.TEST_OWNER,env.ACCESS_AUD,1,'/admin/session')).status,403);
     assert.equal((await access(process.env.TEST_OWNER,'wrong')).status,403);
     assert.equal((await access(process.env.TEST_OWNER,env.ACCESS_AUD,1)).status,403);
   }

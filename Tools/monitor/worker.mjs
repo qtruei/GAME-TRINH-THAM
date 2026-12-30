@@ -28,7 +28,8 @@ async function authorized(request, env) {
     const {payload} = await jwtVerify(token, keys, {
       issuer:env.ACCESS_ISSUER, audience:env.ACCESS_AUD, algorithms:['RS256'], requiredClaims:['exp','sub','email']
     });
-    return await isOwner(payload.email);
+    if (!await isOwner(payload.email)) return false;
+    return {email:payload.email.toLowerCase(),expiresAt:payload.exp*1000};
   } catch { return false; }
 }
 
@@ -104,7 +105,7 @@ export async function maintain(db, now) {
     db.prepare('DELETE FROM resolved WHERE until_ms<?').bind(now-30*day));
   await db.batch(queries);
 }
-export async function admin(request, db, url) {
+export async function admin(request, db, url, identity) {
   const now = Date.now(), start = Math.floor(now/hour)*hour;
   if (url.pathname === '/admin/resolve' && request.method === 'POST') {
     const data = await readBody(request);
@@ -113,6 +114,10 @@ export async function admin(request, db, url) {
     return status(204);
   }
   if (request.method !== 'GET') return status(405);
+  if (url.pathname === '/admin/session') {
+    if (!identity || identity.expiresAt <= now) return status(403);
+    return json({email:identity.email,remainingMs:identity.expiresAt-now});
+  }
   if (url.pathname === '/admin' || url.pathname === '/admin/') {
     const nonce = crypto.randomUUID();
     return new Response(dashboard.replace('<script>',`<script nonce="${nonce}">`),{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
@@ -147,8 +152,9 @@ export default {
     try {
       if (url.pathname === '/_metrics') return request.method === 'POST' ? await collect(request,env) : status(405);
       if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
-        if (!await authorized(request,env)) return status(403);
-        return await admin(request,env.DB,url);
+        const identity=await authorized(request,env);
+        if (!identity) return status(403);
+        return await admin(request,env.DB,url,identity);
       }
       return env.ASSETS.fetch(request);
     } catch { return status(503); }

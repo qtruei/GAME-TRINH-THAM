@@ -22,9 +22,15 @@ td:nth-child(2){min-width:210px;overflow-wrap:anywhere;max-width:420px}td:first-
 td button{font-size:12px;padding:5px 9px}#empty{padding:32px 0;text-align:center;color:var(--muted)}
 footer{padding:16px 0;color:var(--muted);font-size:13px}#more{margin-top:16px}
 @media(max-width:800px){.grid{grid-template-columns:1fr 1fr}.pair{grid-template-columns:1fr}main{padding:22px 4%}article,section{padding:14px}h1{font-size:31px}strong{font-size:28px}}
-</style></head><body><main>
+a{color:var(--gold)}#gate{margin:10vh auto;max-width:440px}
+</style></head><body>
+<section id="gate"><h2 id="message">Đang kiểm tra phiên quản trị…</h2>
+<a href="/admin">Kiểm tra lại</a> · <a href="/cdn-cgi/access/logout">Đăng xuất mọi ứng dụng Access</a></section>
+<main id="panel" hidden>
 <header><div><div class="brand">VŨ ĐẠI KỲ ÁN &nbsp; / &nbsp; QUẢN TRỊ</div><h1>Tình hình trò chơi</h1></div>
 <div class="row"><span id="last" class="note" role="status">Đang kết nối…</span><button id="refresh">↻ Làm mới</button></div></header>
+<div class="row"><span id="identity"></span><button id="lock">Khóa trang</button>
+<a id="logout" href="/cdn-cgi/access/logout">Đăng xuất mọi ứng dụng Access</a></div>
 <p id="banner" role="alert"></p>
 <nav><h2>Tổng quan</h2><select id="range" aria-label="Khoảng thống kê"><option value="24">24 giờ gần đây</option><option value="168">7 ngày gần đây</option><option value="720">30 ngày gần đây</option></select></nav>
 <div class="grid">
@@ -49,13 +55,51 @@ footer{padding:16px 0;color:var(--muted);font-size:13px}#more{margin-top:16px}
 const $=id=>document.getElementById(id), put=(id,t)=>$(id).textContent=t;
 const fmt=n=>n.toLocaleString('vi-VN'), stamp=t=>new Date(t).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 let report, logs=[], done={}, loading=false, lastFull=0, failed=false;
+let locked=false, deadline=Infinity, timer, generation=0;
+function conceal(){
+  generation++;
+  if($('panel'))$('panel').hidden=true;
+  $('gate').hidden=false;
+}
+function lock(){
+  if(locked)return;
+  locked=true;
+  clearTimeout(timer);
+  conceal();
+  report=null;logs=[];done={};
+  $('panel').remove();
+  put('message','Trang đã khóa. Kiểm tra lại phiên để xem dữ liệu.');
+}
+async function verify(){
+  if(locked||document.hidden)return;
+  const start=Date.now(), current=++generation;
+  if(start>=deadline)return lock();
+  try{
+    const {email,remainingMs}=await api('session');
+    if(current!==generation||locked||document.hidden)return;
+    if(!email||!Number.isFinite(remainingMs))return lock();
+    deadline=Math.min(deadline,start+remainingMs,start+900000);
+    if(deadline<=Date.now())return lock();
+    clearTimeout(timer);
+    timer=setTimeout(lock,deadline-Date.now());
+    put('identity','Đã xác thực · '+email);
+    $('gate').hidden=true;
+    $('panel').hidden=false;
+    if(!failed)refresh(!report);
+  }catch{if(current===generation)lock()}
+}
 async function api(path,body){
-  const res=await fetch('/admin/'+path,{cache:'no-store',signal:AbortSignal.timeout(10000),
+  if(locked||Date.now()>=deadline){lock();throw Error()}
+  const res=await fetch('/admin/'+path,{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(10000),
     ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
-  if (!res.ok) throw Error();
-  return res.status===204?null:res.json();
+  if(res.type==='opaqueredirect'||[401,403].includes(res.status))lock();
+  if (!res.ok||locked) throw Error();
+  const data=res.status===204?null:await res.json();
+  if(locked||Date.now()>=deadline){lock();throw Error()}
+  return data;
 }
 function unavailable(){
+  if(locked)return;
   failed=true;
   put('online','—');
   put('banner','Không tải được dữ liệu mới. Hãy kiểm tra đăng nhập hoặc hạn mức rồi bấm Làm mới.');
@@ -148,10 +192,20 @@ async function refresh(full){
     put('banner',live.used+6>live.budget?'Đã ngừng nhận log đến 07:00 giờ Việt Nam để bảo toàn hạn mức.':
       percent>=75?'Cảnh báo lượng log cao · Đã dùng '+percent+'% ngân sách thống kê hôm nay.':'');
     failed=false;
-  }catch{unavailable()}finally{loading=false;$('refresh').disabled=false}
+  }catch{unavailable()}finally{loading=false;if(!locked)$('refresh').disabled=false}
 }
-$('more').onclick=async()=>{ $('more').disabled=true;try{await loadLogs(true)}catch{unavailable()}finally{$('more').disabled=false} };
+$('more').onclick=async()=>{ $('more').disabled=true;try{await loadLogs(true)}catch{unavailable()}finally{if(!locked)$('more').disabled=false} };
 $('refresh').onclick=()=>refresh(true);$('range').onchange=render;
 for(const key of ['search','kind','state'])$(key).oninput=renderLogs;
-refresh(true);setInterval(()=>{if(!document.hidden&&!failed)refresh(false)},30000);
+$('lock').onclick=lock;
+for(const link of document.querySelectorAll('a[href="/cdn-cgi/access/logout"]')){
+  link.onclick=()=>{
+    if(!confirm('Đăng xuất khỏi tất cả ứng dụng Cloudflare Access của tổ chức?'))return false;
+    lock();
+  };
+}
+document.addEventListener('visibilitychange',()=>document.hidden?conceal():verify());
+window.addEventListener('pagehide',conceal);
+window.addEventListener('pageshow',e=>{if(e.persisted)verify()});
+verify();setInterval(verify,30000);
 </script></body></html>
