@@ -4586,6 +4586,9 @@ const pillVoice = document.getElementById('pill-voice');
           lantern.rig.visible = true;
           hud.classList.remove('hidden');
           reticleEl.classList.remove('hidden');
+          // Restore the touch layer on both skip and completion. The clue panel
+          // still suppresses input through syncMobileHudDirty until it closes.
+          mobileControls?.setVisible?.(true);
           playerPhysics.syncFromCamera(camera);
           syncAllWorldLodAtCamera();
           syncStealthHudDirty();

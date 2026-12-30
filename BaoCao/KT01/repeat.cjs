@@ -1,0 +1,64 @@
+const folder='repeat-'+Date.now();
+ const fs=require('fs'),{chromium}=require('playwright');
+const out='BaoCao/KT01/'+folder+'/';fs.mkdirSync(out,{recursive:true});
+const log=(...a)=>fs.appendFileSync(out+'results.log',JSON.stringify([Date.now()-t0,...a])+'\n');
+let t0=Date.now();
+(async()=>{
+ const b=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
+ try{
+ const ctx=await b.newContext({viewport:{width:1280,height:720}});
+ const p=await ctx.newPage(),cdp=await ctx.newCDPSession(p);
+ p.setDefaultTimeout(4000);
+ const wait=n=>p.waitForTimeout(n), press=k=>p.keyboard.press(k), txt=async s=>(await p.locator(s).allInnerTexts()).join(' ').replace(/\s+/g,' ');
+ const snap=async name=>{log(name,await txt('#hud:visible,#victory-ending-badge:visible,#inspector-panel:visible,#npc-whisper-strip.is-visible,#btn-enter:visible'));
+ await p.screenshot({path:out+name+'.jpg',quality:85})};
+ const move=async(keys,n)=>{for(let k of keys)await p.keyboard.down(k);
+ await wait(n);for(let k of keys.reverse())await p.keyboard.up(k)};
+ const mem=async tag=>log(tag,await cdp.send('Runtime.getHeapUsage'),await cdp.send('Memory.getDOMCounters'),await txt('#hud:visible,#victory-ending-badge:visible'));
+ let errs=0;
+ p.on('pageerror',e=>log('exception',e.message));
+ p.on('console',m=>{if(m.type()==='error'&&errs++<25)log('red',m.text().slice(0,260))});
+ p.on('response',r=>{if(r.status()>=400)log('http',r.status(),r.url().slice(0,150))});
+ const ready=async()=>p.locator('#btn-enter:visible:enabled').waitFor({timeout:240000});
+ const url='http://127.0.0.1:5392/';
+ log('chrome',b.version(),new Date());
+
+ await cdp.send('Network.enable');
+ await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:80,downloadThroughput:1250000,uploadThroughput:250000,connectionType:'cellular4g'});
+ p.on('response',r=>{if(r.request().method()==='PUT')log('save-response',r.status())});
+ let size=0,count=0;cdp.on('Network.loadingFinished',e=>{count++;size+=e.encodedDataLength});
+ t0=Date.now();
+ await p.goto(url,{waitUntil:'domcontentloaded',timeout:90000});
+ log('DCL',size,count);
+ await p.click('#early-investigate',{timeout:14000});
+ log('open',size,count);
+ await p.click('[data-id="clue-vet-dao-nguc"]');
+ await p.locator('#early-scene img').evaluate(i=>i.decode());
+ log('M1',size,count,await txt('#early-scene article'));
+ await p.click('[data-id="clue-vet-mau-ao-chi"]');
+ await p.click('#early-scene article button:last-child');
+ await p.locator('#early-scene img').evaluate(i=>i.decode());
+ log('M2',size,count);
+ await p.waitForFunction(()=>document.querySelector('#early-scene span')?.textContent.includes('sổ tay'),null,{timeout:20000});
+ log('saved',size,count);
+ await p.waitForSelector('#early-scene img');
+ await p.locator('#early-scene img').evaluate(i=>i.decode());
+ log('image',size,count);
+ await snap('notes');
+ log('status',await txt('#early-scene footer'));
+ const timer=setInterval(()=>log('progress',size,count),10000);try{await p.waitForSelector("#early-scene [data-enter]:enabled",{timeout:240000})}finally{clearInterval(timer)}
+ log('ready',size,count,await p.evaluate(()=>performance.getEntriesByType('paint').map(x=>[x.name,x.startTime])));
+ await p.click('#early-scene [data-enter]');
+ await p.locator('#btn-skip-intro').click({timeout:25000});
+ await p.locator('#hud:visible').waitFor({timeout:30000});
+ log('hud',size,count);
+ await p.locator('#interact-prompt:visible').waitFor({timeout:14000}).catch(()=>{});
+ await snap('play');
+ log('loaded',size,count,errs);
+ await wait(4500);
+ await press('Tab');
+ await wait(700);
+ await snap('book');
+ log('book-text', (await txt('#notebook-modal')).slice(0,300));
+ }finally{await b.close()}
+})().catch(e=>{log('error',e.stack);process.exitCode=1});
