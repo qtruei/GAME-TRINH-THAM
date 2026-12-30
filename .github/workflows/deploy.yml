@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CF_SEND_TELEMETRY: "false"
-      VILLAGE_MONITOR: ${{ vars.VILLAGE_MONITOR }}
+      VILLAGE_MONITOR: ${{ vars.VILLAGE_MONITOR || '1' }}
       WRANGLER_SEND_METRICS: "false"
 
     steps:
@@ -58,9 +58,10 @@ jobs:
         if: env.VILLAGE_MONITOR == '1'
         working-directory: Tools/monitor
         env:
-          D1_ID: ${{ vars.D1_ID }}
-          ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER }}
-          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+          # Resource identifiers only. Credentials stay in Actions secrets.
+          D1_ID: ${{ vars.D1_ID || 'da227b0f-06ee-45d4-a62a-1c1fa2992d35' }}
+          ACCESS_ISSUER: ${{ vars.ACCESS_ISSUER || 'https://kyanvudai.cloudflareaccess.com' }}
+          ACCESS_AUD: ${{ vars.ACCESS_AUD || '419deff42fc6150ef1a737924527fd99254bb60ed09751b0c4c24944aebde947' }}
         run: |
           npm ci --ignore-scripts
           node worker.test.mjs
@@ -81,7 +82,6 @@ jobs:
           fi
           if [ "$VILLAGE_MONITOR" = "1" ]; then
             cd Tools/monitor
-            npx --no-install wrangler d1 execute DB --config production.json --remote --file schema.sql --yes
             npx --no-install wrangler deploy --config production.json
           else
             cf deploy --prebuilt --force
