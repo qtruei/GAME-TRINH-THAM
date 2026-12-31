@@ -1339,14 +1339,14 @@ const pillVoice = document.getElementById('pill-voice');
   let gpuReady, releaseGpu;
   // The GL flag can change one task before webglcontextlost is delivered.
   // In that gap shader diagnostics can return null even for valid shaders.
-  const gpuUnavailable = () => gpuLost || (mobileStartup && renderer.getContext().isContextLost());
+  const gpuUnavailable = () => gpuLost || renderer.getContext().isContextLost();
   async function waitForGpu() {
     while (!isSessionDisposed && gpuUnavailable()) {
       await (gpuLost ? gpuReady : new Promise(resolve => setTimeout(resolve, 16)));
     }
   }
   let recoveryNote, resumeAfterRestore, refreshWarmEnvironment;
-  if (mobileStartup) {
+  {
     recoveryNote = document.createElement('div');
     recoveryNote.setAttribute('role', 'status');
     recoveryNote.hidden = true;
@@ -1373,7 +1373,9 @@ const pillVoice = document.getElementById('pill-voice');
     canvas.addEventListener('webglcontextrestored', async () => {
       const generation = contextLossCount;
       try {
-        await assetManager.restoreMobileTextures();
+        if (assetManager.retainTextureSources) {
+          await assetManager.restoreMobileTextures();
+        }
         if (isSessionDisposed || generation !== contextLossCount) return;
         // PMREM exists only on the GPU. A complete framebuffer alone cannot
         // restore the lighting on physically based materials.
@@ -8463,16 +8465,15 @@ const pillVoice = document.getElementById('pill-voice');
   sessionSignal.addEventListener('abort', () => overlayObserver.disconnect(), {once:true});
   window.addEventListener('pageshow', wakeVillage, {signal:sessionSignal});
   resumeAfterRestore = () => {
+    propViewer.setEnvironment(scene.environment);
+    lantern.requestShadowRefresh?.();
     if (mobileStartup) {
-      propViewer.setEnvironment(scene.environment);
-      lantern.requestShadowRefresh?.();
       mobileResolution.reset();
-      retainedSheet = null;
-      lastRafNow = 0;
     }
+    retainedSheet = null;
+    lastRafNow = 0;
     wakeVillage();
   };
-  if (!mobileStartup) canvas.addEventListener('webglcontextrestored', wakeVillage, {signal:sessionSignal});
   let lastMobileFastLodTs = 0;
   const _musicStatePayload = {
     isMenuOpen: false,

@@ -22,8 +22,17 @@
   window.villageMonitor = {event};
   addEventListener('error', e => {
     if ((typeof ErrorEvent !== 'undefined' && e instanceof ErrorEvent) || typeof e?.message === 'string') {
-      const file = (e.filename || '').split(/[?#]/)[0].split('/').pop() || 'inline';
-      fault('js', file + ':' + (e.lineno || 0) + ' ' + e.message);
+      const msg = String(e.message || '');
+      const rawFile = String(e.filename || '');
+      const lineno = Number(e.lineno) || 0;
+      // Ignore cross-origin masked "Script error." and WebView/extension injected bridge noise.
+      if (!rawFile && lineno === 0 && /^Script error\.?$/i.test(msg.trim())) return;
+      if (/Java object is gone|webkit\.messageHandlers/i.test(msg)) return;
+      if (/^(?:chrome-extension|moz-extension|safari-web-extension|safari-extension|webkit-masked-url|blob|data):/i.test(rawFile)) return;
+      const origin = window.location?.origin;
+      if (origin && /^https?:/i.test(rawFile) && !rawFile.startsWith(origin + '/')) return;
+      const file = rawFile.split(/[?#]/)[0].split('/').pop() || 'inline';
+      fault('js', file + ':' + lineno + ' ' + msg);
     } else {
       const raw = String(e?.target?.src || e?.target?.href || '');
       if (!raw || /^(?:data|blob|chrome-extension|moz-extension|safari-web-extension):/i.test(raw)) return;
@@ -36,7 +45,9 @@
     }
   }, true);
   addEventListener('unhandledrejection', e => fault('promise', e?.reason?.message || 'Unhandled rejection'));
-  addEventListener('webglcontextlost', () => fault('webgl','Context lost'), true);
+  addEventListener('webglcontextlost', () => {
+    fault('webgl', document.hidden ? 'Context lost (hidden)' : 'Context lost (active)');
+  }, true);
   addEventListener('webglcontextcreationerror', e => {
     const detail = String(e?.statusMessage || '').trim();
     fault('webgl', detail ? 'Creation failed: ' + detail : 'Creation failed');

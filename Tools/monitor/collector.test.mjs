@@ -78,3 +78,24 @@ test('Collector skips blob/foreign assets, keeps same-origin asset paths and log
     {kind:'webgl',message:'Creation failed: Hardware acceleration disabled',count:1}
   ]);
 });
+test('Collector filters WebView/cross-origin JS noise and distinguishes hidden vs active WebGL context loss',async()=>{
+  const r=run(204);
+  r.context.location={origin:'https://kyanvudai.example'};
+  // Noise: cross-origin Script error., Android WebView Java bridge, foreign script, extension script
+  r.listeners.error({filename:'',lineno:0,message:'Script error.'});
+  r.listeners.error({filename:'https://kyanvudai.example/abcdef0123456789abcdef0123456789',lineno:1,message:'Uncaught Error: Error invoking postMessage: Java object is gone'});
+  r.listeners.error({filename:'https://external.example/injected.js',lineno:12,message:'External failure'});
+  r.listeners.error({filename:'chrome-extension://abcdef/content.js',lineno:3,message:'Ext failure'});
+  // Real same-origin JS error + active/hidden WebGL context loss
+  r.listeners.error({filename:'https://kyanvudai.example/js/main.js?v=abc',lineno:42,message:'Real game bug'});
+  r.listeners.webglcontextlost();
+  r.context.document.hidden=true;
+  r.listeners.webglcontextlost();
+  r.context.document.hidden=false;
+  await r.tick();
+  assert.deepEqual(r.requests[0].errors,[
+    {kind:'js',message:'main.js:42 Real game bug',count:1},
+    {kind:'webgl',message:'Context lost (active)',count:1},
+    {kind:'webgl',message:'Context lost (hidden)',count:1}
+  ]);
+});
